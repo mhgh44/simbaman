@@ -2,7 +2,7 @@ import re,datetime as dt
 from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 TZ=ZoneInfo('Asia/Tehran')
-KEYS=[['کارهای من','امروز','فردا'],['عقب‌افتاده','فوری‌ها','خلاصه'],['یادآوری‌ها','ثبت یادآوری'],['تاریخچه','اتصال ChatGPT','راهنما']]
+KEYS=[['گزارش پروژه‌ها'],['کارهای من','امروز','فردا'],['عقب‌افتاده','فوری‌ها','خلاصه'],['یادآوری‌ها','ثبت یادآوری'],['تاریخچه','اتصال ChatGPT','راهنما']]
 def markup(note,text=''):
     m=re.search(r'تا ۱۰ دقیقه بفرستید «(تأیید [0-9]{6})»',text)
     if m:return {'keyboard':[[{'text':m[1]},{'text':'انصراف'}]],'resize_keyboard':True,'one_time_keyboard':True}

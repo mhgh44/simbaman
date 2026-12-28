@@ -121,3 +121,25 @@ header{padding-block:.65rem}header>.line small{unicode-bidi:isolate}header butto
 .cal{background:var(--paper);gap:0}.cal>button,.cal>div{box-shadow:inset 1px 1px 0 var(--line)}.cal button.active{box-shadow:inset 0 0 0 2px var(--accent)}
 .cal>div:nth-child(-n+7){background:var(--bg)}.cal>button:nth-child(7n)>span:first-child:not(.today){color:#e15e78}
 .griddata th:first-child{width:3.5rem}.griddata thead th{max-width:22rem;overflow:hidden;text-overflow:ellipsis}
+.preport{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:14px;margin-block:20px 32px}
+.preport .pitem{display:grid;height:auto;text-align:start;justify-items:start;justify-content:stretch;gap:12px;padding:20px;white-space:normal;overflow-wrap:anywhere;background:var(--panel);border-inline-start:3px solid var(--accent)}
+.pitem progress{width:100%;height:7px;accent-color:var(--accent)}
+.workload>div{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:10px;padding:14px 0;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);overflow-wrap:anywhere}
+.workload b{color:var(--accent)}
+.docblocks{line-height:2;overflow-wrap:anywhere;white-space:pre-wrap}
+@media(max-width:620px){.workload>div{grid-template-columns:1fr 1fr;font-size:.88em}}
+#units6{display:grid;gap:8px;min-width:0}
+.unit6{display:grid;grid-template-columns:7em minmax(0,1fr);align-items:start;gap:6px;padding:10px 0;border-block-end:1px solid color-mix(in srgb,currentColor 13%,transparent)}
+.unit6>div{grid-column:1/-1;display:flex;gap:6px;justify-content:flex-end}
+.unit6 button{min-width:42px;padding:4px 10px}
+.unit6 textarea{resize:vertical;min-height:78px}
+.docblocks blockquote{border-inline-start:3px solid var(--accent);margin:10px 0;padding:8px 16px;color:var(--sub)}
+.people6{padding:10px 0}.people6 summary{cursor:pointer;color:var(--accent)}
+.people6 label{display:flex;align-items:center;gap:10px;margin-block:8px}
+.people6 input{width:20px;height:20px;accent-color:var(--accent)}
+.preport .pitem{background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 8%,transparent),transparent);border-radius:14px}
+.preport .pitem:hover{box-shadow:0 6px 18px #0001}
+.workload>div:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+@media(max-width:540px){.unit6{grid-template-columns:1fr}.unit6 select{max-width:10em}.unit6 button{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){.pitem,button{transition:background-color .16s,box-shadow .16s}dialog[open]{animation:appear6 .16s ease-out}@keyframes appear6{from{opacity:.4;transform:translateY(6px)}}}
+.project6{min-width:0;display:flex;flex-direction:column;gap:4px}.project6 .pitem{flex:1;width:100%}.project6>.flat{align-self:start;font-size:.86em}.meta6{color:var(--accent);overflow-wrap:anywhere}

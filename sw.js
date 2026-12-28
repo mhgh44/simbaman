@@ -1,4 +1,4 @@
-const version='simba-shell-3',files=['/offline.html','/offline.js','/style.css?v=4','/modern.css?v=1','/assets/simba-192.png','/assets/simba-96.png','/assets/vazirmatn.woff2']
+const version='simba-shell-6',files=['/offline.html','/offline.js','/style.css?v=4','/modern.css?v=6','/assets/simba-192.png','/assets/simba-96.png','/assets/vazirmatn.woff2']
 self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(files)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('simba-shell-')&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
 self.addEventListener('fetch',e=>{

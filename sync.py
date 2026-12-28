@@ -21,6 +21,21 @@ def emit(c,uid,text,side='note',task=None):
         c.execute('INSERT INTO phone_jobs(endpoint,event,due) SELECT endpoint,%s,%s FROM phone_subs WHERE uid=%s',(inserted,now(),uid))
 def changed(c,old,new,actor):
     prior={x['id']:x for x in old['tasks']}
+    private={str(x['id']) for x in c.execute('SELECT id FROM projects WHERE restricted')}
+    rules={str(x['id']) for x in c.execute('SELECT id FROM projects WHERE promote')}
+    links={k:{x['id']:str(x.get('project','')) for x in new[k]} for k in ('docs','sheets')}
+    for item in new['tasks']:
+        pid=item.get('project','')
+        prev=prior.get(item['id'],{})
+        if item==prev:continue
+        if pid in rules and item['state']==1 and prev.get('state')!=1 and item['level']==0:item['level']=1
+        if pid in private and item.get('uid'):
+            if not c.execute("SELECT id FROM users WHERE id=%s AND (role IN ('admin','owner') OR id IN (SELECT uid FROM project_members WHERE project=%s))",(item['uid'],pid)).fetchone():raise ValueError('assignment')
+    for item in new['tasks']:
+        pid=item.get('project','')
+        for k in ('doc','sheet'):
+            target=links[k+'s'].get(item.get(k))
+            if target is not None and target!=pid and (target in private or pid in private):raise ValueError('link')
     for t in new['tasks']:
         p=prior.pop(t['id'],{})
         if t==p:continue
@@ -30,7 +45,11 @@ def changed(c,old,new,actor):
             c.execute("UPDATE events SET status='local' WHERE task=%s AND status IN ('queued','failed')",(t['id'],))
         if uid and p.get('uid')!=uid:emit(c,uid,'وظیفه جدید برای شما • '+t['title'],task=t['id'])
         if p and p['state']!=t['state']:
-            for who in {uid,actor}:
+            recipients={uid,actor}
+            if t['state']==2 and t.get('project'):
+                watcher=c.execute("SELECT created_by FROM projects p JOIN users u ON p.created_by=u.id WHERE p.id=%s AND notify_done AND u.active=1 AND u.role IN ('owner','manager','admin')",(t['project'],)).fetchone()
+                if watcher:recipients.add(watcher['created_by'])
+            for who in recipients:
                 emit(c,who,t['title']+' • '+['برای انجام','در حال انجام','انجام شده'][t['state']],task=t['id'])
         key=t['id']
         r=t.get('remind')
@@ -59,7 +78,10 @@ def message(c,uid,text,side):
     today=dt.datetime.now(TZ).date().isoformat()
     tasks=[x for x in json.loads(c.execute('SELECT body FROM workspace WHERE id=1').fetchone()['body'])['tasks'] if x.get('uid')==uid and x['state']!=2]
     cmd=assistant.norm(text)
-    if cmd=='/gpt' or cmd.startswith('/gpt '):ans=bridge.queue(c,uid,text[4:].strip())
+    if cmd=='گزارش پروژه ها':
+        rows=c.execute("SELECT CASE WHEN u.role='guest' THEN 'کارهای من' ELSE coalesce(p.title,'بدون پروژه') END AS title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN users u ON u.id=t.assignee LEFT JOIN projects p ON p.id=t.project WHERE t.assignee=%s GROUP BY 1 ORDER BY 1 LIMIT 25",(uid,))
+        ans='\n'.join(f"{r['title']} · {r['done']} از {r['total']} انجام شده" for r in rows) or 'وظیفه‌ای به شما سپرده نشده است.'
+    elif cmd=='/gpt' or cmd.startswith('/gpt '):ans=bridge.queue(c,uid,text[4:].strip())
     elif cmd in ('اتصال chatgpt','دستیار chatgpt'):
         ans='اشتراک رویداد فعال است. مثال\n/gpt برای فردا کار بررسی گزارش بساز' if bridge.hooks(c,uid) else 'اشتراک فعال نیست. در ChatGPT ابری از سیمبا بخواهید مشترک رویداد simba.task_requested شود و فقط از propose_task برای پیشنهاد کار استفاده کند.'
     else:ans=flow.control(c,uid,cmd,None)
@@ -188,3 +210,24 @@ def worker(connect):
         try:tick(connect)
         except Exception as e:logging.warning('Sync: %s',type(e).__name__)
         time.sleep(4)
+
+def project_list(c,u):
+    return list(c.execute("""SELECT id,title,restricted,promote,notify_done,created_by FROM projects p WHERE NOT restricted OR %s IN ('admin','owner') OR EXISTS(SELECT FROM project_members WHERE project=p.id AND uid=%s) ORDER BY id""",(u['role'],u['id'])))
+
+def visible(obj,projects):
+    ids={str(p['id']) for p in projects}|{''}
+    return {k:[x for x in rows if str(x.get('project','')) in ids] for k,rows in obj.items()}
+
+def merge_visible(c,u,old,d):
+    projects=project_list(c,u)
+    ids={str(p['id']) for p in projects}|{''}
+    if set(old)!=set(d):return False
+    for k in old:
+        hidden=[x for x in old[k] if str(x.get('project','')) not in ids]
+        if any(x.get('project','') not in ids for x in d[k]):return False
+        if hidden:
+            reserved={x['id'] for x in hidden}
+            if any(x['id'] in reserved for x in d[k]):return False
+            for i,x in enumerate(old[k]):
+                if x['id'] in reserved:d[k].insert(i,x)
+    return True

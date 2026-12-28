@@ -192,13 +192,15 @@ def handle(h,c,check,derive,checkstate):
         if not isinstance(args,dict) or set(args)-{'revision','id','title','priority','status','due'} or type(args.get('revision'))!=int:return reply('ورودی نامعتبر است.')
         row=c.execute('SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
         if row['rev']!=args['revision']:return reply('اطلاعات تغییر کرده است. فهرست را دوباره بخوانید.')
+        import sync
         obj=json.loads(row['body'])
+        allowed=sync.visible(obj,sync.project_list(c,u))
         if create:
             if 'id' in args or 'title' not in args:return reply('عنوان لازم است.')
             t=dict(id=secrets.token_hex(12),uid=u['id'],owner=u['name'],state=0,level=0,body='',sheet='',doc='',due='')
             obj['tasks'].append(t)
         else:
-            t=next((x for x in obj['tasks'] if x['id']==args.get('id')),None)
+            t=next((x for x in allowed['tasks'] if x['id']==args.get('id')),None)
             if not t or not set(args)&{'title','priority','status','due'}:return reply('وظیفه یا تغییر مشخص نیست.')
         for k in ('title','due'):
             if k in args:
@@ -223,6 +225,8 @@ def handle(h,c,check,derive,checkstate):
         args=params.get('arguments') or {}
         off=max(0,int(args.get('offset',0)))
         row=c.execute('SELECT rev,body FROM workspace WHERE id=1').fetchone();obj=json.loads(row['body'])
+        import sync
+        obj=sync.visible(obj,sync.project_list(c,u))
         names={r['id']:r['name'] for r in c.execute('SELECT id,name FROM users')}
         rows=[dict(id=t['id'],priority=['normal','high','urgent'][t['level']],title=t['title'],owner=names.get(t.get('uid'),t['owner']),due=t['due'],status=['todo','doing','done'][t['state']]) for t in obj['tasks'] if (not args.get('mine') and u['role']!='guest' or t.get('uid')==u['id']) and str(args.get('query','')).lower() in t['title'].lower()]
         msg['result']={'content':[{'type':'text','text':json.dumps(dict(revision=row["rev"],total=len(rows),tasks=rows[off:off+50]),ensure_ascii=False)}]}

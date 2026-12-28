@@ -32,6 +32,12 @@ def checkstate(obj,old,role,db):
             if kind=='sheets':
                 check(isinstance(x['cols'],list) and x['cols'] and all(validstr(c,120) for c in x['cols']))
                 check(isinstance(x['rows'],list) and all(isinstance(r,list) and len(r)==len(x['cols']) and all(isinstance(v,str) for v in r) for r in x['rows']))
+                types=x.get('formats',[])
+                check(isinstance(types,list) and len(types)<=len(x['cols']) and all(t in ('number','text','url') for t in types))
+                for r in x['rows']:
+                    for t,v in zip(types,r):
+                        if v and t=='number':check(re.fullmatch(r'[+-]?\d+(?:[.]\d+)?',v))
+                        if v and t=='url':check(re.fullmatch(r'https?://[^\s]+',v))
             else:check(isinstance(x['body'],str))
         check(len(ids[kind])==len(items))
         if role=='member':
@@ -42,6 +48,9 @@ def checkstate(obj,old,role,db):
                     check(len(new['rows'])>=len(x['rows']) and len(new['cols'])>=len(x['cols']),403)
     prior={x['id']:x.get('uid') for x in old['tasks']}
     for x in obj['tasks']:
+        check(isinstance(x.get('steps',''),str) and len(x.get('steps',''))<=5000)
+        check(isinstance(x.get('tags',''),str) and len(x.get('tags',''))<=200)
+        check(x.get('project','')=='' or db.execute('SELECT id FROM projects WHERE id::text=%s',(str(x['project']),)).fetchone())
         check(x['state'] in (0,1,2) and x['level'] in (0,1,2) and isinstance(x['owner'],str))
         check(x['doc'] in ids['docs']|{''} and x['sheet'] in ids['sheets']|{''})
         if x['due']:check(datetime.date.fromisoformat(x['due']).isoformat()==x['due'])
@@ -142,23 +151,52 @@ class App(BaseHTTPRequestHandler):
             db.commit()
             return self.send(out)
         if self.command=='GET' and path=='/state':
-            rev,body=db.execute('SELECT rev,body FROM workspace WHERE id=1').fetchone().values()
-            obj=json.loads(body)
+            rev,body=db.execute('SELECT rev,value::text AS body FROM workspace CROSS JOIN normalized_workspace WHERE id=1').fetchone().values()
+            projects=sync.project_list(db,u)
+            obj=sync.visible(json.loads(body),projects)
             if role=='guest':
-                obj=dict(tasks=[dict(t,sheet='',doc='') for t in obj['tasks'] if t.get('uid')==u['id']],docs=[],sheets=[])
+                obj=dict(tasks=[dict(t,sheet='',doc='',project='') for t in obj['tasks'] if t.get('uid')==u['id']],docs=[],sheets=[])
             people=[public(x,manage) for x in db.execute('SELECT * FROM users ORDER BY id') if manage or (x['active'] and role!='guest') or x['id']==u['id']]
             me={k:u[k] for k in ('id','username','name','role','theme','accent','size','font')}
-            return self.send(dict(me=me,people=people,rev=rev,value=obj))
+            return self.send(dict(me=me,people=people,rev=rev,value=obj,projects=[] if role=='guest' else projects))
         if self.command=='PUT' and path=='/state':
             check(role in ('owner','admin','manager','member'),403)
             rev,old=db.execute('SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE').fetchone().values()
             check(rev==int(self.headers['If-Match']),409)
+            check(sync.merge_visible(db,u,json.loads(old),d),403)
             checkstate(d,json.loads(old),role,db)
             sync.changed(db,json.loads(old),d,u['id'])
             db.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(d,ensure_ascii=False),))
             db.commit()
             return self.send(dict(rev=rev+1))
         check(self.command=='POST',404)
+        if path=='/rules':
+            check(role in ('owner','admin','manager'),403)
+            project=db.execute('SELECT created_by,restricted FROM projects WHERE id=%s FOR UPDATE',(int(d['pid']),)).fetchone()
+            check(project and (manage or project['created_by']==u['id']),403)
+            db.execute('UPDATE projects SET notify_done=%s,promote=%s WHERE id=%s',(d['notify']=='yes',d['promote']=='yes',int(d['pid'])))
+            if project['restricted']:
+                for key in d:
+                    if key.startswith('pm_'):
+                        uid=int(key[3:])
+                        check(db.execute("SELECT id FROM users WHERE id=%s AND active=1 AND role!='guest'",(uid,)).fetchone())
+                        db.execute('INSERT INTO project_members VALUES(%s,%s) ON CONFLICT DO NOTHING',(int(d['pid']),uid))
+            db.commit()
+            return self.send({})
+        if path=='/project':
+            check(role in ('owner','admin','manager'),403)
+            title=d['title'].strip()
+            check(validstr(title,100) and title)
+            row=db.execute('INSERT INTO projects(title,created_by,notify_done) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id',(title,u['id'],d.get('notify')=='yes')).fetchone()
+            check(row,409)
+            private=d.get('privacy')=='private'
+            db.execute('UPDATE projects SET restricted=%s,promote=%s WHERE id=%s',(private,d.get('promote')=='yes',row['id']))
+            if private:
+                for uid in {u['id']}|{int(k[3:]) for k in d if k.startswith('pm_')}:
+                    check(db.execute("SELECT id FROM users WHERE id=%s AND active=1 AND role!='guest'",(uid,)).fetchone())
+                    db.execute('INSERT INTO project_members VALUES(%s,%s)',(row['id'],uid))
+            db.commit()
+            return self.send(row)
         if path=='/prefs':
             check(d['theme'] in ('light','dark','system') and d['font'] in ('vazir','estedad','noto','system','pinar','sahel','shabnam') and d['accent'] in ('iris','sea','rose','blue','teal','amber') and type(d['size'])==int and 13<=d['size']<=21)
             db.execute('UPDATE users SET theme=%s,font=%s,size=%s,accent=%s WHERE id=%s',(d['theme'],d['font'],d['size'],d['accent'],u['id']))
@@ -191,6 +229,9 @@ class App(BaseHTTPRequestHandler):
             check(t and t['role'] in roles,403)
             if op=='edit':
                 check(d['role'] in roles and validstr(d['name'],60),403)
+                if d['role']!=t['role'] and d['role'] not in ('admin','owner'):
+                    check(not db.execute("SELECT t.id FROM task_index t JOIN projects p ON p.id=t.project WHERE t.assignee=%s AND p.restricted AND (%s='guest' OR NOT EXISTS(SELECT FROM project_members WHERE uid=%s AND project=p.id))",(uid,d['role'],uid)).fetchone(),409)
+                    if d['role']=='guest':db.execute('DELETE FROM project_members WHERE uid=%s',(uid,))
                 db.execute('UPDATE users SET role=%s,name=%s WHERE id=%s',(d['role'],d['name'].strip(),uid))
                 if d['role']!=t['role']:
                     db.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
