@@ -1,0 +1,24 @@
+# Runtime data and private configuration
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.db
+*.sql
+*.dump
+*.pem
+*.key
+*.sha256
+*secret*
+*token*
+*.bak
+*.log
+*.service
+http.conf
+https.conf
+__pycache__/
+.venv/
+node_modules/
+data/
+backups/

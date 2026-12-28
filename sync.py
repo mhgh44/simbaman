@@ -1,0 +1,190 @@
+import bridge
+import assistant,flow
+import datetime as dt,time,json,secrets,hashlib,threading,urllib.request,re,logging,os
+from zoneinfo import ZoneInfo
+TZ=ZoneInfo('Asia/Tehran')
+def now():return int(time.time())
+def api(token,method,**payload):
+    url='https://tapi.bale.ai/bot'+token+'/'+method
+    with urllib.request.urlopen(urllib.request.Request(url,json.dumps(payload).encode(),{'Content-Type':'application/json'}),timeout=10) as r:
+        result=json.load(r)
+        if not result.get('ok'):raise ValueError()
+        return result['result']
+def linked(c,uid):
+    r=c.execute('SELECT chat FROM links WHERE uid=%s',(uid,)).fetchone()
+    return r and r['chat']
+def emit(c,uid,text,side='note',task=None):
+    if not uid:return
+    status='queued' if side!='bale' and linked(c,uid) else 'local'
+    inserted=c.execute('INSERT INTO events(uid,text,ts,side,status,task) VALUES(%s,%s,%s,%s,%s,%s) RETURNING id',(uid,text,now(),side,status,task)).fetchone()['id']
+    if side=='note':
+        c.execute('INSERT INTO phone_jobs(endpoint,event,due) SELECT endpoint,%s,%s FROM phone_subs WHERE uid=%s',(inserted,now(),uid))
+def changed(c,old,new,actor):
+    prior={x['id']:x for x in old['tasks']}
+    for t in new['tasks']:
+        p=prior.pop(t['id'],{})
+        if t==p:continue
+        uid=t.get('uid')
+        if p.get('uid') and p.get('uid')!=uid:
+            emit(c,p['uid'],'تغییر مسئول • '+p['title'])
+            c.execute("UPDATE events SET status='local' WHERE task=%s AND status IN ('queued','failed')",(t['id'],))
+        if uid and p.get('uid')!=uid:emit(c,uid,'وظیفه جدید برای شما • '+t['title'],task=t['id'])
+        if p and p['state']!=t['state']:
+            for who in {uid,actor}:
+                emit(c,who,t['title']+' • '+['برای انجام','در حال انجام','انجام شده'][t['state']],task=t['id'])
+        key=t['id']
+        r=t.get('remind')
+        if r and (not uid or not t['due'] or not re.fullmatch('[0-2][0-9]:[0-5][0-9]',r)):raise ValueError()
+        if t['state']==2 or not r:
+            c.execute('DELETE FROM reminders WHERE task=%s',(key,))
+        elif any(t.get(k)!=p.get(k) for k in ('uid','due','remind')) or p.get('state')==2:
+            ts=int(dt.datetime.fromisoformat(t['due']+'T'+r).replace(tzinfo=TZ).timestamp())
+            if ts<now()-60:raise ValueError()
+            c.execute('INSERT INTO reminders(uid,text,ts,task) VALUES(%s,%s,%s,%s) ON CONFLICT(task) DO UPDATE SET uid=excluded.uid,text=excluded.text,ts=excluded.ts',(uid,t['title'],ts,key))
+        else:c.execute('UPDATE reminders SET text=%s WHERE task=%s',(t['title'],key))
+    for k in prior:
+        c.execute('DELETE FROM reminders WHERE task=%s',(k,))
+        c.execute("UPDATE events SET status='local' WHERE task=%s AND status='queued'",(k,))
+def fire(c):
+    for r in c.execute('SELECT * FROM reminders WHERE ts<=%s',(now(),)).fetchall():
+        emit(c,r['uid'],'یادآوری • '+r['text'],task=r['task'])
+        if r['period']:
+            interval=r['period']*86400
+            due=r['ts']+((now()-r['ts'])//interval+1)*interval
+            c.execute('UPDATE reminders SET ts=%s WHERE id=%s',(due,r['id']))
+        else:c.execute('DELETE FROM reminders WHERE id=%s',(r['id'],))
+def message(c,uid,text,side):
+    text=text.strip()
+    emit(c,uid,text,side)
+    today=dt.datetime.now(TZ).date().isoformat()
+    tasks=[x for x in json.loads(c.execute('SELECT body FROM workspace WHERE id=1').fetchone()['body'])['tasks'] if x.get('uid')==uid and x['state']!=2]
+    cmd=assistant.norm(text)
+    if cmd=='/gpt' or cmd.startswith('/gpt '):ans=bridge.queue(c,uid,text[4:].strip())
+    elif cmd in ('اتصال chatgpt','دستیار chatgpt'):
+        ans='اشتراک رویداد فعال است. مثال\n/gpt برای فردا کار بررسی گزارش بساز' if bridge.hooks(c,uid) else 'اشتراک فعال نیست. در ChatGPT ابری از سیمبا بخواهید مشترک رویداد simba.task_requested شود و فقط از propose_task برای پیشنهاد کار استفاده کند.'
+    else:ans=flow.control(c,uid,cmd,None)
+    if ans:pass
+    elif cmd in ('تاریخچه','/history','حافظه'):
+        rows=c.execute("SELECT text,side FROM events WHERE uid=%s AND side IN ('bale','web') ORDER BY id DESC LIMIT 10 OFFSET 1",(uid,)).fetchall()
+        ans='\n'.join(('بله' if r['side']=='bale' else 'سیمبا')+' • '+r['text'][:250] for r in reversed(rows)) or 'پیام قبلی ندارید.'
+    elif cmd in ('یادآوری ها','/reminders'):
+        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s ORDER BY ts LIMIT 15",(uid,)).fetchall()
+        ans='\n'.join(dt.datetime.fromtimestamp(r['ts'],TZ).strftime('%Y-%m-%d %H:%M')+' • '+r['text'][:150] for r in rows) or 'یادآوری فعالی ندارید.'
+    elif cmd in ('آخرین پیام' ,'پیام قبلی'):
+        prev=c.execute("SELECT text FROM events WHERE uid=%s AND side IN ('bale','web') ORDER BY id DESC LIMIT 1 OFFSET 1",(uid,)).fetchone()
+        ans=prev['text'] if prev else 'پیام قبلی ندارید.'
+    elif flow.ready() and flow.opted(c,uid) and cmd not in ('/start','/help','راهنما','خلاصه','گزارش','کارهای من','امروز','فردا','عقب افتاده','فوری ها','ثبت یادآوری','/tasks','/today') and not re.fullmatch(r'(?:جزئیات )?(?:اولی|دومی|سومی|[0-9]{1,3})',cmd) and not cmd.startswith(('یادآوری ','یادم بنداز')):
+        ans=flow.control(c,uid,cmd,dict(text=text))
+    else:ans=assistant.answer(c,uid,cmd,tasks)
+    emit(c,uid,ans,'bot')
+def unlink(c,uid):
+    flow.clear(c,uid)
+    c.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
+    c.execute('DELETE FROM links WHERE uid=%s',(uid,))
+    c.execute("UPDATE events SET status='local' WHERE uid=%s AND status='queued'",(uid,))
+def handle(c,u,path,d,check):
+    uid=u['id']
+    if path=='/feed':
+        def rows(sql):return [dict(x) for x in c.execute(sql,(uid,))]
+        bot=c.execute('SELECT bot FROM bale').fetchone()
+        return dict(eventCount=len(bridge.hooks(c,uid)),ai=flow.ready(),bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
+          chat=rows("SELECT side,text,ts,status FROM events WHERE uid=%s AND side!='note' ORDER BY id DESC LIMIT 200")[::-1],
+          notes=rows("SELECT id,text,ts,seen,status,task FROM events WHERE uid=%s AND side='note' ORDER BY id DESC LIMIT 100"),
+          pending=rows("SELECT id,text,ts,period,task IS NULL AS personal FROM reminders WHERE uid=%s ORDER BY ts"))
+    if path=='/pair':
+        check(not linked(c,uid) and c.execute('SELECT id FROM bale').fetchone())
+        code=secrets.token_hex(16)
+        c.execute('INSERT INTO links(uid,code,expires) VALUES(%s,%s,%s) ON CONFLICT(uid) DO UPDATE SET code=excluded.code,expires=excluded.expires',(uid,hashlib.sha256(code.encode()).hexdigest(),now()+600))
+        return dict(code=code)
+    if path=='/unlink':unlink(c,uid)
+    elif path=='/seen':
+        c.execute("UPDATE events SET seen=1 WHERE uid=%s AND id=%s AND side='note'",(uid,d['id']))
+    elif path=='/retry':
+        check(linked(c,uid))
+        check(c.execute("UPDATE events SET status='queued',tries=0,retry=0 WHERE uid=%s AND id=%s AND side='note' AND status='failed' AND task IS NULL",(uid,d['id'])).rowcount)
+    elif path=='/read':c.execute("UPDATE events SET seen=1 WHERE uid=%s AND side='note'",(uid,))
+    elif path=='/cancel':c.execute('DELETE FROM reminders WHERE uid=%s AND id=%s AND task IS NULL',(uid,d['id']))
+    elif path=='/message':
+        check(0<len(d['text'].strip())<=1500)
+        message(c,uid,d['text'],'web')
+    elif path=='/reminder':
+        check(now()<d['ts'] and 0<len(d['text'].strip())<=500)
+        period=d.get('period',0)
+        check(type(period)==int and period in (0,1,7) and type(d['ts'])==int and d['ts']<253402214400)
+        c.execute('INSERT INTO reminders(uid,text,ts,period) VALUES(%s,%s,%s,%s)',(uid,d['text'],d['ts'],period))
+    elif path=='/ai-key':
+        check(u['role']=='owner',403)
+        flow.configure(d,check)
+        if not d["key"].strip():
+            c.execute("DELETE FROM ai_plan")
+            c.execute("DELETE FROM ai_jobs")
+            c.execute("DELETE FROM ai_opt")
+    elif path=='/bot':
+        check(u['role']=='owner',403)
+        token=d['token'].strip()
+        check(re.fullmatch('[0-9]+:[a-zA-Z0-9_-]+',token))
+        try:bot=api(token,'getMe')['username']
+        except Exception:check(False,502)
+        check(bot.lower()=='simbamanbot')
+        c.execute('INSERT INTO bale(id,token,bot) VALUES(1,%s,%s) ON CONFLICT(id) DO UPDATE SET token=excluded.token',(token,bot))
+    else:check(False,404)
+    return {}
+def incoming(c,up):
+    msg=up.get('message') or {}
+    chat=msg.get('chat') or {}
+    text=(msg.get('text') or '').strip()[:1500]
+    cid=str(chat.get('id'))
+    if chat.get('type')!='private' or cid!=str((msg.get('from') or {}).get('id')):return
+    if text.startswith('/start '):
+        key=hashlib.sha256(text[7:].strip().encode()).hexdigest()
+        if c.execute('SELECT uid FROM links WHERE chat=%s',(cid,)).fetchone():return
+        updated=c.execute('UPDATE links SET chat=%s,code=NULL,expires=NULL WHERE code=%s AND expires>%s AND uid IN (SELECT id FROM users WHERE active=1)',(cid,key,now()))
+        if updated.rowcount:
+            uid=c.execute('SELECT uid FROM links WHERE chat=%s',(cid,)).fetchone()['uid']
+            emit(c,uid,'حساب بله به سیمبا متصل شد. برای شروع بنویسید «کارهای من».','bot')
+        return
+    row=c.execute('SELECT uid FROM links JOIN users ON uid=id WHERE chat=%s AND active=1',(cid,)).fetchone()
+    if not row:return
+    photo=msg.get('photo') or []
+    voice=msg.get('voice') or msg.get('audio')
+    if photo or voice:
+        uid=row['uid']
+        f=photo[-1] if photo else voice
+        job=dict(kind='photo' if photo else 'voice',file=f['file_id'],size=f.get('file_size') or 0,duration=f.get('duration') or 0,text=(msg.get('caption') or '')[:1500])
+        emit(c,uid,('عکس' if photo else 'پیام صوتی')+' '+job['text'],'bale')
+        emit(c,uid,flow.control(c,uid,'',job),'bot')
+    elif text:message(c,row['uid'],text,'bale')
+def tick(connect):
+    with connect() as c:
+        c.execute('SELECT pg_advisory_xact_lock(735126)')
+        fire(c)
+        bot=c.execute('SELECT * FROM bale').fetchone()
+    if not bot:return
+    token=bot['token']
+    try:
+        updates=api(token,'getUpdates',offset=bot['update_offset'],timeout=1,limit=50)
+        if updates:
+            with connect() as c:
+                c.execute('SELECT pg_advisory_xact_lock(735126)')
+                for up in sorted(updates,key=lambda x:x['update_id']):
+                    if up['update_id']<bot['update_offset']:continue
+                    incoming(c,up)
+                    c.execute('UPDATE bale SET update_offset=%s',(up['update_id']+1,))
+    except Exception as e:logging.warning('Polling: %s',type(e).__name__)
+    with connect() as c:
+        rows=c.execute("SELECT e.*,l.chat FROM events e JOIN links l ON e.uid=l.uid JOIN users u ON e.uid=u.id WHERE u.active=1 AND l.chat IS NOT NULL AND e.status='queued' AND retry<=%s ORDER BY e.id LIMIT 15",(now(),)).fetchall()
+    for r in rows:
+        try:
+            prefix={'web':'شما در سیمبا • ','bot':'','note':'🔔 '}[r['side']]
+            api(token,'sendMessage',chat_id=int(r['chat']),text=prefix+r['text'],reply_markup=assistant.markup(r['side']=='note',r['text'] if r['side']=='bot' else ''))
+            status='sent'
+        except Exception as e:
+            logging.warning('Delivery: %s',type(e).__name__)
+            status='queued' if r['tries']<5 else 'failed'
+        with connect() as c:
+            c.execute('UPDATE events SET status=%s,tries=tries+1,retry=%s WHERE id=%s',(status,now()+15*2**r['tries'],r['id']))
+def worker(connect):
+    while True:
+        try:tick(connect)
+        except Exception as e:logging.warning('Sync: %s',type(e).__name__)
+        time.sleep(4)
