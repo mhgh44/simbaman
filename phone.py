@@ -47,8 +47,10 @@ def deliver(connect):
             if status in (404,410):c.execute('DELETE FROM phone_subs WHERE endpoint=%s AND payload=%s',(ep,j['payload']))
             elif 200<=status<300 or j['attempts']>=4:c.execute('DELETE FROM phone_jobs WHERE endpoint=%s AND event=%s',(ep,idx))
             else:c.execute('UPDATE phone_jobs SET attempts=attempts+1,due=%s WHERE endpoint=%s AND event=%s',(int(time.time())+30*2**j['attempts'],ep,idx))
+ready=threading.Event()
 def worker(connect):
     while True:
+        ready.clear()
         try:deliver(connect)
         except Exception as e:logging.warning('WebPush %s',type(e).__name__)
-        time.sleep(6)
+        ready.wait(5)

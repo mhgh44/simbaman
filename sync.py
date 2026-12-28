@@ -1,3 +1,4 @@
+import voice_core
 import bridge
 import assistant,flow
 import datetime as dt,time,json,secrets,hashlib,threading,urllib.request,re,logging,os
@@ -13,12 +14,15 @@ def api(token,method,**payload):
 def linked(c,uid):
     r=c.execute('SELECT chat FROM links WHERE uid=%s',(uid,)).fetchone()
     return r and r['chat']
-def emit(c,uid,text,side='note',task=None):
-    if not uid:return
+def emit(c,uid,text,side='note',task=None,ephemeral=False):
+    if not uid or not text:return
     status='queued' if side!='bale' and linked(c,uid) else 'local'
-    inserted=c.execute('INSERT INTO events(uid,text,ts,side,status,task) VALUES(%s,%s,%s,%s,%s,%s) RETURNING id',(uid,text,now(),side,status,task)).fetchone()['id']
+    inserted=c.execute('INSERT INTO events(uid,text,ts,side,status,task,ephemeral) VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING id',(uid,text,now(),side,status,task,ephemeral)).fetchone()['id']
+    if side=='note' or status=='queued':
+        c.execute("NOTIFY simba_delivery")
     if side=='note':
         c.execute('INSERT INTO phone_jobs(endpoint,event,due) SELECT endpoint,%s,%s FROM phone_subs WHERE uid=%s',(inserted,now(),uid))
+    return inserted
 def changed(c,old,new,actor):
     prior={x['id']:x for x in old['tasks']}
     private={str(x['id']) for x in c.execute('SELECT id FROM projects WHERE restricted')}
@@ -72,9 +76,19 @@ def fire(c):
             due=r['ts']+((now()-r['ts'])//interval+1)*interval
             c.execute('UPDATE reminders SET ts=%s WHERE id=%s',(due,r['id']))
         else:c.execute('DELETE FROM reminders WHERE id=%s',(r['id'],))
-def message(c,uid,text,side):
+def message(c,uid,text,side,local=False):
     text=text.strip()
     emit(c,uid,text,side)
+    cmd=assistant.norm(text)
+    security_control=(cmd in ('انصراف','فعال کردن gpt','خاموش کردن gpt') or bool(re.fullmatch(r'(?:تایید|تأیید|انصراف) [0-9]{6}',cmd)))
+    if side=='bale' and cmd in ('منو','نمایش منو','شروع مجدد','/start','شروع'):
+        emit(c,uid,'منوی سیمبا • دستورات سریع در کیبورد پایین هستند.','bot')
+        return
+    local_menu=side in ('bale','web') and cmd in {assistant.norm(x) for row in assistant.KEYS for x in row}
+    if side in ('bale','web') and not local and not local_menu and not security_control and bridge.hooks(c,uid,bridge.MESSAGE):
+        payload=text[4:].strip() if cmd=='/gpt' or cmd.startswith('/gpt ') else text
+        emit(c,uid,bridge.queue(c,uid,payload,bridge.MESSAGE),'bot')
+        return
     today=dt.datetime.now(TZ).date().isoformat()
     tasks=[x for x in json.loads(c.execute('SELECT body FROM workspace WHERE id=1').fetchone()['body'])['tasks'] if x.get('uid')==uid and x['state']!=2]
     cmd=assistant.norm(text)
@@ -83,7 +97,7 @@ def message(c,uid,text,side):
         ans='\n'.join(f"{r['title']} · {r['done']} از {r['total']} انجام شده" for r in rows) or 'وظیفه‌ای به شما سپرده نشده است.'
     elif cmd=='/gpt' or cmd.startswith('/gpt '):ans=bridge.queue(c,uid,text[4:].strip())
     elif cmd in ('اتصال chatgpt','دستیار chatgpt'):
-        ans='اشتراک رویداد فعال است. مثال\n/gpt برای فردا کار بررسی گزارش بساز' if bridge.hooks(c,uid) else 'اشتراک فعال نیست. در ChatGPT ابری از سیمبا بخواهید مشترک رویداد simba.task_requested شود و فقط از propose_task برای پیشنهاد کار استفاده کند.'
+        ans='گفت‌وگوی هوشمند فعال است؛ متن آزاد بفرستید. دکمه‌ها محلی هستند.' if bridge.hooks(c,uid,bridge.MESSAGE) else 'اشتراک وظایف فعال است. مثال\n/gpt برای فردا کار بررسی گزارش بساز' if bridge.hooks(c,uid) else 'اشتراک فعال نیست. در ChatGPT ابری از سیمبا بخواهید مشترک رویداد simba.task_requested شود و فقط از propose_task برای پیشنهاد کار استفاده کند.'
     else:ans=flow.control(c,uid,cmd,None)
     if ans:pass
     elif cmd in ('تاریخچه','/history','حافظه'):
@@ -109,8 +123,8 @@ def handle(c,u,path,d,check):
     if path=='/feed':
         def rows(sql):return [dict(x) for x in c.execute(sql,(uid,))]
         bot=c.execute('SELECT bot FROM bale').fetchone()
-        return dict(eventCount=len(bridge.hooks(c,uid)),ai=flow.ready(),bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
-          chat=rows("SELECT side,text,ts,status FROM events WHERE uid=%s AND side!='note' ORDER BY id DESC LIMIT 200")[::-1],
+        return dict(eventCount=len(bridge.hooks(c,uid)),voiceEnabled=len(bridge.hooks(c,uid,bridge.VOICE))==1,messageEnabled=len(bridge.hooks(c,uid,bridge.MESSAGE))==1,ai=flow.ready(),bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
+          chat=rows("SELECT side,text,ts,status FROM events WHERE uid=%s AND side!='note' AND NOT dismissed ORDER BY id DESC LIMIT 200")[::-1],
           notes=rows("SELECT id,text,ts,seen,status,task FROM events WHERE uid=%s AND side='note' ORDER BY id DESC LIMIT 100"),
           pending=rows("SELECT id,text,ts,period,task IS NULL AS personal FROM reminders WHERE uid=%s ORDER BY ts"))
     if path=='/pair':
@@ -147,11 +161,24 @@ def handle(c,u,path,d,check):
         check(re.fullmatch('[0-9]+:[a-zA-Z0-9_-]+',token))
         try:bot=api(token,'getMe')['username']
         except Exception:check(False,502)
-        check(bot.lower()=='simbamanbot')
+        check(bot.lower()=='simba_example_bot')
         c.execute('INSERT INTO bale(id,token,bot) VALUES(1,%s,%s) ON CONFLICT(id) DO UPDATE SET token=excluded.token',(token,bot))
     else:check(False,404)
     return {}
-def incoming(c,up):
+def incoming(c,up,token=None):
+    cb=up.get('callback_query')
+    if isinstance(cb,dict):
+        msg=cb.get('message') or {}
+        chat=msg.get('chat') or {}
+        cid=str(chat.get('id'))
+        action=assistant.callback_action(cb.get('data'))
+        if action and chat.get('type')=='private' and cid==str((cb.get('from') or {}).get('id')):
+            row=c.execute('SELECT uid FROM links JOIN users ON uid=id WHERE chat=%s AND active=1',(cid,)).fetchone()
+            if row:message(c,row['uid'],action,'bale',local=True)
+        if token and isinstance(cb.get('id'),str):
+            try:api(token,'answerCallbackQuery',callback_query_id=cb['id'])
+            except Exception as e:logging.warning('Callback acknowledgement: %s',type(e).__name__)
+        return
     msg=up.get('message') or {}
     chat=msg.get('chat') or {}
     text=(msg.get('text') or '').strip()[:1500]
@@ -169,6 +196,19 @@ def incoming(c,up):
     if not row:return
     photo=msg.get('photo') or []
     voice=msg.get('voice') or msg.get('audio')
+    if voice and not photo:
+        uid=row['uid']
+        if not bridge.hooks(c,uid,bridge.VOICE):
+            emit(c,uid,'پردازش ویس هنوز فعال نیست. ابتدا اشتراک صوت ChatGPT را در سیمبا برقرار کنید.','bot')
+            return
+        emit(c,uid,'پیام صوتی','bale')
+        try:
+            job=voice_core.voice_job(voice,msg.get('caption'))
+        except ValueError:
+            emit(c,uid,'شناسه فایل ویس از بله دریافت نشد؛ دوباره ویس بفرستید.','bot')
+            return
+        emit(c,uid,bridge.queue(c,uid,json.dumps(job,ensure_ascii=False),bridge.VOICE),'bot')
+        return
     if photo or voice:
         uid=row['uid']
         f=photo[-1] if photo else voice
@@ -179,7 +219,6 @@ def incoming(c,up):
 def tick(connect):
     with connect() as c:
         c.execute('SELECT pg_advisory_xact_lock(735126)')
-        fire(c)
         bot=c.execute('SELECT * FROM bale').fetchone()
     if not bot:return
     token=bot['token']
@@ -190,22 +229,78 @@ def tick(connect):
                 c.execute('SELECT pg_advisory_xact_lock(735126)')
                 for up in sorted(updates,key=lambda x:x['update_id']):
                     if up['update_id']<bot['update_offset']:continue
-                    incoming(c,up)
+                    incoming(c,up,token)
                     c.execute('UPDATE bale SET update_offset=%s',(up['update_id']+1,))
     except Exception as e:logging.warning('Polling: %s',type(e).__name__)
+def outbound(connect):
     with connect() as c:
-        rows=c.execute("SELECT e.*,l.chat FROM events e JOIN links l ON e.uid=l.uid JOIN users u ON e.uid=u.id WHERE u.active=1 AND l.chat IS NOT NULL AND e.status='queued' AND retry<=%s ORDER BY e.id LIMIT 15",(now(),)).fetchall()
+        bot=c.execute('SELECT token FROM bale').fetchone()
+        if not bot:return
+        token=bot['token']
+        cleanup=c.execute("SELECT e.id,e.remote_id,e.remote_chat FROM events e JOIN links l ON e.uid=l.uid AND l.chat::text=e.remote_chat JOIN users u ON e.uid=u.id AND u.active=1 WHERE e.ephemeral AND e.dismissed AND e.remote_id IS NOT NULL AND e.retry<=%s AND e.ts>%s ORDER BY e.id LIMIT 15",(now(),now()-172800)).fetchall()
+        rows=c.execute("SELECT e.*,l.chat,u.name AS sender_name,u.role AS sender_role FROM events e JOIN links l ON e.uid=l.uid JOIN users u ON e.uid=u.id WHERE u.active=1 AND l.chat IS NOT NULL AND e.status='queued' AND NOT e.dismissed AND retry<=%s ORDER BY e.id LIMIT 15",(now(),)).fetchall()
+    for r in cleanup:
+        try:
+            api(token,'deleteMessage',chat_id=int(r['remote_chat']),message_id=int(r['remote_id']))
+            with connect() as c:c.execute('UPDATE events SET remote_id=NULL WHERE id=%s AND ephemeral AND dismissed',(r['id'],))
+        except Exception as e:
+            logging.warning('Progress cleanup: %s',type(e).__name__)
+            with connect() as c:c.execute('UPDATE events SET retry=%s WHERE id=%s AND ephemeral AND dismissed',(now()+60,r['id']))
     for r in rows:
         try:
-            prefix={'web':'شما در سیمبا • ','bot':'','note':'🔔 '}[r['side']]
-            api(token,'sendMessage',chat_id=int(r['chat']),text=prefix+r['text'],reply_markup=assistant.markup(r['side']=='note',r['text'] if r['side']=='bot' else ''))
+            name=' '.join(r['sender_name'].split())
+            prefix={'web':f'🕵️‍♀️ {name} نوشت: ','bot':'','note':'🔔 '}[r['side']]
+            payload=dict(chat_id=int(r['chat']),text=prefix+r['text'])
+            markup=assistant.markup(r['side']=='note',r['text'] if r['side']=='bot' else '')
+            if markup is None and not r['ephemeral'] and r['side'] in ('web','bot'):
+                markup=assistant.menu_keyboard()
+            if markup is not None:payload['reply_markup']=markup
+            result=api(token,'sendMessage',**payload)
+            if r['ephemeral'] and isinstance(result,dict):
+                mid=result.get('message_id')
+                if isinstance(mid,(str,int)) and str(mid).isdigit():
+                    with connect() as c:c.execute('UPDATE events SET remote_id=%s,remote_chat=%s WHERE id=%s AND ephemeral',(int(mid),str(r['chat']),r['id']))
             status='sent'
         except Exception as e:
             logging.warning('Delivery: %s',type(e).__name__)
             status='queued' if r['tries']<5 else 'failed'
         with connect() as c:
-            c.execute('UPDATE events SET status=%s,tries=tries+1,retry=%s WHERE id=%s',(status,now()+15*2**r['tries'],r['id']))
+            c.execute('UPDATE events SET status=%s,tries=tries+1,retry=%s WHERE id=%s',(status,0 if status=='sent' and r['ephemeral'] else now()+15*2**r['tries'],r['id']))
+bale_ready=threading.Event()
+def listen(connect):
+    import phone
+    while True:
+        try:
+            with connect() as c:
+                c.autocommit=True
+                c.execute('LISTEN simba_delivery')
+                for _ in c.notifies():
+                    bale_ready.set()
+                    phone.ready.set()
+        except Exception as e:
+            logging.warning('Delivery listener: %s',type(e).__name__)
+            time.sleep(5)
+
+def outbound_worker(connect):
+    while True:
+        bale_ready.clear()
+        try:outbound(connect)
+        except Exception as e:logging.warning('Bale send: %s',type(e).__name__)
+        bale_ready.wait(4)
+
+def reminders(connect):
+    while True:
+        try:
+            with connect() as c:
+                if c.execute('SELECT 1 FROM reminders WHERE ts<=%s LIMIT 1',(now(),)).fetchone():
+                    c.execute('SELECT pg_advisory_xact_lock(735126)')
+                    fire(c)
+        except Exception as e:logging.warning('Reminder: %s',type(e).__name__)
+        time.sleep(2)
+
 def worker(connect):
+    for job in (listen,outbound_worker,reminders):
+        threading.Thread(target=job,args=(connect,),daemon=True).start()
     while True:
         try:tick(connect)
         except Exception as e:logging.warning('Sync: %s',type(e).__name__)

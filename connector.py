@@ -1,4 +1,4 @@
-import bridge
+import bridge,command_core,voice_core
 import base64,hashlib,hmac,html,json,re,secrets,time
 from urllib.parse import urlsplit,parse_qsl,urlencode
 BASE='https://simba.example.invalid'
@@ -12,7 +12,7 @@ def handle(h,c,check,derive,checkstate):
     domain=h.headers.get('X-Simba-External')=='simba-nip'
     if urlsplit(h.path).path=='/authorize':
         domain=dict(parse_qsl(urlsplit(h.path).query,max_num_fields=40)).get('client_id','').startswith('simba.')
-    BASE='https://simba.example.invalid' if domain else 'https://simba.example.invalid'
+    BASE='https://simba-mcp.example.invalid' if domain else 'https://simba.example.invalid'
     RESOURCE=BASE+'/mcp'
     def valid_client(cid):
         return isinstance(cid,str) and cid.startswith('simba.')==domain
@@ -76,7 +76,8 @@ def handle(h,c,check,derive,checkstate):
         check(redirect in meta['redirect_uris'])
         scopes=set((q.get('scope') or 'tasks.read').split())
         if 'tasks.read' not in scopes or not scopes<=set(meta['scope'].split()):return error('invalid_scope')
-        offline='offline_access' in scopes and 'refresh_token' in meta['grant_types']
+        refresh_allowed='refresh_token' in meta['grant_types']
+        offline='offline_access' in scopes and refresh_allowed
         writable='tasks.write' in scopes
         if not post:
             h.oauth_callback=redirect
@@ -84,14 +85,20 @@ def handle(h,c,check,derive,checkstate):
             if writable:
                 page=page[:page.index('<p>')]+'<p>با تأیید شما، ChatGPT می‌تواند وظایف مجاز را بخواند، وظیفه بسازد و عنوان، مهلت، اولویت و وضعیت را تغییر دهد. دسترسی حذف، اسناد و چت ندارد.</p>'+page[page.index('<label>'):]
                 page=page.replace('اجازه خواندن وظایف','اجازه خواندن، ایجاد و ویرایش وظایف')
+            if refresh_allowed:
+                page=page.replace('<button class="primary">','<label><input type="checkbox" name="renew_access" value="yes" checked> اجازه تمدید خودکار اتصال تا ۳۰ روز، فقط در همین سطح دسترسی؛ قابل لغو از تنظیمات حساب.</label><button class="primary">',1)
             return h.send(page.encode(),200,'text/html; charset=utf-8')
         check(h.headers.get('Origin')=='https://simba.example.invalid',403)
         u=c.execute('SELECT * FROM users WHERE active=1 AND username=%s AND digest IS NOT NULL',(d['username'].strip().lower(),)).fetchone()
         digest=derive(d['password'],u['salt'] if u else bytes(16))
         if not u or not hmac.compare_digest(digest,u['digest']):return error('access_denied',403)
         if writable and u['role'] not in ('owner','admin','manager','member'):return error('access_denied',403)
+        # Refresh tokens are optional OAuth 2.0 credentials. Renew only with explicit consent and a registered refresh grant.
+        offline=refresh_allowed and d.get('renew_access')=='yes'
+        scope_text=' '.join(s for s in SCOPES if s in scopes and (s!='offline_access' or offline))
         code=secrets.token_urlsafe(32)
-        c.execute('INSERT INTO grants VALUES(%s,%s,%s,%s,%s,%s,%s)',(sha(code),u['id'],client,'authorization_code',json.dumps([challenge,redirect,offline]),now+120,writable))
+        c.execute('INSERT INTO grants VALUES(%s,%s,%s,%s,%s,%s,%s)',(sha(code),u['id'],client,'authorization_code',json.dumps([challenge,redirect,offline,scope_text]),now+120,writable))
+        print('SIMBA_OAUTH refresh_capable='+str(refresh_allowed)+' renewal_consent='+str(offline),flush=True)
         c.commit()
         h.send_response(303)
         h.send_header('Location',redirect+'?'+urlencode(dict(code=code,state=q.get('state',''),iss=BASE)))
@@ -111,20 +118,35 @@ def handle(h,c,check,derive,checkstate):
         if kind=='authorization_code':
             challenge=base64.urlsafe_b64encode(hashlib.sha256(d.get('code_verifier','').encode()).digest()).decode().rstrip('=')
             expected,callback,offline=g['challenge'],g['redirect'],True
-            if expected.startswith('['):expected,callback,offline=json.loads(expected)
+            scope_text=None
+            if expected.startswith('['):
+                decoded=json.loads(expected)
+                expected,callback,offline=decoded[:3]
+                if len(decoded)==4:scope_text=decoded[3]
             if d.get('redirect_uri')!=callback or not hmac.compare_digest(challenge,expected):return error('invalid_grant')
-        else:offline=True
+        else:
+            offline=True
+            scope_text=g['challenge'] or None
+        authorized={'tasks.read'} | ({'tasks.write'} if g['can_write'] else set()) | ({'offline_access'} if offline else set())
+        scopes=set(scope_text.split())&authorized if scope_text is not None else authorized
+        if 'tasks.read' not in scopes:return error('invalid_scope')
+        if kind=='refresh_token' and d.get('scope'):
+            requested=set(d['scope'].split())
+            if not requested<=scopes or 'tasks.read' not in requested:return error('invalid_scope')
+            scopes=requested
+        writable='tasks.write' in scopes
+        scope_text=' '.join(s for s in SCOPES if s in scopes)
         c.execute('DELETE FROM grants WHERE key=%s OR expires<=%s',(key,now))
         access=secrets.token_urlsafe(32)
-        response=dict(access_token=access,token_type='Bearer',expires_in=3600,scope='tasks.read')
+        response=dict(access_token=access,token_type='Bearer',expires_in=3600,scope=scope_text)
         tokens=[(access,'access',3600)]
         if offline:
-            response.update(refresh_token=secrets.token_urlsafe(32),scope='tasks.read offline_access')
+            response.update(refresh_token=secrets.token_urlsafe(32))
             tokens.append((response['refresh_token'],'refresh_token',2592000))
         for t,k,ttl in tokens:
-            c.execute('INSERT INTO grants VALUES(%s,%s,%s,%s,%s,%s,%s)',(sha(t),g['uid'],client,k,'',now+ttl,g['can_write']))
+            c.execute('INSERT INTO grants VALUES(%s,%s,%s,%s,%s,%s,%s)',(sha(t),g['uid'],client,k,scope_text if k=='refresh_token' else '',now+ttl,writable))
         c.commit()
-        if g['can_write']:response['scope']+=' tasks.write'
+        print('SIMBA_OAUTH refresh_issued='+str(offline)+' grant='+kind,flush=True)
         return h.send(response)
     if path!='/mcp':return error('not_found',404)
     known=('initialize','server/discover','tools/list','tools/call','events/list','events/subscribe','events/unsubscribe','notifications/initialized','ping')
@@ -170,6 +192,11 @@ def handle(h,c,check,derive,checkstate):
         msg['result']=dict(protocolVersion=v if v in ['2025-11-25','2025-06-18','2025-03-26','2024-11-05'] else '2025-06-18',capabilities={'tools':{},'events':{}},serverInfo={'name':'simba','version':'1.0.0'})
     elif method in ('events/list','events/subscribe','events/unsubscribe'):
         bridge.rpc(c,u,method,params,msg)
+        c.commit()
+    elif method=='tools/call' and params.get('name')=='get_voice':
+        msg['result']=voice_core.get_voice(c,u,params.get('arguments'))
+    elif method=='tools/call' and params.get('name')=='process_message':
+        msg['result']=command_core.process(c,u,params.get('arguments'))
         c.commit()
     elif method=='tools/call' and params.get('name')=='propose_task':
         msg['result']=bridge.propose(c,u,params.get('arguments'))
@@ -231,5 +258,5 @@ def handle(h,c,check,derive,checkstate):
         rows=[dict(id=t['id'],priority=['normal','high','urgent'][t['level']],title=t['title'],owner=names.get(t.get('uid'),t['owner']),due=t['due'],status=['todo','doing','done'][t['state']]) for t in obj['tasks'] if (not args.get('mine') and u['role']!='guest' or t.get('uid')==u['id']) and str(args.get('query','')).lower() in t['title'].lower()]
         msg['result']={'content':[{'type':'text','text':json.dumps(dict(revision=row["rev"],total=len(rows),tasks=rows[off:off+50]),ensure_ascii=False)}]}
     else:msg['error']=dict(code=-32601,message='Method not found')
-    if method=='tools/list':msg['result']['tools'].append(bridge.TOOL)
+    if method=='tools/list':msg['result']['tools'].extend([bridge.TOOL,command_core.TOOL,voice_core.TOOL])
     return finish()

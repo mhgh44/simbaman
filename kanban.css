@@ -1,0 +1,19 @@
+.lane-list{min-height:110px;display:grid;align-content:start}
+.lane{border:1px solid var(--line);border-radius:var(--r2)}
+.card{border:1px solid var(--line);box-shadow:none}
+.card .top{align-items:flex-start}
+.card .drag-handle{min-width:30px;min-height:32px;cursor:grab;color:var(--sub);padding:4px;flex:none;touch-action:none}
+.card .drag-handle:active{cursor:grabbing}
+.card .drag-handle svg{width:17px;height:17px}
+.card .ttl{flex:1;min-width:0;text-align:start}
+.sortable-ghost{opacity:.35;outline:2px dashed var(--accent)}
+.sortable-chosen{box-shadow:0 0 0 1px var(--accent)}
+.sortable-active .lanes{scroll-snap-type:none;scroll-behavior:auto}
+.sortable-drag{box-shadow:var(--float)}
+@media(pointer:coarse){.card .drag-handle{min-width:40px;min-height:42px}}
+.project-tile-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}
+.project-tile-counts span{display:flex;flex-direction:column;gap:.2rem;background:var(--bg);border-radius:var(--r1);padding:.5rem .35rem;font-size:.73rem;color:var(--sub)}
+.project-tile-counts b{font-size:1.05rem;color:var(--ink)}
+.project-tile-counts span:nth-child(2) b{color:var(--accent)}
+.project-tile-counts span:nth-child(3) b{color:var(--green)}
+.project-tile .project-pct small{font-size:.85rem;font-weight:600;color:var(--sub)}

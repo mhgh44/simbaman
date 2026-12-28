@@ -1,0 +1,13 @@
+.web-voice-dialog{width:min(440px,94vw);padding:1.15rem;display:none}
+.web-voice-dialog[open]{display:grid;gap:.9rem}
+.web-voice-dialog header,.web-voice-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.web-voice-dialog h2{margin:0}.web-voice-dialog .voice-close{font-size:1.4rem}
+.voice-help,.voice-state{font-size:.87rem;color:var(--sub);margin:0}
+.voice-buttons{display:flex;gap:.5rem;flex-wrap:wrap}
+.voice-buttons button{flex:1}
+.web-voice-dialog audio{width:100%;height:44px}
+.web-voice-dialog audio[hidden]{display:none}
+.voice-error{color:var(--red);font-size:.85rem;margin:0}.voice-error:empty{display:none}
+#message .voice-open{flex:none;min-width:42px}
+#message textarea{min-width:0;flex:1}
+.msg.offer{white-space:pre-wrap;overflow-wrap:anywhere;max-width:min(95%,620px)}

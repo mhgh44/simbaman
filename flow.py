@@ -60,6 +60,9 @@ def control(c,uid,t,job):
     if t=='فعال کردن gpt' and ready():
         c.execute('INSERT INTO ai_opt VALUES(%s) ON CONFLICT DO NOTHING',(uid,))
         return 'فعال شد. متن، عکس یا ویس بفرستید. تغییر وظایف با تأیید شما انجام می‌شود.'
+    if re.fullmatch(r'انصراف [0-9]{6}',t):
+        n=c.execute('DELETE FROM ai_plan WHERE uid=%s AND code=%s',(uid,t.split()[-1])).rowcount
+        return '❌ پیشنهاد لغو شد.' if n else 'این پیشنهاد دیگر معتبر نیست.'
     if t=='انصراف':
         c.execute('DELETE FROM ai_plan WHERE uid=%s',(uid,))
         c.execute('DELETE FROM ai_jobs WHERE uid=%s',(uid,))
@@ -91,6 +94,17 @@ def plan(c,uid,p):
     code=str(100000+secrets.randbelow(900000))
     c.execute('INSERT INTO ai_plan VALUES(%s,%s,%s,%s) ON CONFLICT(uid) DO UPDATE SET code=excluded.code,expires=excluded.expires,plan=excluded.plan',(uid,code,now()+600,json.dumps(item)))
     return dict(create='ایجاد برای خودم',done='اتمام',start='شروع')[a]+' • '+title+' '+item['due']+'\nتا ۱۰ دقیقه بفرستید «تأیید '+code+'» یا «انصراف».'
+def plan_reminder(c,uid,title,when):
+    if person(c,uid)['role'] not in ('admin','owner','member','manager'):
+        return 'مجوز تغییر ندارید.'
+    date=dt.datetime.fromisoformat(when)
+    if date.tzinfo is None or date.utcoffset() is None:raise ValueError()
+    ts=int(date.timestamp())
+    if not now()<ts<=now()+366*86400 or not 1<=len(title.strip())<=500:raise ValueError()
+    code=str(100000+secrets.randbelow(900000))
+    item=dict(action='reminder',title=title.strip(),ts=ts)
+    c.execute('INSERT INTO ai_plan VALUES(%s,%s,%s,%s) ON CONFLICT(uid) DO UPDATE SET code=excluded.code,expires=excluded.expires,plan=excluded.plan',(uid,code,now()+600,json.dumps(item)))
+    return 'پیشنهاد یادآوری • '+item['title']+' • '+date.astimezone(TZ).strftime('%Y-%m-%d ساعت %H:%M')+'\nتا ۱۰ دقیقه بفرستید «تأیید '+code+'» یا «انصراف».'
 def apply(c,uid,code):
     import sync,copy
     user=person(c,uid)
@@ -98,6 +112,12 @@ def apply(c,uid,code):
     r=c.execute('DELETE FROM ai_plan WHERE uid=%s AND code=%s AND expires>%s RETURNING plan',(uid,code,now())).fetchone()
     if not r:return 'درخواست معتبر نیست یا منقضی شده است.'
     p=json.loads(r['plan'])
+    if p.get('action')=='batch':
+        return apply_batch(c,uid,user,p)
+    if p.get('action')=='reminder':
+        if not now()<p['ts']:return 'زمان یادآوری گذشته است.'
+        c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s)',(uid,p['title'],p['ts']))
+        return 'یادآوری ثبت شد • '+p['title']
     obj=json.loads(c.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone()['body'])
     old=copy.deepcopy(obj)
     if p['action']=='create':
@@ -137,3 +157,76 @@ def worker(connect):
             if ready() and process(connect):continue
         except Exception as e:logging.warning('Assistant worker %s',type(e).__name__)
         time.sleep(4)
+
+def display_date(value):
+    if not value:return 'بدون موعد'
+    day=dt.date.fromisoformat(value)
+    # Gregorian date explicitly labelled, with local weekday.
+    return ['دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه','یکشنبه'][day.weekday()]+'، '+day.isoformat()+' (میلادی)'
+
+def plan_batch(c,uid,ops):
+    user=c.execute('SELECT name,role FROM users WHERE id=%s AND active=1 FOR UPDATE',(uid,)).fetchone()
+    if not user or user['role'] not in ('admin','owner','member','manager'):
+        return '🤖 پاسخ دستیار\nمجوز تغییر ندارید.'
+    if c.execute('SELECT 1 FROM ai_plan WHERE uid=%s AND expires>%s',(uid,now())).fetchone():
+        return '🤖 پاسخ دستیار\nیک پیشنهاد در انتظار تأیید دارید؛ ابتدا آن را تأیید یا لغو کنید.'
+    tasks=[x for x in json.loads(c.execute('SELECT body FROM workspace WHERE id=1').fetchone()['body'])['tasks'] if x.get('uid')==uid and x['state']!=2]
+    items=[];lines=[];seen=set();targets=set()
+    owner=' '.join(user['name'].split())[:120]
+    for i,op in enumerate(ops,1):
+        command=op['command'];a=op['arguments'];title=' '.join(a['title'].split())
+        key=(command,title,a.get('due',''),a.get('when',''))
+        if key in seen:return '🤖 پاسخ دستیار\nدو عملیات یکسان هستند؛ لطفاً درخواست را روشن کنید.'
+        seen.add(key)
+        if command=='reminder.create':
+            date=dt.datetime.fromisoformat(a['when']).astimezone(TZ);ts=int(date.timestamp())
+            if not now()<ts<=now()+366*86400:raise ValueError()
+            items.append(dict(action='reminder',title=title,ts=ts))
+            lines.append(f'{i}. 🔔 ثبت یادآوری\n• عنوان: {title}\n• دریافت‌کننده: {owner}\n• زمان: {display_date(date.date().isoformat())} ساعت {date:%H:%M} تهران')
+        else:
+            action=command.split('.')[1];item=dict(action=action,title=title,due='')
+            if action=='create':
+                item['due']=a.get('due','')
+                lines.append(f'{i}. 📝 ایجاد وظیفه\n• عنوان: {title}\n• مسئول: {owner}\n• موعد: {display_date(item["due"])}\n• وضعیت: برای انجام')
+            else:
+                matches=[x for x in tasks if norm(x['title'])==norm(title)]
+                if len(matches)!=1:return '🤖 پاسخ دستیار\nوظیفهٔ باز با عنوان «'+title+'» یکتا نیست؛ عنوان دقیق را بفرستید.'
+                task=matches[0]
+                if task['id'] in targets:return '🤖 پاسخ دستیار\nبرای یک وظیفه دو تغییر وضعیت همزمان نمی‌توان پیشنهاد کرد.'
+                if action=='start' and task['state']==1:return '🤖 پاسخ دستیار\nوظیفهٔ «'+title+'» همین حالا در حال انجام است.'
+                targets.add(task['id']);item['old']=task
+                status='در حال انجام' if action=='start' else 'انجام شده'
+                lines.append(f'{i}. 🔄 تغییر وضعیت وظیفه\n• عنوان: {title}\n• مسئول: {owner}\n• وضعیت جدید: {status}\n• موعد فعلی: {display_date(task.get("due",""))}')
+            items.append(item)
+    code=str(100000+secrets.randbelow(900000))
+    preview='🤖 پاسخ دستیار\n📋 پیش‌نمایش عملیات\n'+str(len(items))+' عملیات آمادهٔ تأیید است:\n\n'+'\n\n'.join(lines)+'\n\n⚠️ هنوز هیچ تغییری اعمال نشده است.\nتا ۱۰ دقیقه بفرستید «تأیید '+code+'» یا «انصراف».'
+    if len(preview)>3800:return '🤖 پاسخ دستیار\nجزئیات عملیات برای یک پیام زیاد است؛ لطفاً به چند درخواست کوچک‌تر تقسیم کنید.'
+    c.execute('INSERT INTO ai_plan VALUES(%s,%s,%s,%s) ON CONFLICT(uid) DO UPDATE SET code=excluded.code,expires=excluded.expires,plan=excluded.plan',(uid,code,now()+600,json.dumps(dict(action='batch',items=items),ensure_ascii=False)))
+    return preview
+
+def apply_batch(c,uid,user,plan):
+    import sync,copy
+    items=plan.get('items')
+    if not isinstance(items,list) or not 1<=len(items)<=8:return '❌ پیشنهاد نامعتبر است؛ درخواست جدید بفرستید.'
+    # Verify everything before writing a single task or reminder.
+    obj=json.loads(c.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone()['body'])
+    old=copy.deepcopy(obj);targets=[];reminders=[];result=[]
+    for p in items:
+        action=p['action']
+        if action=='reminder':
+            if not now()<p['ts']:return '⚠️ زمان یکی از یادآوری‌ها گذشته است؛ هیچ عملیاتی انجام نشد.'
+            reminders.append(p);result.append('• 🔔 یادآوری: '+p['title']);continue
+        if action=='create':
+            obj['tasks'].append(dict(id=secrets.token_hex(12),title=p['title'],uid=uid,owner=user['name'],state=0,level=0,due=p['due'],sheet='',doc='',body=''))
+            result.append('• 📝 وظیفه: '+p['title']);continue
+        if action not in ('start','done'):return '❌ پیشنهاد نامعتبر است.'
+        task=next((x for x in obj['tasks'] if x==p['old'] and x.get('uid')==uid),None)
+        if not task or task['id'] in targets:return '⚠️ یکی از وظایف تغییر کرده است؛ هیچ عملیاتی انجام نشد.'
+        targets.append(task['id']);task['state']=2 if action=='done' else 1
+        result.append('• 🔄 '+p['title']+' ← '+('انجام شده' if action=='done' else 'در حال انجام'))
+    # All mutations are in the same DB transaction as confirmation.
+    if obj!=old:
+        sync.changed(c,old,obj,uid)
+        c.execute('UPDATE workspace SET body=%s,rev=rev+1 WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
+    for p in reminders:c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s)',(uid,p['title'],p['ts']))
+    return '✅ پاسخ دستیار\n'+str(len(items))+' عملیات ثبت شد:\n'+'\n'.join(result)

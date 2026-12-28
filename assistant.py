@@ -3,13 +3,31 @@ from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 TZ=ZoneInfo('Asia/Tehran')
 KEYS=[['گزارش پروژه‌ها'],['کارهای من','امروز','فردا'],['عقب‌افتاده','فوری‌ها','خلاصه'],['یادآوری‌ها','ثبت یادآوری'],['تاریخچه','اتصال ChatGPT','راهنما']]
+def menu_keyboard():
+    return {'keyboard':[[{'text':x} for x in row] for row in KEYS],'resize_keyboard':True,'is_persistent':True}
 def markup(note,text=''):
-    m=re.search(r'تا ۱۰ دقیقه بفرستید «(تأیید [0-9]{6})»',text)
-    if m:return {'keyboard':[[{'text':m[1]},{'text':'انصراف'}]],'resize_keyboard':True,'one_time_keyboard':True}
-    if 'برای موافقت بنویسید' in text:return {'keyboard':[[{'text':'فعال کردن GPT'},{'text':'انصراف'}]],'resize_keyboard':True}
+    m=re.search(r'تا ۱۰ دقیقه بفرستید «(تأیید [0-9]{6})» یا «انصراف»\.$',text)
+    if m and text.startswith(('🤖 پاسخ دستیار\n📋 پیش‌نمایش عملیات','ایجاد برای خودم','اتمام •','شروع •','پیشنهاد یادآوری •')):
+        code=m[1].split()[-1]
+        return {'inline_keyboard':[[{'text':'✅ تأیید','callback_data':'confirm:'+code},{'text':'❌ انصراف','callback_data':'cancel:'+code}]]}
+    if text.startswith('با فعال‌سازی،') and 'برای موافقت بنویسید' in text:return {'inline_keyboard':[[{'text':'فعال کردن GPT','callback_data':'enable'},{'text':'انصراف','callback_data':'cancel'}]]}
 
     if note:return {'inline_keyboard':[[{'text':'مشاهده در سیمبا','url':'https://simba.example.invalid/#alerts'}]]}
-    return {'keyboard':[[{'text':x} for x in row] for row in KEYS],'resize_keyboard':True}
+    if text.startswith(('حساب بله به سیمبا متصل شد.','منوی سیمبا •')):
+        return menu_keyboard()
+    return None
+def callback_action(value):
+    if not isinstance(value,str):return None
+    if value=='cancel':return 'انصراف'
+    m=re.fullmatch(r'cancel:([0-9]{6})',value)
+    if m:return 'انصراف '+m[1]
+    if value=='enable':return 'فعال کردن GPT'
+    m=re.fullmatch(r'confirm:([0-9]{6})',value)
+    if m:return 'تأیید '+m[1]
+    m=re.fullmatch(r'menu:([0-9]):([0-9])',value)
+    if not m:return None
+    i,j=map(int,m.groups())
+    return KEYS[i][j] if i<len(KEYS) and j<len(KEYS[i]) else None
 def norm(t):
     return ' '.join(t.translate(str.maketrans('يك‌۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','یک 01234567890123456789')).strip('؟!،. ').lower().split())
 def schedule(c,uid,t):

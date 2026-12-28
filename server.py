@@ -1,8 +1,11 @@
 import bridge
+import profile_avatar
 import flow
 import threading,phone
 import connector
 import sync
+import web_voice
+import quick_assist
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -69,7 +72,7 @@ class App(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store' if not self.path.startswith('/assets/') else 'private,max-age=86400')
         callback=getattr(self,'oauth_callback','')
         allowed=' '+callback if callback and connector.redirect_ok(callback) else ''
-        self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
+        self.send_header('Content-Security-Policy',Path('editor_policy.txt').read_text() if urlsplit(self.path).path=='/editor.html' else "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
         self.send_header('Content-Length',str(len(raw)))
         if cookie is not None:self.send_header('Set-Cookie','simba='+cookie+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+('28800' if cookie else '0')+('; Secure' if self.external else ''))
         self.end_headers()
@@ -89,12 +92,18 @@ class App(BaseHTTPRequestHandler):
             data={}
             if self.command!='GET':
                 check(self.headers.get('Origin')==('https://simba.example.invalid' if self.external else 'http://'+host),403)
+                if path in ('/web-voice','/quick-transcribe'):
+                    check(self.command=='POST',404)
+                    jar=SimpleCookie(self.headers.get('Cookie',''))
+                    token=sha(jar['simba'].value if 'simba' in jar else '')
+                    with connect() as db:
+                        check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(4000000 if self.path=='/state' else 8192),413)
+                check(0<=n<=(50 * 1024 * 1024 if path == '/editor-state' else 4000000 if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
-                if self.command!='GET': db.execute('SELECT pg_advisory_xact_lock(735126)')
+                if self.command!='GET' and path not in ('/web-voice','/quick-transcribe'): db.execute('SELECT pg_advisory_xact_lock(735126)')
                 self.route(db,data)
         except Bad as e:self.send(None,e.args[0])
         except psycopg.IntegrityError:self.send(None,409)
@@ -103,7 +112,7 @@ class App(BaseHTTPRequestHandler):
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/app.js','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/app.js','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
@@ -136,6 +145,66 @@ class App(BaseHTTPRequestHandler):
         u=db.execute('SELECT users.* FROM users JOIN sessions ON uid=id WHERE token=%s AND sessions.expires>%s AND active=1',(token,now)).fetchone()
         check(u,401)
         role=u['role']
+        if path=='/quick-assist':
+            check(self.command=='POST',404)
+            out,status=quick_assist.submit(db,u,d)
+            db.commit()
+            return self.send(out,status)
+        if path=='/quick-assist-result':
+            check(self.command=='GET',404)
+            from urllib.parse import parse_qs
+            eid=parse_qs(urlsplit(self.path).query).get('id',[''])[0]
+            result=quick_assist.get(db,u,eid)
+            check(result,404)
+            return self.send(result)
+        if path=='/quick-transcribe':
+            check(self.command=='POST',404)
+            result,status=web_voice.transcribe_only(db,u,d)
+            db.commit()
+            return self.send(result,status)
+        if path=='/web-voice':
+            check(self.command=='POST',404)
+            result,status=web_voice.handle(db,u,d)
+            db.commit()
+            return self.send(result,status)
+        if path=='/avatar':
+            if self.command=='GET':
+                from urllib.parse import parse_qs
+                uid=int(parse_qs(urlsplit(self.path).query).get('id',[u['id']])[0])
+                photo=profile_avatar.get(db,u,uid)
+                check(photo,404)
+                return self.send(photo,200,'image/jpeg')
+            check(self.command=='POST',404)
+            out=profile_avatar.save(db,u,d)
+            db.commit()
+            return self.send(out)
+        if path in ('/editor.html','/editor-state'):
+            from urllib.parse import parse_qs
+            doc_id=parse_qs(urlsplit(self.path).query).get('id',[''])[0]
+            check(role!='guest',403)
+            row=db.execute("SELECT payload FROM entities WHERE kind='docs' AND id=%s",(doc_id,)).fetchone()
+            check(row,404)
+            doc=row['payload']
+            check(sync.visible({'docs':[doc]},sync.project_list(db,u))['docs'],403)
+            if path=='/editor.html':
+                check(self.command=='GET' and role in ('member','manager','owner','admin'),403)
+                return self.send(Path('editor.html').read_bytes(),200,'text/html; charset=utf-8')
+            current=db.execute('SELECT rev,blocks FROM editor_documents WHERE doc=%s',(doc_id,)).fetchone()
+            rev=current['rev'] if current else 0
+            if self.command=='GET':
+                return self.send(dict(appearance={k:u[k] for k in ('font','size','accent','theme')},rev=rev,blocks=current['blocks'] if current else None,title=doc['title'],body=doc['body']))
+            check(self.command=='POST' and role in ('member','manager','owner','admin'),403)
+            check(d.get('rev')==rev,409)
+            check(isinstance(d.get('blocks'),list) and len(d['blocks'])<=5000 and isinstance(d.get('plain'),str))
+            check(all(isinstance(x,dict) and x.get('type') in ('title','paragraph','list','code','table','image','file','divider','powered') for x in d['blocks']))
+            db.execute('INSERT INTO editor_documents VALUES(%s,%s,%s::jsonb) ON CONFLICT(doc) DO UPDATE SET rev=excluded.rev,blocks=excluded.blocks',(doc_id,rev+1,json.dumps(d['blocks'],ensure_ascii=False)))
+            ws=db.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
+            obj=json.loads(ws['body'])
+            next(x for x in obj['docs'] if x['id']==doc_id)['body']=d['plain'][:50000]
+            db.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
+            db.commit()
+            return self.send(dict(rev=rev+1))
+
         if (path=='/push-key' and self.command=='GET') or (self.command=='POST' and path in ('/push-enable','/push-disable','/offline-create')):
             out=phone.handle(db,u,path,d,check)
             db.commit()
@@ -158,6 +227,7 @@ class App(BaseHTTPRequestHandler):
                 obj=dict(tasks=[dict(t,sheet='',doc='',project='') for t in obj['tasks'] if t.get('uid')==u['id']],docs=[],sheets=[])
             people=[public(x,manage) for x in db.execute('SELECT * FROM users ORDER BY id') if manage or (x['active'] and role!='guest') or x['id']==u['id']]
             me={k:u[k] for k in ('id','username','name','role','theme','accent','size','font')}
+            profile_avatar.add_versions(db,me,people)
             return self.send(dict(me=me,people=people,rev=rev,value=obj,projects=[] if role=='guest' else projects))
         if self.command=='PUT' and path=='/state':
             check(role in ('owner','admin','manager','member'),403)
