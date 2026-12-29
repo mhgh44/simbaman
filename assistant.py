@@ -127,6 +127,9 @@ def local_intent(text,now=None):
     q=re.sub(r'^(?:چشید|چشیت|چه شید) ?هایی(?= (?:داخل|تو|توی|در) (?:سامانه|سیمبا) (?:داریم|داری|دارم|هست))','چه شیت هایی',q)
     now=now or dt.datetime.now(TZ)
     def reply(t):return ('chat.reply',{'text':t})
+    from calendar_tools import answer as calendar_answer
+    calendar_result=calendar_answer(raw,now)
+    if calendar_result is not None:return reply(calendar_result)
     if q in ('سلام','درود','سلام خوبی','وقت بخیر'):return reply('سلام {{user_name}}! درباره کارها، پروژه‌ها و یادآوری‌ها از من بپرسید.')
     if capability_question(q):return reply(CAPABILITY_HELP)
     if re.fullmatch(r'(?:امروز )?(?:چندمه|چندم است|تاریخ چنده|تاریخ امروز چیه|تاریخ امروز چیست|چه روزیه|چه روزی است)',q):

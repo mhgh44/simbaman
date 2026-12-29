@@ -178,10 +178,11 @@ class App(BaseHTTPRequestHandler):
             check(self.command=='POST' and set(d)=={'depth','seconds','reset'})
             depth,seconds=d['depth'],d['seconds']
             check(type(depth)==type(seconds)==int and type(d['reset'])==bool and 0<=depth<=16 and 0<=seconds<=86400)
-            cutoff=int(time.time()) if d['reset'] or depth==0 else 0
+            cutoff=int(time.time()) if d['reset'] or depth==0 or seconds==0 else 0
             db.execute('''INSERT INTO simba_context_settings(uid,depth,seconds,since_ts) VALUES(%s,%s,%s,%s)
                 ON CONFLICT(uid) DO UPDATE SET depth=excluded.depth,seconds=excluded.seconds,
                 since_ts=greatest(simba_context_settings.since_ts,excluded.since_ts)''',(u['id'],depth,seconds,cutoff))
+            if cutoff:local_llm.local_memory.reset(db,u['id'])
             db.commit()
             return self.send(dict(ok=True))
         if path=='/disk-summary':
