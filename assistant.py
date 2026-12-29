@@ -82,6 +82,37 @@ def answer(c,uid,t,tasks):
     if len(tasks)>15:lines.append('۱۵ مورد اول • ادامه در سیمبا')
     return '\n'.join(lines+['برای جزئیات، شمارهٔ کار را بفرستید.'])
 
+CAPABILITY_HELP=(
+    'سیمبا برای مدیریت کارهای فردی و تیمی است:\n'
+    '• ثبت و پیگیری کارها، مسئول، مهلت و وضعیت\n'
+    '• مدیریت پروژه‌ها و مشاهده تقویم و گزارش پیشرفت\n'
+    '• ثبت یادآوری شخصی یا پروژه‌ای\n'
+    '• نگهداری اسناد و ساخت کاربرگ برای اطلاعات و جدول‌ها\n'
+    '• جست‌وجو در اطلاعات مجاز تیم\n'
+    'امکانات قابل مشاهده و تغییر هر کاربر به نقش و دسترسی او بستگی دارد. '
+    'تغییرات پیشنهادی دستیار پس از تأیید شما انجام می‌شوند.'
+)
+
+def capability_question(q):
+    # General, read-only help. Anchor complete utterances; do not capture
+    # actual task-list questions, task creation, or text mentioning a command.
+    # A short greeting or "دوستان" sometimes appears in Vosk transcripts.
+    q=re.sub(r'^(?:(?:سلام(?: و وقت بخیر)?|درود|دوستان(?: عزیز)?|الان|حالا|لطفا|لطفاً)[ ،,:]+)+','',q)
+    subject=r'(?:این سامانه|سامانه(?: سیمبا)?|سیمبا)'
+    scope=r'(?:با|در|داخل|تو|توی) '+subject
+    what=r'(?:چه کار(?:ها|هایی| هایی|ایی| ایی|ی)?|چی کار|چیکار)'
+    modal=r'(?:می ?ش(?:ه|ود)|می ?توان(?:م|یم|د)?|می ?تون(?:م|یم|ه))'
+    action=r'(?:انجام (?:داد|دهیم|بدیم|بدم|دهم|بدهد|بده)|کرد|کنیم|کنم|کنه)'
+    patterns=(
+        rf'(?:{scope} )?{what} (?:{scope} )?{modal} (?:{scope} )?{action}(?: {scope})?',
+        rf'{subject} {what} {modal} {action}',
+        rf'(?:{subject} )?چه (?:چیز(?:هایی| هایی)?|امکاناتی|قابلیت(?:هایی| هایی))(?: (?:تو|توی|داخل|در|با) {subject})? (?:داری|داریم|دارد|داره|هست|وجود دارد|وجود داره)',
+        rf'(?:امکانات|قابلیت(?:های| های)|کاربرد) {subject}(?: چیه| چیست)?',
+        rf'(?:چطور|چگونه) (?:از )?{subject} (?:استفاده (?:کنم|کنیم|کنیم|کرد)|کار می ?کن(?:د|ه))',
+        rf'راهنما(?:ی {subject})?'
+    )
+    return any(re.fullmatch(pattern,q) for pattern in patterns)
+
 def local_intent(text,now=None):
     raw=' '.join(str(text).strip().split())
     # Strip only the displayed transcript label, never a claimed sender identity.
@@ -92,8 +123,7 @@ def local_intent(text,now=None):
     now=now or dt.datetime.now(TZ)
     def reply(t):return ('chat.reply',{'text':t})
     if q in ('سلام','درود','سلام خوبی','وقت بخیر'):return reply('سلام {{user_name}}! درباره کارها، پروژه‌ها و یادآوری‌ها از من بپرسید.')
-    if re.fullmatch(r'چه (?:چیز(?:هایی| هایی)?|امکاناتی|قابلیت هایی)(?: (?:تو|توی|داخل|در) (?:سامانه|سیمبا))? (?:داری|داریم|هست|وجود دارد|وجود داره)|(?:امکانات|قابلیت های) (?:سامانه|سیمبا)(?: چیه| چیست)?|راهنما',q):
-        return reply('در سیمبا می‌توانید کارها، پروژه‌ها، تقویم، یادآوری‌ها، کاربرگ و سند داشته باشید. برای تغییر کار، ابتدا پیشنهاد و تأیید نمایش داده می‌شود.')
+    if capability_question(q):return reply(CAPABILITY_HELP)
     if re.fullmatch(r'(?:امروز )?(?:چندمه|چندم است|تاریخ چنده|تاریخ امروز چیه|تاریخ امروز چیست|چه روزیه|چه روزی است)',q):
         import flow
         return reply('امروز '+flow.display_date(now.date().isoformat())+' است.')

@@ -6,6 +6,7 @@ import connector
 import sync
 import web_voice
 import native_docs
+import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports
 import quick_assist
 import team_ai
 import workbook
@@ -26,6 +27,10 @@ with connect() as db:
     team_ai.ensure(db)
     workbook.ensure(db)
     project_hub.ensure(db)
+    doc_tree.ensure(db)
+    doc_knowledge.ensure(db)
+    doc_collab.ensure(db)
+    db.execute('CREATE TABLE IF NOT EXISTS simba_doc_imports(doc text NOT NULL,project text NOT NULL,version_id bigint,digest text NOT NULL,envelope jsonb NOT NULL,actor bigint NOT NULL,ts bigint NOT NULL,PRIMARY KEY(doc,digest))')
     workbook.optimize_projection(db)
     workbook.optimize_cell_patch(db)
 def sha(t):return hashlib.sha256(t.encode()).hexdigest()
@@ -122,7 +127,7 @@ class App(BaseHTTPRequestHandler):
             data={}
             if self.command!='GET':
                 check(self.headers.get('Origin')==('https://simba.example.invalid' if self.external else 'http://'+host),403)
-                if path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state','/workbook-action'):
+                if path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state','/workbook-action','/doc-import'):
                     check(self.command==('PUT' if path=='/state' else 'POST'),404)
                     jar=SimpleCookie(self.headers.get('Cookie',''))
                     token=sha(jar['simba'].value if 'simba' in jar else '')
@@ -130,7 +135,7 @@ class App(BaseHTTPRequestHandler):
                         check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
                     if path=='/editor-state':return self.send(None,409)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(50 * 1024 * 1024 if path in ('/editor-state','/native-doc') else 24*1024*1024 if path=='/workbook-action' else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
+                check(0<=n<=(50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
@@ -143,7 +148,7 @@ class App(BaseHTTPRequestHandler):
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/app.js','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/app.js','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
@@ -296,6 +301,121 @@ class App(BaseHTTPRequestHandler):
             out=profile_avatar.save(db,u,d)
             db.commit()
             return self.send(out)
+        if path in ('/doc-tree','/doc-tree-action','/doc-comments','/doc-comment-action','/doc-mentions','/doc-search','/doc-storage','/doc-embed-sheets','/doc-embed-data','/doc-versions','/doc-version-action','/doc-presence','/doc-export','/doc-import'):
+            from urllib.parse import parse_qs
+            q=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+            arg=lambda k,default='':q.get(k,[default])[0]
+            is_get=path in ('/doc-tree','/doc-comments','/doc-mentions','/doc-storage','/doc-embed-sheets','/doc-embed-data','/doc-versions','/doc-export')
+            check(self.command==('GET' if is_get else 'POST'),404)
+            check(role!='guest',403)
+            try:
+                if path=='/doc-tree':out=doc_tree.get(db,u,arg('project',None))
+                elif path=='/doc-tree-action':
+                    renamed=None
+                    if d.get('op')=='rename' and db.execute("SELECT 1 FROM entities WHERE kind='docs' AND id=%s",(d.get('id'),)).fetchone():
+                        renamed=doc_knowledge.scope(db,u,d['id'],write=True,active=True)
+                        doc_collab._capture(db,renamed,native_docs.get(db,renamed,False))
+                    out=doc_tree.action(db,u,d)
+                    if renamed:
+                        changed=doc_knowledge.scope(db,u,d['id'])
+                        doc_collab._capture(db,changed,native_docs.get(db,changed,False),u['id'])
+                elif path=='/doc-comments':out=doc_knowledge.get_comments(db,u,arg('id'))
+                elif path=='/doc-comment-action':out=doc_knowledge.comment_action(db,u,d)
+                elif path=='/doc-mentions':out=doc_knowledge.mention_search(db,u,arg('id'),arg('q'))
+                elif path=='/doc-search':out=doc_knowledge.search_docs(db,u,d.get('q',''),d.get('project'))
+                elif path=='/doc-storage':out=doc_knowledge.storage(db,u,arg('id'))
+                elif path=='/doc-embed-sheets':out=doc_knowledge.embed_sheets(db,u,arg('id'))
+                elif path=='/doc-embed-data':
+                    did=arg('doc');sid=arg('id');view=arg('view');doc=doc_knowledge.scope(db,u,did)
+                    check(sid in {x['id'] for x in doc_knowledge.embed_sheets(db,u,did)['sheets']},403)
+                    check(not view or view in {v['id'] for v in workbook.view_list(db,u,sid) if v['shared']},403)
+                    limit=int(arg('limit','20'));check(1<=limit<=100 and len(arg('q'))<=200)
+                    out=workbook.data_page(db,u,dict(id=sid,view=view,limit=str(limit),q=arg('q')))
+                    out['views']=[v for v in out['views'] if v['shared']]
+                    out['canWrite']=out['canWrite'] and doc_tree.is_active(db,did)
+                elif path=='/doc-versions':out=doc_collab.get_versions(db,u,arg('id'))
+                elif path=='/doc-version-action':
+                    did=d['doc'];op=d['op']
+                    if op=='compare':out=doc_collab.compare_versions(db,u,did,d['left_id'],d['right_id'])
+                    elif op=='view':out=doc_collab.view_version(db,u,did,d['version_id'])
+                    elif op=='name':out=doc_collab.name_version(db,u,did,d['version_id'],d['name'])
+                    elif op=='restore':
+                        doc_knowledge.scope(db,u,did,write=True,active=True)
+                        out=doc_collab.restore(db,u,did,d,check)
+                        if out.get('blocks') is not None:doc_knowledge.check_embeds(db,u,doc_knowledge.scope(db,u,did),out['blocks'])
+                    else:raise ValueError('version operation')
+                elif path=='/doc-presence':
+                    doc_knowledge.scope(db,u,d['doc'],active=True)
+                    out=doc_collab.presence(db,u,d['doc'],d.get('editing',False))
+                elif path=='/doc-export':
+                    doc=doc_knowledge.scope(db,u,arg('id'));st=native_docs.get(db,doc,False)
+                    blocks=st['blocks'] if st['source']=='native' else st['legacy'] if st['source']=='legacy' else []
+                    metadata={'conflict':bool(st['conflict']),'revision':st['rev'],'legacyRevision':st['legacy_rev']}
+                    idx=db.execute('SELECT content FROM document_search WHERE doc=%s AND source=%s AND rev=%s',(doc['id'],st['source'],st['rev'] if st['source']=='native' else st['legacy_rev'])).fetchone()
+                    if idx and idx['content'][:50000]==st['body']:body=idx['content']
+                    else:body=st['body']
+                    envelope=doc_compat.pack(st['title'],st['source'],blocks,body,metadata)
+                    # JSON stays portable; readable export needs top-level conflict to warn against stale blocks.
+                    kind=doc_exports.normalize_kind(arg('kind','json'))
+                    if kind!='json':envelope['conflict']=bool(st['conflict'])
+                    raw=doc_exports.export_document(envelope,kind,arg('source',None))
+                    return self.send(raw,200,doc_exports.CONTENT_TYPES[kind],extra_headers={'Content-Disposition':doc_exports.content_disposition(st['title'],kind),'X-Content-Type-Options':'nosniff'})
+                elif path=='/doc-import':
+                    check(role in ('owner','admin','manager','member'),403)
+                    env=doc_compat.unpack(d['data'])
+                    if env.get('metadata',{}).get('conflict'):raise ValueError('سند دارای تعارض ذخیره است؛ ابتدا نسخه موردنظر را مشخص کنید.')
+                    title=env['title'] or 'سند واردشده'
+                    if env['source']=='legacy':blocks=doc_compat.to_native(env['blocks'])
+                    elif env['source']=='native':blocks=env['blocks']
+                    else:
+                        import html
+                        blocks=[{'id':secrets.token_hex(8),'type':'paragraph','data':{'text':html.escape(x)}} for x in env['body'].split('\n')] if env['body'] else []
+                    check(native_docs.validate(blocks))
+                    warnings=[]
+                    if any(b['type']=='legacyReference' for b in blocks):warnings.append('بلوک‌های قالب‌بندی‌شدهٔ قدیمی با دادهٔ اصلی، در بلوک آرشیوی محافظت می‌شوند؛ ویرایش آن‌ها نیاز به تبدیل صریح دارد.')
+                    if env['source']=='legacy':warnings.append('دادهٔ اصلی تمام بلوک‌های قدیمی محفوظ است. تبدیل قابلیت ویرایش برای انواع ناسازگار خودکار نیست.')
+                    plain=env['body']
+                    if not plain and blocks:
+                        try:plain=doc_compat.plain_native(blocks)
+                        except (doc_compat.CompatError,doc_collab.MergeError):plain='\n'.join(doc_knowledge.block_text(b) for b in blocks)
+                    check(len(plain)<=2000000)
+                    did=d.get('doc')
+                    if did:
+                        doc=doc_knowledge.scope(db,u,did,write=True,active=True);st=native_docs.get(db,doc,False)
+                        check(not st['conflict'],409)
+                        # Legacy original must remain archived, not overwritten implicitly.
+                        check(st['source']!='legacy',409)
+                        doc_knowledge.check_embeds(db,u,doc,blocks)
+                    else:
+                        doc={'project':str(d.get('project') or '')}
+                        check(doc['project'] in doc_knowledge.visible_ids(db,u),403)
+                        doc_knowledge.check_embeds(db,u,doc,blocks)
+                    totals={'blocks':len(blocks),'rows':sum(len(b['data'].get('content',[])) for b in blocks if b['type']=='table'),'files':sum(b['type']=='attachment' for b in blocks),'legacy_references':sum(b['type']=='legacyReference' for b in blocks)}
+                    if d.get('preview') is True:
+                        return self.send(dict(title=title,compatible=True,totals=totals,warnings=warnings,errors=[],**({k:st[k] for k in ('rev','legacy_rev','base','body_sha')} if did else {})))
+                    check(d.get('preview') is False)
+                    if did:
+                        check(all(d.get(k)==st[k] for k in ('rev','legacy_rev','base','body_sha')),409)
+                    else:
+                        result=doc_tree.action(db,u,dict(op='document_create',title=title,project=doc['project'],parent=d.get('parent')))
+                        did=result['id'];doc=doc_knowledge.scope(db,u,did,write=True,active=True);st=native_docs.get(db,doc,False)
+                    payload={k:st[k] for k in ('rev','legacy_rev','base','body_sha')}
+                    payload.update(title=title,plain=plain,blocks=blocks)
+                    out=doc_collab.save(db,doc,u,payload,check)
+                    if not out.get('merge_conflict'):
+                        from psycopg.types.json import Jsonb
+                        db.execute("INSERT INTO simba_doc_imports(doc,project,version_id,digest,envelope,actor,ts) VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(doc,digest) DO NOTHING",(did,str(doc.get('project') or ''),out.get('version_id'),hashlib.sha256(json.dumps(d['data'],sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest(),Jsonb(d['data']),u['id'],int(time.time())))
+                    out.update(id=did,warnings=warnings,totals=totals)
+                status=409 if isinstance(out,dict) and out.get('merge_conflict') else 200
+                db.commit()
+                return self.send(out,status)
+            except doc_tree.DocTreeError as exc:
+                db.rollback();return self.send({'error':exc.message},exc.status)
+            except PermissionError:
+                db.rollback();return self.send({'error':'دسترسی ندارید.'},403)
+            except (doc_compat.CompatError,doc_exports.DocumentExportError,doc_collab.MergeError) as exc:
+                db.rollback();return self.send({'error':str(exc)},400)
+
         if path in ('/editor.html','/editor-state','/native-doc','/document-history'):
             from urllib.parse import parse_qs
             doc_id=parse_qs(urlsplit(self.path).query).get('id',[''])[0]
@@ -313,10 +433,13 @@ class App(BaseHTTPRequestHandler):
             if path=='/native-doc':
                 if self.command=='GET':return self.send(native_docs.get(db,doc))
                 check(self.command=='POST' and role in ('member','manager','owner','admin'),403)
-                native_docs.archive(db,doc,u['id'])
-                out=native_docs.save(db,doc,d,check)
-                db.execute("INSERT INTO document_search VALUES(%s,'native',%s,%s) ON CONFLICT(doc) DO UPDATE SET source=excluded.source,rev=excluded.rev,content=excluded.content",(doc_id,out['rev'],d['plain']))
-                db.commit();return self.send(out)
+                check(doc_tree.is_active(db,doc_id),403)
+                try:
+                    doc_knowledge.check_embeds(db,u,doc,d.get('blocks'))
+                    out=doc_collab.save(db,doc,u,d,check)
+                except PermissionError:
+                    db.rollback();return self.send({'error':'دسترسی ندارید.'},403)
+                db.commit();return self.send(out,409 if out.get('merge_conflict') else 200)
             if path=='/editor.html':
                 check(self.command=='GET' and role in ('member','manager','owner','admin'),403)
                 return self.send(b'',303,'text/plain',extra_headers={'Location':'/#document='+doc_id})
@@ -384,11 +507,20 @@ class App(BaseHTTPRequestHandler):
                         row.clear();row.update(item['value'])
                 d=current
             check(sync.merge_visible(db,u,json.loads(old),d),403)
+            previous_docs={x['id']:x for x in json.loads(old)['docs']}
+            next_docs={x['id']:x for x in d['docs']}
+            check(set(previous_docs)<=set(next_docs),409)
+            check(all(x==next_docs[i] or (doc_tree.is_active(db,i) and x.get('project','')==next_docs[i].get('project','')) for i,x in previous_docs.items()),409)
             workbook.guard_legacy(db,u,json.loads(old),d)
             checkstate(d,json.loads(old),role,db)
+            changed_docs=[x for i,x in next_docs.items() if i not in previous_docs or x!=previous_docs[i]]
+            for x in changed_docs:
+                prev=previous_docs.get(x['id'])
+                if prev:doc_collab._capture(db,prev,native_docs.get(db,prev,False))
             sync.changed(db,json.loads(old),d,u['id'])
             workbook.legacy_record_meta(db,u,json.loads(old),d)
             db.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(d,ensure_ascii=False),))
+            for x in changed_docs:doc_collab._capture(db,x,native_docs.get(db,x,False),u['id'])
             db.commit()
             return self.send(dict(rev=rev+1))
         check(self.command=='POST',404)
