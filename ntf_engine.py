@@ -3,6 +3,7 @@ No provider is called in publish/claim or tests. Legacy chat is independent."""
 import datetime as dt,time,re,json,hashlib,secrets,logging,importlib
 from zoneinfo import ZoneInfo
 from psycopg.types.json import Jsonb
+import rpt_delivery as rptd
 TZ=ZoneInfo('Asia/Tehran')
 CHANNELS=('app','bale','push','desktop')
 EVENTS=('assignment','status','mention','comment','due','late','meeting','completed','document','sheet','report','reminder','generic','test')
@@ -226,10 +227,11 @@ def prepare(c,event_id,ts=None):
     origin=e['source_project'];actual=entity_project(c,e['entity_kind'],e['entity_id'])
     if origin=='' and actual and e['dedupe'].startswith('legacy:'):
         origin=actual;c.execute('UPDATE simba_ntf_event SET source_project=%s WHERE id=%s',(origin,event_id))
-    if not authorized(c,e['uid'],e['entity_kind'],e['entity_id'],origin):
+    scheduled=rptd.is_event(e)
+    if not (rptd.notification_authorized(c,e) if scheduled else authorized(c,e['uid'],e['entity_kind'],e['entity_id'],origin)):
         c.execute('UPDATE simba_ntf_event SET prepared=true,text=%s WHERE id=%s',('اعلان دیگر در دسترس نیست.',event_id));return
-    enabled=channels(c,e['uid'],e['event_type'])
-    if e['event_type']=='report':
+    enabled=rptd.delivery_channels(c,e) if scheduled else channels(c,e['uid'],e['event_type'])
+    if e['event_type']=='report' and not scheduled:
         # Channel schedule overrides general report channel preferences.
         kind=e['dedupe'].split(':')[1]
         r=c.execute('SELECT channels,enabled FROM simba_ntf_report WHERE uid=%s AND kind=%s',(e['uid'],kind)).fetchone()
@@ -261,9 +263,17 @@ def prepare_pending(c,limit=50):
     return len(ids)
 def event_payload(c,uid,event_id):
     e=c.execute('SELECT * FROM simba_ntf_event WHERE id=%s AND uid=%s AND prepared',(event_id,uid)).fetchone()
-    if not e or not authorized(c,uid,e['entity_kind'],e['entity_id'],e['source_project']):return None
-    text=report_text(c,uid,e['dedupe'].split(':')[1]) if e['event_type']=='report' and e['dedupe'].startswith('report:') else e['text']
-    return dict(id=e['id'],text=text,kind=e['entity_kind'],entity_id=e['entity_id'],event_type=e['event_type'],created=e['created'],url=url(e['entity_kind'],e['entity_id'],e['id']))
+    if not e:return None
+    scheduled=rptd.is_event(e)
+    if scheduled:
+        text=rptd.render_notification(c,e,'app')
+        if not text:return None
+    else:
+        if not authorized(c,uid,e['entity_kind'],e['entity_id'],e['source_project']):return None
+        text=report_text(c,uid,e['dedupe'].split(':')[1]) if e['event_type']=='report' and e['dedupe'].startswith('report:') else e['text']
+    out=dict(id=e['id'],text=text,kind=e['entity_kind'],entity_id=e['entity_id'],event_type=e['event_type'],created=e['created'],url=url(e['entity_kind'],e['entity_id'],e['id']))
+    if scheduled:out['scheduled_report']=True
+    return out
 def history(c,uid,before=None,limit=30):
     check(actor(c,uid) and type(limit) is int and 1<=limit<=100)
     check(before is None or type(before) is int and before>0)
@@ -296,11 +306,12 @@ def claim(c,channel,ts=None):
       FROM simba_ntf_outbox o JOIN simba_ntf_event e ON e.id=o.event
       WHERE o.channel=%s AND o.state IN ('pending','retry') AND o.due<=%s ORDER BY o.due,o.id FOR UPDATE OF o SKIP LOCKED LIMIT 1""",(channel,ts)).fetchone()
     if not r:return None
-    enabled=channels(c,r['uid'],r['event_type']) if channel!='bale_group' else ['bale_group']
-    if r['event_type']=='report':
+    scheduled=rptd.is_event(r)
+    enabled=rptd.delivery_channels(c,r) if scheduled else channels(c,r['uid'],r['event_type']) if channel!='bale_group' else ['bale_group']
+    if r['event_type']=='report' and not scheduled:
         rr=c.execute("SELECT r.channels,r.enabled FROM simba_ntf_report r JOIN simba_ntf_event e ON e.uid=r.uid AND split_part(e.dedupe,':',2)=r.kind WHERE e.id=%s",(r['event'],)).fetchone()
         enabled=list(rr['channels']) if rr and rr['enabled'] else []
-    if not authorized(c,r['uid'],r['entity_kind'],r['entity_id'],r['source_project']) or (not r['target_only'] and channel not in enabled):
+    if not (rptd.notification_authorized(c,r,channel) if scheduled else authorized(c,r['uid'],r['entity_kind'],r['entity_id'],r['source_project'])) or (not r['target_only'] and channel not in enabled):
         c.execute("UPDATE simba_ntf_outbox SET state='cancelled',error='دسترسی یا تنظیمات تغییر کرده است' WHERE id=%s",(r['id'],));return None
     due=quiet_until(c,r['uid'],ts,r['urgent']) if not r['target_only'] else ts
     if due>ts:
@@ -315,7 +326,7 @@ def claim(c,channel,ts=None):
         c.execute("UPDATE simba_ntf_outbox SET state='cancelled',error='اتصال دیگر فعال نیست' WHERE id=%s",(r['id'],));return None
     lease=secrets.token_hex(16)
     c.execute("UPDATE simba_ntf_outbox SET state='sending',started=%s,attempts=attempts+1,lease=%s WHERE id=%s",(ts,lease,r['id']))
-    if r['event_type']=='report':r=dict(r,text=report_text(c,r['uid'],r['dedupe'].split(':')[1]))
+    if r['event_type']=='report' and not scheduled:r=dict(r,text=report_text(c,r['uid'],r['dedupe'].split(':')[1]))
     return dict(r,lease=lease,attempts=r['attempts']+1,event_id=r['event'],endpoint=r['target'],url=url(r['entity_kind'],r['entity_id'],r['event']))
 def finish(c,job,status,provider_id=None,ts=None):
     ts=now() if ts is None else ts
@@ -337,11 +348,16 @@ def deliver_once(connect,channel,provider):
         # Keep active user row locked through short external call to serialize
         # removal / role changes with authorized delivery.
         with connect() as c:
+            scheduled=rptd.is_event(job)
+            # RPT data is regenerated under the canonical workspace lock BEFORE
+            # locking the user; revoke/membership/policy writers use this lock.
+            if scheduled:c.execute('SELECT pg_advisory_xact_lock(735126)')
             u=c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(job['uid'],)).fetchone()
             fresh=c.execute("SELECT 1 FROM simba_ntf_outbox WHERE id=%s AND state='sending' AND lease=%s",(job['id'],job['lease'])).fetchone()
-            if not u or not fresh or not authorized(c,job['uid'],job['entity_kind'],job['entity_id'],job['source_project']):status,mid='cancelled',None
+            send_job=(rptd.refresh_job(c,job) if scheduled else job if authorized(c,job['uid'],job['entity_kind'],job['entity_id'],job['source_project']) else None) if u and fresh else None
+            if not send_job:status,mid='cancelled',None
             else:
-                status=provider(c,job)
+                status=provider(c,send_job)
                 status,mid=status if isinstance(status,tuple) else (status,None)
     except Exception:status,mid='uncertain',None
     with connect() as c:finish(c,job,status,mid)
@@ -617,7 +633,12 @@ def group_provider(c,job):
 def visible_legacy_notes(c,uid,rows):
     if not rows or not c.execute("SELECT to_regclass('simba_ntf_event') AS t").fetchone()['t']:return rows
     mapped={r['legacy_id']:r['id'] for r in c.execute('SELECT id,legacy_id FROM simba_ntf_event WHERE uid=%s AND legacy_id=ANY(%s)',(uid,[r['id'] for r in rows]))}
-    return [r for r in rows if r['id'] not in mapped or event_payload(c,uid,mapped[r['id']])]
+    out=[]
+    for r in rows:
+        if r['id'] not in mapped:out.append(r);continue
+        p=event_payload(c,uid,mapped[r['id']])
+        if p:out.append(dict(r,text=p['text']) if p.get('scheduled_report') else r)
+    return out
 def read_legacy_note(c,uid,legacy):
     row=c.execute('SELECT id FROM simba_ntf_event WHERE uid=%s AND legacy_id=%s',(uid,legacy)).fetchone()
     if row and event_payload(c,uid,row['id']):mark_read(c,uid,row['id'])

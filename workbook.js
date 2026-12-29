@@ -519,7 +519,7 @@ function fieldMenu(s,f){
  if(a==='freeze-field'){const fs=new Set(s.config.freeze||[]);fs.has(f.id)?fs.delete(f.id):fs.add(f.id);s.config.freeze=[...fs];render(s)}
  if(a==='field-edit')fieldDialog(s,f);if(a==='field-copy')fieldDialog(s,f,true);
  if(a==='field-revert')dialog(s,'بازگردانی ستون','<p>در صورت وجود نسخه پیشین، نوع و مقادیر ستون به آخرین نسخه قبل از تبدیل بازمی‌گردد.</p>'+foot('بازگردانی'),async()=>{await action(s,'field_revert',{field:f.id})});
- if(a==='field-delete')dialog(s,'حذف ستون','<p>ستون «'+e(f.label)+'» و مقادیر آن حذف می‌شوند. در صورت وجود وابستگی، سرور حذف را متوقف می‌کند.</p>'+foot('حذف ستون'),async()=>{await action(s,'field_delete',{field:f.id})});
+ if(a==='field-delete')Promise.resolve(s.opts.api('/rpt',{op:'field_impact',sheet:s.id,field:f.id},'POST')).then(r=>r?.count||0,()=>null).then(count=>dialog(s,'حذف ستون','<p>ستون «'+e(f.label)+'» و مقادیر آن حذف می‌شوند. در صورت وجود وابستگی کاربرگ، سرور حذف را متوقف می‌کند.</p>'+(count===null?'<p>بررسی گزارش‌های وابسته در دسترس نبود.</p>':count?'<p>این ستون در '+e(count)+' گزارش مجاز شما استفاده شده است. پس از حذف، گزارش‌های وابسته نیاز به اصلاح دارند.</p>':'')+foot('حذف ستون'),async()=>{await action(s,'field_delete',{field:f.id})}));
  });
 }
 function bind(s){

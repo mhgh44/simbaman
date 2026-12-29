@@ -73,14 +73,14 @@ const stamp=t=>near(tehranDay(t))+'، '+clock(t)
 /* ========== وضعیت برنامه ========== */
 const ROLES={owner:'مالک',admin:'مدیر',manager:'سرپرست',member:'عضو',viewer:'مشاهده‌گر',guest:'مهمان'}
 const RIGHTS={owner:'مدیریت کامل تیم، مدیران و اتصال ربات',admin:'مدیریت اعضای عادی و همهٔ محتوا',manager:'افزودن، ویرایش و حذف محتوا',member:'ایجاد و ویرایش محتوا، بدون حذف',viewer:'فقط مشاهدهٔ محتوا',guest:'فقط مشاهدهٔ وظایف ارجاع‌شده به خودش'}
-const PAGES={disk:['فضای ذخیره‌سازی','disk'],home:['امروز','sun'],projects:['پروژه‌ها','folder'],project:['پروژه','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
+const PAGES={reports:["گزارش‌ها","board"],disk:['فضای ذخیره‌سازی','disk'],home:['امروز','sun'],projects:['پروژه‌ها','folder'],project:['پروژه','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
 const STATES=['برای انجام','در حال انجام','انجام شده'],LEVELS=['عادی','مهم','فوری']
 const TYPES={text:'متن (تشخیص خودکار)',number:'عدد',url:'پیوند'} // فقط همین سه قالب را سرور می‌پذیرد
 let me,people=[],projects=[],db,base,rev,write,del,manage,page='home',feed={notes:[],chat:[],pending:[],menu:[]}
 let boardOrder='due',taskViewRows=[],taskViewFilter={active:false}
 let lastUid=0,pending=[],flushing=false,down=false,later=false,toastTimer,tick=0
 const S={project:'',hubId:'',hubMine:false,docProject:'',sheetProject:'',view:'board',quick:'all',owner:'',q:'',day:today(),week:today(),peek:'',sheet:'',sort:{},cell:null,cq:'',rows:200,doc:'',edit:false,note:'all',tab:'look',ctx:{},just:''}
-const allowed=k=>PAGES[k]&&(k!=='disk'||me.role==='owner')&&!(me.role==='guest'&&['projects','project','sheets','docs','team'].includes(k))&&(k!=='project'||!!project(S.hubId))
+const allowed=k=>PAGES[k]&&(k!=='disk'||me.role==='owner')&&!(me.role==='guest'&&['projects','project','sheets','docs','team','reports'].includes(k))&&(k!=='project'||!!project(S.hubId))
 const find=(d,k,id)=>d[k].find(x=>x.id===id),task=id=>find(db,'tasks',id)
 const project=id=>projects.find(p=>String(p.id)===String(id||'')),projectList=()=>[['','بدون پروژه'],...projects.map(p=>[p.id,p.title])]
 const projectMatch=(item,filter)=>!filter||String(item?.project||'-')===String(filter)
@@ -316,7 +316,7 @@ function login(note=''){
 const nav=k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'','data-nav="'+k+'"')
 function shell(){
  root.innerHTML=`<div class="app"><aside class="side">${brand}${write?btn('new','کار جدید','plus','primary'):''}<button type="button" class="find" data-act="palette">${icon('search')}جست‌وجو<kbd dir="ltr">Ctrl K</kbd></button>
- <nav aria-label="منوی اصلی" style="display:grid;gap:2px">${['home','tasks','projects','calendar','sheets','docs','alerts','chat'].filter(allowed).map(nav).join('')}</nav><div class="gap"></div>${['team','prefs'].filter(allowed).map(nav).join('')}
+ <nav aria-label="منوی اصلی" style="display:grid;gap:2px">${['home','tasks','projects','calendar','sheets','docs','reports','alerts','chat'].filter(allowed).map(nav).join('')}</nav><div class="gap"></div>${['team','prefs'].filter(allowed).map(nav).join('')}
  <button type="button" class="meb" data-act="account">${avatar(me.name,me.id)}<span>${esc(me.name)}<br><small>${ROLES[me.role]}</small></span></button></aside>
  <main><div id="view"></div></main></div><aside id="peek" tabindex="-1" aria-label="جزئیات کار"></aside>
  <nav class="dock" aria-label="دسترسی سریع">${nav('home')}${nav('tasks')}${write?ibtn('new','کار جدید','plus','primary'):nav('alerts')}${nav('calendar')}${btn('more','بیشتر','more')}</nav>`
@@ -339,6 +339,8 @@ function keepFocus(box,draw){
 function render(force){
  const v=$('#view');if(!me||!v)return
  if(page==='project'&&!allowed('project')){page=allowed('projects')?'projects':'home';S.hubId='';history.replaceState(null,'','#'+page)}
+ if(page==='reports'&&$('#rpt-holder')?.dataset.mounted==='1')return;
+ if(page!=='reports')window.SimbaReports?.destroy();
  if(page==='chat'&&window.SimbaWebVoice?.active()){later=true;return}
  if(page!=='chat')window.SimbaWebVoice?.cancel();
  if(page==='sheets'&&!force&&window.SimbaWorkbook?.active()){later=true;return}
@@ -350,6 +352,7 @@ function render(force){
  window.SimbaKanban?.destroy();
  window.SimbaProjectCharts?.destroy();
  keepFocus(v,()=>{v.innerHTML=VIEW[page]();v.dataset.page=page})
+ if(page==='reports')window.SimbaReports?.mount($('#rpt-holder'));
  if(page==='disk')drawDisk(v);
  if(page==='calendar')window.SimbaCalendar?.mount($('#calendar-holder'),{me,projects,people,tasks:db.tasks,docs:db.docs,reminders:feed.pending,write,api,toast,day:S.day,openTask:(id,d)=>id?openPeek(id):newTask(0,d),openReminder:(d)=>A.reminder(d),openReminderList:()=>go('alerts')});
  if(page==='tasks'){enhanceChoice8(v,'#project,#owner');window.SimbaTaskFilter?.mount($('#task-filter-holder'),{uid:me.id,base:{project:S.project,scope:S.quick,owner:S.owner,q:S.q},rev,view:S.view,tasks:db.tasks,api,toast,pickDate,open:openPeek,redraw:()=>render(true),refresh:async()=>{await pull();render(true)},setBase:(b,w)=>{S.project=b.project;S.quick=b.scope;S.owner=b.owner;S.q=b.q;if(window.SimbaTaskViews?.isView(w))S.view=w}});const h=$('#task-views-holder');if(h)window.SimbaTaskViews?.mount(h,{view:S.view,tasks:taskViewRows,allTasks:db.tasks,project:S.project,user:me,people,projects,api,today:today(),rev,write,ownerOf,toast,legacy:true,serverFiltered:taskViewFilter.active,serverSort:k=>window.SimbaTaskFilter?.sort(k),serverOrder:taskViewFilter.sort,serverDirection:taskViewFilter.direction,refresh:async()=>{await pull();render(true)}})}
@@ -761,6 +764,7 @@ async function dkImport(d,f){
 
 /* ========== صفحه‌ها ========== */
 const VIEW={
+ reports(){return '<div id="rpt-holder"></div>'},
  disk(){return headerDisk()},
 home(){
  const n=today(),selected=S.homeDay||n,all=S.homeAll&&me.role!=='guest',mine=db.tasks.filter(t=>(all||t.uid===me.id)&&t.state!==2).sort(byDue)

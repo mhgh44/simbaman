@@ -194,6 +194,7 @@ def doc_content(c,u,id_,action='view'):
     return not any(k=='attachment' and i.startswith(prefix) for k,i,_ in policy.restricted|{x for x,v in policy.rules.items() if 'deny' in v})
 def route_gate(c,u,path,method,url,d):
     if not engaged(c,u):return
+    if path in ("/rpt","/rpt-schedule") and method in ("GET","POST"):return
     q=parse_qs(urlsplit(url).query,keep_blank_values=True);arg=lambda k:q.get(k,[None])[0]
     get=method=='GET'
     if path in ('/user-sessions','/prefs','/profile','/avatar','/push-key'):return
