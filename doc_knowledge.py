@@ -1,3 +1,4 @@
+import doc_assets
 """Scoped knowledge APIs: comments/mentions, block search and storage accounting."""
 import json,re,html,hashlib,base64,datetime
 from html.parser import HTMLParser
@@ -227,20 +228,22 @@ def storage(db,u,doc_id):
     native=db.execute('SELECT pg_column_size(blocks) AS stored FROM native_doc_blocks WHERE doc=%s',(doc_id,)).fetchone()
     current=active if active is not None else legacy['blocks'] if legacy else []
     current_assets=_asset_sizes(current);all_assets=dict(current_assets)
-    archive_bytes=0
+    archive_bytes=0;asset_stats=None
     if legacy and active is not None:_combine(all_assets,_asset_sizes(legacy['blocks']))
     # Only current project's history is considered; never reveal archived content in another project.
     if u['role'] in ('owner','admin'):
-        for r in db.execute("SELECT blocks,content,coalesce(pg_column_size(blocks),0)+coalesce(pg_column_size(content),0) AS stored FROM simba_document_history WHERE doc=%s AND project=%s",(doc_id,project)):
-            archive_bytes+=int(r['stored'] or 0);_combine(all_assets,_asset_sizes(r['blocks']))
-        for r in db.execute("SELECT blocks,body,content,coalesce(pg_column_size(blocks),0)+coalesce(pg_column_size(body),0)+coalesce(pg_column_size(content),0) AS stored FROM simba_doc_versions WHERE doc=%s AND project=%s",(doc_id,project)):
-            archive_bytes+=int(r['stored'] or 0);_combine(all_assets,_asset_sizes(r['blocks']))
+        for r in db.execute("SELECT id,doc,project,asset_ref_count,asset_snapshot_sha,blocks,content,coalesce(pg_column_size(blocks),0)+coalesce(pg_column_size(content),0) AS stored FROM simba_document_history WHERE doc=%s AND project=%s",(doc_id,project)):
+            archive_bytes+=int(r['stored'] or 0);_combine(all_assets,_asset_sizes(doc_assets.hydrate(db,'history',r)['blocks']))
+        for r in db.execute("SELECT id,doc,project,asset_ref_count,asset_snapshot_sha,blocks,body,content,coalesce(pg_column_size(blocks),0)+coalesce(pg_column_size(body),0)+coalesce(pg_column_size(content),0) AS stored FROM simba_doc_versions WHERE doc=%s AND project=%s",(doc_id,project)):
+            archive_bytes+=int(r['stored'] or 0);_combine(all_assets,_asset_sizes(doc_assets.hydrate(db,'version',r)['blocks']))
+        asset_stats=doc_assets.stats(db,doc_id,project)
+        archive_bytes+=asset_stats['stored_blob_bytes']+asset_stats['stored_reference_metadata_bytes']
         for r in db.execute("SELECT envelope,pg_column_size(envelope) AS stored FROM simba_doc_imports WHERE doc=%s AND project=%s",(doc_id,project)):
             archive_bytes+=int(r['stored'] or 0);_combine(all_assets,_asset_sizes(r['envelope']))
     authored=db.execute("""SELECT count(*) AS n,coalesce(sum(octet_length(e.payload->>'body')+coalesce(octet_length(n.blocks::text),octet_length(l.blocks::text),0)),0) AS sz
 FROM simba_doc_tree t JOIN entities e ON e.id=t.id AND e.kind='docs' LEFT JOIN native_doc_blocks n ON n.doc=e.id LEFT JOIN editor_documents l ON l.doc=e.id WHERE t.kind='document' AND t.created_by=%s AND coalesce(e.payload->>'project','')=ANY(%s)""",(u['id'],list(visible_ids(db,u)))).fetchone()
     used_raw=sum(n*c for n,c in current_assets.values());unique=sum(n for n,c in current_assets.values());total_raw=sum(n*c for n,c in all_assets.values())
-    return dict(logical_bytes=len(doc.get('body','').encode())+_json_bytes(current),stored_bytes=int(native['stored'] if native else 0)+int(legacy['stored'] if legacy else 0),attachment_raw_bytes=used_raw,unique_attachment_bytes=unique,history_bytes=archive_bytes if u['role'] in ('owner','admin') else None,history_only_attachment_count=len(set(all_assets)-set(current_assets)) if u['role'] in ('owner','admin') else None,retained_attachment_raw_bytes=total_raw,estimated_redundant_attachment_bytes=total_raw-sum(n for n,c in all_assets.values()),user_created_documents=authored['n'],user_logical_bytes=int(authored['sz']),limit_bytes=50*1024*1024,untracked_author_policy='legacy creator unknown',dedup_policy='identical saves reused; physical asset dedup not yet enabled',retention_policy='keep_all',retention_note='هیچ نسخه یا پیوستی خودکار حذف نمی‌شود')
+    return dict(logical_bytes=len(doc.get('body','').encode())+_json_bytes(current),stored_bytes=int(native['stored'] if native else 0)+int(legacy['stored'] if legacy else 0),attachment_raw_bytes=used_raw,unique_attachment_bytes=unique,history_bytes=archive_bytes if u['role'] in ('owner','admin') else None,history_only_attachment_count=len(set(all_assets)-set(current_assets)) if u['role'] in ('owner','admin') else None,retained_attachment_raw_bytes=total_raw,estimated_redundant_attachment_bytes=total_raw-sum(n for n,c in all_assets.values()),user_created_documents=authored['n'],user_logical_bytes=int(authored['sz']),limit_bytes=50*1024*1024,untracked_author_policy='legacy creator unknown',dedup_policy='new history/version assets content-addressed per document/project; existing and current/import snapshots inline',history_asset_dedup=asset_stats,retention_policy='keep_all',retention_note='هیچ نسخه یا پیوستی خودکار حذف نمی‌شود')
 
 def embed_sheets(db,u,doc_id):
     doc=scope(db,u,doc_id);ids=list(visible_ids(db,u));project=str(doc.get('project',''));result=[]

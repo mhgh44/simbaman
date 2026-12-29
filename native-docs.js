@@ -11,7 +11,7 @@
  function legacy(b){switch(b.type){case 'title':return block('header',{text:safeHtml(b.text),level:2});case 'paragraph':return block('paragraph',{text:safeHtml(b.text)});case 'list':return block('list',{style:'unordered',meta:{},items:text(b.text).split(/\n/).filter(Boolean).map(s=>item(esc(s.replace(/^[-•]\s*/,''))))});case 'code':return block('code',{code:String(b.code||'')});case 'table':return block('table',{withHeadings:b.tableHeader!==false,content:(b.rows||[]).map(r=>r.map(safeHtml))});case 'divider':return block('delimiter');case 'image':case 'file':return block('attachment',{name:b.asset?.name||b.name||b.alt||'پیوست',url:validData(b.asset?.data||b.src||b.url)});case 'powered':return block('paragraph',{text:esc(b.name||'')});default:return block('paragraph',{text:'[بلوک قدیمی محفوظ است]'})}}
  function fromPlain(src){const out=[],lines=String(src||'').split('\n');for(let i=0;i<lines.length;i++){let l=lines[i],m;if(l.startsWith('```')){const a=[];while(i+1<lines.length&&!lines[i+1].startsWith('```'))a.push(lines[++i]);if(i+1<lines.length)i++;out.push(block('code',{code:a.join('\n')}));continue}if(m=l.match(/^(#{1,6}) (.*)$/)){out.push(block('header',{level:Math.max(2,m[1].length),text:esc(m[2])}));continue}if(m=l.match(/^- \[([ xX])\] (.*)$/)){out.push(block('checklist',{items:[{text:esc(m[2]),checked:m[1]!==' '}]}));continue}if(l.startsWith('- ')){const a=[item(esc(l.slice(2)))];while(lines[i+1]?.startsWith('- ')&&!lines[i+1].startsWith('- ['))a.push(item(esc(lines[++i].slice(2))));out.push(block('list',{style:'unordered',meta:{},items:a}));continue}if(l.startsWith('> ')){out.push(block('quote',{text:esc(l.slice(2)),caption:'',alignment:'left'}));continue}if(/^---$/.test(l)){out.push(block('delimiter'));continue}out.push(block('paragraph',{text:esc(l).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>')}))}return out}
  function plain(bs){const list=(items,indent='')=>(items||[]).map(x=>indent+'- '+text(x.content??x)+'\n'+list(x.items,indent+'  ')).join('').trimEnd();return bs.map(b=>{const d=b.data||{};switch(b.type){case 'header':return '#'.repeat(d.level||2)+' '+text(d.text);case 'list':return list(d.items);case 'checklist':return(d.items||[]).map(x=>'- ['+(x.checked?'x':' ')+'] '+text(x.text)).join('\n');case 'code':return '```\n'+String(d.code||'')+'\n```';case 'quote':return '> '+text(d.text)+(text(d.caption)?'\n— '+text(d.caption):'');case 'table':return(d.content||[]).map(r=>'| '+r.map(text).join(' | ')+' |').join('\n');case 'delimiter':return '---';case 'attachment':return '[پیوست: '+d.name+']';case 'legacyReference':return String(d.preview||'').slice(0,50000);case 'embeddedSheet':return '[کاربرگ]';default:return text(d.text)}}).join('\n')}
- class Attachment{static get toolbox(){return{title:'پیوست',icon:'<svg width="18" height="18" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="m9 12 5-5a3 3 0 0 1 4 4l-7 7a5 5 0 0 1-7-7l7-7"/></svg>'}}static get isReadOnlySupported(){return true}constructor({data,readOnly,block}){this.data={name:String(data?.name||'').slice(0,255),url:validData(data?.url),...(['image','file'].includes(data?.kind)?{kind:data.kind}:{})};this.readOnly=readOnly;this.block=block}render(){const root=document.createElement('div');root.className='native-attachment';const draw=()=>{root.replaceChildren();if(this.data.url){if(this.data.kind!=='file'&&/^data:image\/(png|jpeg|gif|webp|avif|bmp);/i.test(this.data.url)){const img=document.createElement('img');img.src=this.data.url;img.alt=this.data.name;root.append(img)}const a=document.createElement('a');a.textContent='📎 '+(this.data.name||'پیوست');a.href=this.data.url;a.download=this.data.name||'attachment';a.rel='noopener';root.append(a)}if(!this.readOnly){const inp=document.createElement('input');inp.type='file';inp.hidden=true;const b=document.createElement('button');b.type='button';b.textContent=this.data.url?'جایگزینی پیوست':'افزودن تصویر یا فایل';b.onclick=()=>inp.click();inp.onchange=()=>{const f=inp.files[0];if(!f)return;if(f.size>5*1024*1024){b.textContent='حداکثر ۵ مگابایت برای هر پیوست';return}const reader=new FileReader();reader.onload=()=>{const url=validData(reader.result);if(!url)return;this.data={name:f.name.slice(0,255),url,kind:/^image\/(png|jpeg|gif|webp|avif|bmp)$/i.test(f.type)?'image':'file'};draw();this.block.dispatchChange()};reader.readAsDataURL(f)};root.append(b,inp)}if(!this.data.url&&this.readOnly)root.textContent=this.data.name||'پیوست در نسخه قبلی محفوظ است.'};draw();return root}save(){return this.data}}
+ class Attachment{static get toolbox(){return{title:'پیوست',icon:'<svg width="18" height="18" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="m9 12 5-5a3 3 0 0 1 4 4l-7 7a5 5 0 0 1-7-7l7-7"/></svg>'}}static get isReadOnlySupported(){return true}constructor({data,readOnly,block}){this.data={name:String(data?.name||'').slice(0,255),url:validData(data?.url),...(['image','file'].includes(data?.kind)?{kind:data.kind}:{})};this.readOnly=readOnly;this.block=block}render(){const root=document.createElement('div');root.className='native-attachment';const draw=()=>{root.replaceChildren();if(this.data.url){if(this.data.kind!=='file'&&/^data:image\/(png|jpeg|gif|webp|avif|bmp);/i.test(this.data.url)){const img=document.createElement('img');img.src=this.data.url;img.alt=this.data.name;root.append(img)}const a=document.createElement('a');a.textContent='📎 '+(this.data.name||'پیوست');a.href=this.data.url;a.download=this.data.name||'attachment';a.rel='noopener';root.append(a)}if(!this.readOnly){const inp=document.createElement('input');inp.type='file';inp.hidden=true;const b=document.createElement('button');b.type='button';b.textContent=this.data.url?'جایگزینی پیوست':'افزودن تصویر یا فایل';b.onclick=()=>inp.click();inp.onchange=()=>{const f=inp.files[0];if(!f)return;if(f.size>5*1024*1024){b.textContent='حداکثر ۵ مگابایت برای هر پیوست';return}const reader=new FileReader(),liveOwner=session;if(liveOwner)liveOwner.liveFileReads=(liveOwner.liveFileReads||0)+1;reader.addEventListener('loadend',()=>{if(liveOwner)liveOwner.liveFileReads--});reader.onload=()=>{const url=validData(reader.result);if(!url)return;this.data={name:f.name.slice(0,255),url,kind:/^image\/(png|jpeg|gif|webp|avif|bmp)$/i.test(f.type)?'image':'file'};draw();this.block.dispatchChange()};reader.readAsDataURL(f)};root.append(b,inp)}if(!this.data.url&&this.readOnly)root.textContent=this.data.name||'پیوست در نسخه قبلی محفوظ است.'};draw();return root}save(){return this.data}}
  const INLINE_STYLES={
   font:{default:'پیش‌فرض',vazir:'وزیر',amiri:'امیری',arial:'Arial',mono:'تک‌فاصله'},
   size:{default:'پیش‌فرض',sm:'کوچک',base:'معمولی',lg:'بزرگ',xl:'خیلی بزرگ'},
@@ -206,7 +206,74 @@
  async function collect(s){const data=await s.editor.save();for(const b of data.blocks){if(b.type==='legacyReference'){const original=s.referenceById.get(b.id);if(!original)throw Error('شناسهٔ بلوک سازگار مشخص نیست؛ برای حفاظت از نسخهٔ اصلی ذخیره متوقف شد.');b.data=clone(original)}else if(s.compatById.has(b.id)){b.data={...b.data,compat:clone(s.compatById.get(b.id))}}if(b.type==='table'&&s.tableFormatById.has(b.id)){b.data.legacyFormat={...clone(s.tableFormatById.get(b.id)),tableHeader:!!b.data.withHeadings}}}return data}
  const i18n={direction:'rtl',messages:{ui:{blockTunes:{toggler:{'Click to tune':'تنظیم بلوک','or drag to move':'یا بکشید برای جابه‌جایی'}},toolbar:{toolbox:{Add:'افزودن بلوک'}},popover:{Filter:'جست‌وجوی نوع بلوک','Nothing found':'نتیجه‌ای نیست'},inlineToolbar:{converter:{'Convert to':'تبدیل به'}}},toolNames:{Text:'متن',Heading:'تیتر',List:'فهرست','Unordered List':'فهرست نشانه‌دار','Ordered List':'فهرست شماره‌دار',Checklist:'چک‌لیست',Quote:'نقل‌قول',Code:'کد',Table:'جدول',Delimiter:'خط جداکننده',Attachment:'پیوست',Bold:'پررنگ',Italic:'مورب',Link:'پیوند'},blockTunes:{delete:{Delete:'حذف'},moveUp:{'Move up':'انتقال بالا'},moveDown:{'Move down':'انتقال پایین'}}}};
  const url=id=>'/native-doc?id='+encodeURIComponent(id);function status(s,t,error=false){const el=s.host.parentElement?.querySelector('.native-doc-status');if(el){el.textContent=t;el.classList.toggle('error',error)}}
- function discard(s){clearTimeout(s.timer);clearTimeout(s.historyTimer);s.history=[];s.historyIndex=-1;s.historyBytes=0;try{s.mentionCleanup?.()}catch{}s.title?.removeEventListener('input',s.change);try{s.editor?.destroy()}catch{}if(session===s)session=null}
+
+ // Live changes are saved block revisions, not shared keystrokes or a CRDT.
+ // No poll while hidden, no overlapping fetch, and no block transfer if unchanged.
+ function liveKey(st){return JSON.stringify([st.rev,st.legacy_rev,st.base,st.body_sha,!!st.conflict,st.source])}
+ function liveCurrent(s){return session===s&&s.host.isConnected&&s.ready&&!document.hidden}
+ function liveClean(s){return liveCurrent(s)&&!s.dirty&&!s.saveQueued&&!s.pendingConflict&&!s.resolving&&!s.mergeConflict&&!s.saveBlocked&&!s.historyBusy&&!s.historyApplying&&!s.manualBusy&&!s.liveApplying&&!s.composing&&!s.liveFileReads}
+ function liveNotice(s,msg,error=false){if(s.liveNotice===msg)return;s.liveNotice=msg;status(s,msg,error)}
+ function stopLive(s){clearTimeout(s.liveTimer);s.liveTimer=0;s.liveAbort?.abort()}
+ function scheduleLive(s,delay){clearTimeout(s.liveTimer);s.liveTimer=0;if(!liveCurrent(s)||s.liveAbort||s.liveStopped)return;
+  s.liveTimer=setTimeout(()=>pollLive(s),delay??Math.min(30000,3000*2**(s.liveFailures||0)))
+ }
+ async function liveFetch(s,path,signal){const r=await fetch(path+'?id='+encodeURIComponent(s.id),{signal,cache:'no-store'});if(!r.ok){const e=Error('status '+r.status);e.http=r.status;throw e}return r.json()}
+ async function pollLive(s){
+  s.liveTimer=0;if(!liveCurrent(s)||s.liveAbort||s.liveStopped)return;
+  const abort=new AbortController();s.liveAbort=abort;const old=s.state,epoch=s.liveEpoch||0,key=liveKey(old);
+  const alive=()=>!abort.signal.aborted&&liveCurrent(s)&&liveKey(s.state)===key;
+  const safe=()=>alive()&&liveClean(s)&&(s.liveEpoch||0)===epoch;
+  try{
+   const head=await liveFetch(s,'/native-doc-meta',abort.signal);
+   if(!alive())return;s.liveFailures=0;
+   if(head.conflict||head.source==='legacy'){if(liveKey(head)!==key)liveNotice(s,'نسخهٔ دیگری از سند نیاز به بررسی دارد؛ پیش‌نویس شما محفوظ است.',true);return}
+   if(liveKey(head)===key){s.liveNotice='';return}
+   if(!safe()){if(!s.historyBusy&&!s.liveApplying)liveNotice(s,'تغییر همکار ثبت شد؛ تا پایان ذخیره، پیش‌نویس شما محفوظ است.');return}
+   const incoming=await liveFetch(s,'/native-doc',abort.signal);
+   if(!alive()||liveKey(incoming)!==liveKey(head))return;
+   if(incoming.conflict||incoming.source==='legacy')return;
+   if(!safe()){liveNotice(s,'تغییر همکار ثبت شد؛ تا پایان ذخیره، پیش‌نویس شما محفوظ است.');return}
+   // Synchronous interaction lock before the first await: title is outside host.
+   const focused=document.activeElement,wasTitle=focused===s.title,sel=wasTitle?[s.title.selectionStart,s.title.selectionEnd]:null;
+   const sourceBlock=focused?.closest?.('.ce-block[data-id]')?.dataset.id||null;
+   s.liveApplying=true;s.host.inert=true;if(s.title)s.title.disabled=true;
+   const priorFingerprint=s.fingerprint,priorHistory=s.history,priorIndex=s.historyIndex,priorBytes=s.historyBytes,priorLimited=s.historyLimited;
+   let beforeBlocks=null,rendering=false,changed=false;
+   try{
+    if(s.editing){
+     beforeBlocks=(await collect(s)).blocks;
+     // Last line of defense for delayed Editor.js change dispatch: never discard
+     // content that differs from the persisted local fingerprint, even if dirty=false.
+     if(JSON.stringify(beforeBlocks)!==priorFingerprint||snapshotTitle(s)!==old.title){changed=true;return}
+    }else beforeBlocks=initialBlocks(old);
+    if(!alive()||s.dirty||s.saveQueued||(s.liveEpoch||0)!==epoch)return;
+    const blocks=initialBlocks(incoming);rendering=true;s.state=incoming;
+    await startEditor(s,blocks);
+    if(session!==s||!s.host.isConnected)return;
+    if(!s.ready)throw Error('remote editor unavailable');
+    s.dirty=false;s.liveNotice='';status(s,'✓ آخرین تغییرات همکار نمایش داده شد');
+    if(!s.editing){const title=s.host.parentElement?.querySelector('.doc-native-head h1');if(title)title.textContent=incoming.title}
+   }catch(e){
+    if(session!==s||!s.host.isConnected)return;
+    if(rendering){s.state=old;s.history=priorHistory;s.historyIndex=priorIndex;s.historyBytes=priorBytes;s.historyLimited=priorLimited;
+     try{if(beforeBlocks)await startEditor(s,beforeBlocks,s.editing?{preserveHistory:true,historyTitle:old.title,historyBase:priorFingerprint}:{})}catch{}
+    }
+    s.liveStopped=true;status(s,'نمایش نسخهٔ تازه انجام نشد؛ نسخهٔ سرور محفوظ است. صفحه را تازه کنید.',true);
+   }finally{
+    s.liveApplying=false;if(session===s&&s.host.isConnected){s.host.inert=false;if(s.title)s.title.disabled=false;
+     if(changed)s.change();
+     if(wasTitle&&s.title){s.title.focus({preventScroll:true});try{s.title.setSelectionRange(...sel)}catch{}}
+     else if(sourceBlock&&s.editing){const block=s.editor?.blocks?.getById?.(sourceBlock)?.holder;if(block){const input=block.querySelector('[contenteditable=true],textarea,input');input?.focus({preventScroll:true})}}
+    }
+   }
+  }catch(e){
+   if(abort.signal.aborted||session!==s)return;
+   if([401,403,404].includes(e.http)){s.liveStopped=true;liveNotice(s,'دسترسی به دریافت نسخهٔ تازه برقرار نیست؛ پیش‌نویس شما محفوظ است.',true);return}
+   s.liveFailures=Math.min(4,(s.liveFailures||0)+1);
+  }finally{if(s.liveAbort===abort){s.liveAbort=null;scheduleLive(s)}}
+ }
+ document.addEventListener('visibilitychange',()=>{const s=session;if(!s)return;if(document.hidden){stopLive(s)}else{scheduleLive(s,0)}});
+ function discard(s){stopLive(s);s.host.removeEventListener('beforeinput',s.liveInput,true);s.host.removeEventListener('input',s.liveInput,true);s.host.removeEventListener('change',s.liveInput,true);s.host.removeEventListener('compositionstart',s.liveComposeStart,true);s.host.removeEventListener('compositionend',s.liveComposeEnd,true);s.title?.removeEventListener('compositionstart',s.liveComposeStart,true);s.title?.removeEventListener('compositionend',s.liveComposeEnd,true);clearTimeout(s.timer);clearTimeout(s.historyTimer);s.history=[];s.historyIndex=-1;s.historyBytes=0;try{s.mentionCleanup?.()}catch{}s.title?.removeEventListener('input',s.change);try{s.editor?.destroy()}catch{}if(session===s)session=null}
  async function get(id,editing){for(let i=0;i<6;i++){const r=await fetch(url(id));if(r.ok)return r.json();if(r.status===404&&editing&&i<5){await new Promise(resolve=>setTimeout(resolve,450));continue}throw Error(r.status===403?'دسترسی به سند ندارید.':'بارگذاری سند انجام نشد.')}}
  const HISTORY_COUNT=30,HISTORY_MEMORY=24*1024*1024;
  const snapshotTitle=s=>(s.title?.value??s.state.title).trim()||'سند بدون عنوان';
@@ -238,11 +305,11 @@
   const info=document.createElement('small');info.className='native-history-info';bar.append(info);s.historyInfo=info;s.historyTools=bar;s.host.append(bar);historyButtons(s)
  }
  async function manualSave(s){
-  if(session!==s||!s.ready||!s.editing||s.historyBusy||s.manualBusy||s.mergeConflict||s.saveBlocked||s.pendingConflict||s.resolving)return;
+  if(session!==s||!s.ready||!s.editing||s.liveApplying||s.historyBusy||s.manualBusy||s.mergeConflict||s.saveBlocked||s.pendingConflict||s.resolving)return;
   s.manualBusy=true;historyButtons(s);try{clearTimeout(s.timer);await captureHistory(s);const ok=await save(s);if(ok&&!s.dirty)status(s,'✓ سند ذخیره شد')}finally{s.manualBusy=false;historyButtons(s)}
  }
  async function travelHistory(s,direction){
-  if(session!==s||!s.ready||!s.editing||s.historyBusy||s.manualBusy||s.pendingConflict||s.mergeConflict||s.resolving)return;
+  if(session!==s||!s.ready||!s.editing||s.liveApplying||s.historyBusy||s.manualBusy||s.pendingConflict||s.mergeConflict||s.resolving)return;
   s.historyBusy=true;clearTimeout(s.timer);clearTimeout(s.historyTimer);historyButtons(s);s.host.inert=true;if(s.title)s.title.disabled=true;
   let previous=null,oldIndex=s.historyIndex,baseline=s.fingerprint;
   try{
@@ -270,9 +337,9 @@
   s.host.replaceChildren();s.historyTools=null;if(s.editing)mountHistoryTools(s);const surface=document.createElement('div');surface.className='native-editor-surface';surface.dir='rtl';s.host.append(surface);
   s.editor=new window.EditorJS({holder:surface,readOnly:!s.editing,autofocus:false,minHeight:140,placeholder:'بنویسید یا با / نوع بلوک را انتخاب کنید…',tools:config(s),i18n,data:{blocks:initial.map(clean)},onChange:s.change});
   await s.editor.isReady;if(session!==s||!s.host.isConnected)return;
-  s.ready=true;if(s.title){s.title.disabled=false;s.title.value=options.preserveHistory?options.historyTitle:s.state.title;s.title.removeEventListener('input',s.change);s.title.addEventListener('input',s.change)}
+  s.ready=true;if(s.title){s.title.disabled=!!s.liveApplying;s.title.value=options.preserveHistory?options.historyTitle:s.state.title;s.title.removeEventListener('input',s.change);s.title.addEventListener('input',s.change)}
   if(s.editing){const first=await collect(s),ids=new Set(first.blocks.map(b=>b.id));if([...s.compatById.keys(),...s.referenceById.keys()].some(id=>!ids.has(id))){s.ready=false;throw Error('شناسهٔ بلوک سازگار حفظ نشد؛ ذخیره متوقف شد.')};s.fingerprint=options.preserveHistory?options.historyBase:JSON.stringify(first.blocks);if(!options.preserveHistory)resetHistory(s,first.blocks,snapshotTitle(s));else historyButtons(s);const cleanMention=window.SimbaDocMention?.bind?.(s.host,{docId:s.id});if(typeof cleanMention==='function')s.mentionCleanup=cleanMention}else s.fingerprint='';
-  status(s,s.editing?'آماده نوشتن · / برای افزودن بلوک':'');
+  status(s,s.editing?'آماده نوشتن · / برای افزودن بلوک':'');scheduleLive(s);
  }
  const initialBlocks=state=>{if(state.blocks!==null)return state.blocks;if(state.legacy!==null){if(!Array.isArray(state.legacy_native)||state.compat_error)throw Error('ساختار نسخهٔ قدیمی قابل تبدیل امن نیست؛ اصل سند محفوظ است.');return state.legacy_native}return fromPlain(state.body)};
  function previewCard(title,content,details){
@@ -347,12 +414,16 @@
  }
  function mount(host,opt){if(!host)return;if(session?.host===host)return;if(session){if(session.editing&&session.dirty)return;discard(session)}
   const s={host,id:opt.id,editing:opt.editing,onSaved:opt.onSaved,title:host.parentElement.querySelector('#native-doc-title'),dirty:false,ready:false,saving:Promise.resolve(),timer:0,pendingConflict:false,resolving:false,history:[],historyIndex:-1,historyBytes:0,historyTimer:0,historyQueue:Promise.resolve(),historyPending:false,historyLimited:false,historyBusy:false,historyApplying:false,manualBusy:false};session=s;
-  s.change=()=>{if(!s.ready||!s.editing||s.pendingConflict||s.resolving||s.mergeConflict||s.historyApplying)return;s.dirty=true;s.historyPending=true;historyButtons(s);clearTimeout(s.historyTimer);s.historyTimer=setTimeout(()=>captureHistory(s),250);if(s.saveBlocked){status(s,'دسترسی ذخیره برقرار نیست؛ تغییرات محلی محفوظ‌اند.',true);return}status(s,'تغییرات ذخیره نشده…');clearTimeout(s.timer);s.timer=setTimeout(()=>save(s),900)};
+  s.change=()=>{if(!s.ready||!s.editing||s.liveApplying||s.pendingConflict||s.resolving||s.mergeConflict||s.historyApplying)return;s.liveEpoch=(s.liveEpoch||0)+1;s.dirty=true;s.historyPending=true;historyButtons(s);clearTimeout(s.historyTimer);s.historyTimer=setTimeout(()=>captureHistory(s),250);if(s.saveBlocked){status(s,'دسترسی ذخیره برقرار نیست؛ تغییرات محلی محفوظ‌اند.',true);return}status(s,'تغییرات ذخیره نشده…');clearTimeout(s.timer);s.timer=setTimeout(()=>save(s),900)};
+  s.liveInput=()=>{if(session===s&&s.ready&&s.editing&&!s.liveApplying){s.liveEpoch=(s.liveEpoch||0)+1;s.dirty=true}};
+  s.liveComposeStart=()=>{s.composing=true;s.liveInput()};s.liveComposeEnd=()=>{s.composing=false;s.liveInput()};
+  host.addEventListener('beforeinput',s.liveInput,true);host.addEventListener('input',s.liveInput,true);host.addEventListener('change',s.liveInput,true);
+  host.addEventListener('compositionstart',s.liveComposeStart,true);host.addEventListener('compositionend',s.liveComposeEnd,true);s.title?.addEventListener('compositionstart',s.liveComposeStart,true);s.title?.addEventListener('compositionend',s.liveComposeEnd,true);
   s.loading=(async()=>{try{const [state]=await Promise.all([get(s.id,s.editing),load()]);if(session!==s||!host.isConnected)return;s.state=state;
    if(state.conflict)showConflict(s);else if(s.editing&&state.source==='legacy')showMigration(s);else await startEditor(s,initialBlocks(state));
   }catch(e){if(session!==s)return;host.textContent='بارگذاری ویرایشگر انجام نشد. '+e.message;status(s,'صفحه را تازه کنید.',true)}})();
  }
- function save(s){clearTimeout(s.timer);if(s.pendingConflict||s.resolving||s.mergeConflict||s.saveBlocked||s.historyApplying)return Promise.resolve(false);if(!s.editing||!s.ready)return Promise.resolve(!s.dirty);
+ function save(s){clearTimeout(s.timer);if(s.pendingConflict||s.resolving||s.mergeConflict||s.saveBlocked||s.historyApplying||s.liveApplying)return Promise.resolve(false);if(!s.editing||!s.ready)return Promise.resolve(!s.dirty);
   const job=async()=>{if(s.mergeConflict||s.saveBlocked)return false;try{
    const data=await collect(s),title=snapshotTitle(s),sent=JSON.stringify(data.blocks);recordHistory(s,data.blocks,title);
    if(sent===s.fingerprint&&title===s.state.title){s.dirty=false;status(s,'ذخیره شده');return true}
@@ -368,9 +439,9 @@
    }else{Object.assign(s.state,result,{title,body:content.slice(0,50000),blocks:data.blocks});s.fingerprint=sent;s.dirty=!unchanged;status(s,s.dirty?'تغییرات جدید در انتظار ذخیره…':'✓ ذخیره شد');if(s.dirty){clearTimeout(s.timer);s.timer=setTimeout(()=>save(s),900)}}
    try{await s.onSaved?.()}catch{}return true
   }catch(e){s.dirty=true;s.retryOnReconnect=!s.mergeConflict&&!s.saveBlocked&&(!navigator.onLine||e?.name==='TypeError');historyButtons(s);status(s,!navigator.onLine&&!s.mergeConflict&&!s.saveBlocked?'آفلاین هستید؛ تغییرات محلی محفوظ‌اند. بعد از اتصال دوباره برای ذخیره تلاش می‌شود.':e.message,true);return false}};
-  s.saving=s.saving.catch(()=>{}).then(job);return s.saving
+  s.saveQueued=(s.saveQueued||0)+1;s.saving=s.saving.catch(()=>{}).then(job).finally(()=>{s.saveQueued--;if(!s.saveQueued&&!s.dirty)scheduleLive(s,0)});return s.saving
  }
- async function finish(){const s=session;if(!s||!s.editing)return true;await s.loading;if(s.resolving||s.historyBusy||s.historyApplying||s.manualBusy)return false;if(s.pendingConflict){discard(s);return true}const ok=await save(s);if(!ok||s.dirty)return false;discard(s);return true}
+ async function finish(){const s=session;if(!s||!s.editing)return true;await s.loading;if(s.resolving||s.historyBusy||s.historyApplying||s.manualBusy||s.liveApplying)return false;if(s.pendingConflict){discard(s);return true}const ok=await save(s);if(!ok||s.dirty)return false;discard(s);return true}
  function detach(){if(session&&!session.editing)discard(session)}
  window.addEventListener('online',()=>{const s=session;if(!s?.editing||!s.ready||!s.dirty||!s.retryOnReconnect||s.pendingConflict||s.resolving||s.mergeConflict||s.saveBlocked||s.historyBusy||s.historyApplying||s.manualBusy)return;clearTimeout(s.timer);status(s,'اتصال برقرار شد؛ تلاش مجدد برای ذخیره…');s.timer=setTimeout(()=>save(s),300)});
  window.addEventListener('offline',()=>{const s=session;if(s?.editing&&s.dirty&&!s.mergeConflict&&!s.saveBlocked){s.retryOnReconnect=true;status(s,'آفلاین هستید؛ تغییرات محلی محفوظ‌اند.',true)}});

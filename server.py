@@ -430,7 +430,7 @@ class App(BaseHTTPRequestHandler):
             except (doc_compat.CompatError,doc_exports.DocumentExportError,doc_collab.MergeError) as exc:
                 db.rollback();return self.send({'error':str(exc)},400)
 
-        if path in ('/editor.html','/editor-state','/native-doc','/document-history'):
+        if path in ('/editor.html','/editor-state','/native-doc','/native-doc-meta','/document-history'):
             from urllib.parse import parse_qs
             doc_id=parse_qs(urlsplit(self.path).query).get('id',[''])[0]
             check(role!='guest',403)
@@ -444,6 +444,9 @@ class App(BaseHTTPRequestHandler):
                         coalesce(jsonb_array_length(blocks),0) AS block_count FROM simba_document_history
                         WHERE doc=%s AND project=%s ORDER BY id DESC LIMIT 25''',(doc_id,doc.get('project',''))).fetchall()
                 return self.send(dict(rows=rows))
+            if path=='/native-doc-meta':
+                check(self.command=='GET' and doc_tree.is_active(db,doc_id),403)
+                return self.send(native_docs.get(db,doc,False,metadata_only=True))
             if path=='/native-doc':
                 if self.command=='GET':return self.send(native_docs.get(db,doc))
                 check(self.command=='POST' and role in ('member','manager','owner','admin'),403)
@@ -591,6 +594,8 @@ class App(BaseHTTPRequestHandler):
             username=d['username'].strip().lower()
             check(re.fullmatch('[a-z0-9][a-z0-9._-]{2,31}',username) and validstr(name,60))
             check(d['role'] in roles,403)
+            if db.execute("SELECT COUNT(*) AS n FROM users WHERE active=1").fetchone()['n']>=15:
+                return self.send({'error':'سقف ۱۵ حساب فعال و دعوت‌شده (با احتساب مالک) پر است.'},409)
             uid=db.execute('INSERT INTO users(username,name,role) VALUES(%s,%s,%s) RETURNING id',(username,name,d['role'])).fetchone()['id']
         else:
             uid=d['id']
@@ -619,6 +624,8 @@ class App(BaseHTTPRequestHandler):
                 db.execute('UPDATE users SET active=0,invite=NULL,expires=NULL WHERE id=%s',(uid,))
                 db.execute('DELETE FROM sessions WHERE uid=%s',(uid,))
             elif op=='enable':
+                if not t['active'] and db.execute("SELECT COUNT(*) AS n FROM users WHERE active=1").fetchone()['n']>=15:
+                    return self.send({'error':'سقف ۱۵ حساب فعال و دعوت‌شده (با احتساب مالک) پر است.'},409)
                 db.execute('UPDATE users SET active=1 WHERE id=%s',(uid,))
             elif op=='revoke':
                 db.execute('UPDATE users SET invite=NULL,expires=NULL WHERE id=%s',(uid,))

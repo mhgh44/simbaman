@@ -56,14 +56,16 @@ def strip_reply(expected,response):
     if not sep or not body or PREFIX in body or not hmac.compare_digest(first.encode(),expected.encode()):raise ValueError('mock header mismatch')
     return body
 
-def handle(c,uid,text,channel):
-    if not isinstance(text,str) or not CMD.match(text):return None
+def handle(c,uid,text,channel,automatic=False):
+    if not isinstance(text,str):return None
+    explicit=bool(CMD.match(text))
+    if not explicit and not automatic:return None
     if type(uid) is not int or uid<=0 or channel not in ('bale','web'):raise PermissionError()
     user=c.execute("""SELECT u.id,u.name FROM users u JOIN simba_lab_members m ON m.uid=u.id
         WHERE u.id=%s AND u.active=1 AND u.role<>'guest' AND m.enabled FOR SHARE OF u,m""",(uid,)).fetchone()
-    if not user:return 'آزمایش شبیه‌سازی برای این حساب فعال نیست. مالک سیمبا می‌تواند آن را فعال کند.'
-    msg=CMD.sub('',text,count=1).strip()
-    if not msg or len(msg)>MAX_TEXT:return 'برای آزمون شبیه‌سازی، /lab و سپس یک متن ۱ تا ۵۰۰ نویسه‌ای بفرستید.'
+    if not user:return 'آزمایش شبیه‌سازی برای این حساب فعال نیست. مالک سیمبا می‌تواند آن را فعال کند.' if explicit else None
+    msg=(CMD.sub('',text,count=1) if explicit else text).strip()
+    if not msg or len(msg)>MAX_TEXT:return 'برای آزمون شبیه‌سازی، متن یا ویس کوتاه ۱ تا ۵۰۰ نویسه‌ای بفرستید.'
     n=c.execute("SELECT count(*) AS n FROM simba_lab_events WHERE uid=%s AND ts>now()-interval '1 minute'",(uid,)).fetchone()['n']
     if n>=15:return 'سقف ایمنی آزمایش برای یک دقیقه پر شد؛ کمی بعد دوباره تلاش کنید.'
     rid='lab_'+uuid.uuid4().hex;header=make_header(rid,user['id'],user['name'],channel);digest=hashlib.sha256(msg.encode()).hexdigest()

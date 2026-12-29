@@ -4,7 +4,7 @@ from copy import deepcopy
 from html.parser import HTMLParser
 import json,re,time
 from psycopg.types.json import Jsonb
-import native_docs
+import native_docs,doc_assets
 WRITE={'owner','admin','manager','member'}
 HISTORY={'owner','admin'}
 TTL=45
@@ -22,6 +22,7 @@ def ensure(db):
         UNIQUE(doc,project,source,rev,legacy_rev,fingerprint)
     )""")
     db.execute('CREATE INDEX IF NOT EXISTS simba_doc_versions_recent ON simba_doc_versions(doc,project,id DESC)')
+    doc_assets.ensure(db,'version')
     db.execute("""CREATE TABLE IF NOT EXISTS simba_doc_presence(
         doc text NOT NULL,uid bigint NOT NULL,seen bigint NOT NULL,
         editing boolean NOT NULL DEFAULT false,PRIMARY KEY(doc,uid)
@@ -261,9 +262,11 @@ def _capture(db,doc,state,author=None,restored_from=None):
         sr=state['rev'] if state['source']=='native' else state['legacy_rev']
         indexed=db.execute('SELECT content FROM document_search WHERE doc=%s AND source=%s AND rev=%s',(docid,state['source'],sr)).fetchone()
         if indexed and indexed['content'][:50000]==doc['body']:content=indexed['content']
-    out=db.execute("""INSERT INTO simba_doc_versions(doc,project,source,rev,legacy_rev,fingerprint,body_sha,title,body,content,blocks,conflict,author,ts,restored_from)
-        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-        (*key,state['body_sha'],doc['title'],doc['body'],content,Jsonb(blocks) if blocks is not None else None,bool(state['conflict']),author,int(time.time()),restored_from)).fetchone()
+    packed,refs,blobs=doc_assets.pack(blocks)
+    out=db.execute("""INSERT INTO simba_doc_versions(doc,project,source,rev,legacy_rev,fingerprint,body_sha,title,body,content,blocks,conflict,author,ts,restored_from,asset_ref_count,asset_snapshot_sha)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+        (*key,state['body_sha'],doc['title'],doc['body'],content,Jsonb(packed) if packed is not None else None,bool(state['conflict']),author,int(time.time()),restored_from,len(refs),doc_assets.snapshot_sha(blocks) if refs else None)).fetchone()
+    doc_assets.store_refs(db,'version',out['id'],docid,project,refs,blobs)
     return out['id']
 
 def _conflict(state,reason,conflicts=None):
@@ -302,6 +305,7 @@ def save(db,doc,u,d,check):
     old=db.execute("""SELECT * FROM simba_doc_versions WHERE doc=%s AND project=%s AND source='native'
         AND rev=%s AND legacy_rev=%s AND fingerprint=%s AND body_sha=%s AND NOT conflict
         ORDER BY id DESC LIMIT 1""",(target['id'],str(target.get('project') or ''),d['rev'],d['legacy_rev'],d['base'],d['body_sha'])).fetchone()
+    if old:old=doc_assets.hydrate(db,'version',old)
     if not old or old['blocks'] is None:return _conflict(state,'base_snapshot_missing')
     if not native_docs.validate(d.get('blocks')) or not isinstance(d.get('title'),str) or not 1<=len(d['title'].strip())<=300 or not isinstance(d.get('plain'),str) or len(d['plain'])>2000000:
         raise ValueError('invalid document save')
@@ -327,7 +331,7 @@ def save(db,doc,u,d,check):
 def _vrow(db,doc,version_id):
     r=db.execute('SELECT * FROM simba_doc_versions WHERE id=%s AND doc=%s AND project=%s',(_version_id(version_id),doc['id'],str(doc.get('project') or ''))).fetchone()
     if not r:raise PermissionError('version unavailable')
-    return r
+    return doc_assets.hydrate(db,'version',r)
 
 def get_versions(db,u,doc_id,limit=50):
     doc,_=_scope(db,u,doc_id,HISTORY)

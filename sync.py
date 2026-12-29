@@ -166,6 +166,10 @@ def message(c,uid,text,side,local=False,record=True):
         emit(c,uid,bridge.queue(c,uid,payload,bridge.MESSAGE),'bot')
         return
     if not local_menu and not security_control and not re.fullmatch(r'(?:جزئیات |شماره )?(اولی|دومی|سومی|[0-9]{1,3})(?: چی)?|تاریخچه|/history|حافظه|آخرین پیام|پیام قبلی',cmd):
+        if side in ('bale','web') and not local and not cmd.startswith('/'):
+            lab=correlation_lab.handle(c,uid,text,side,automatic=True)
+            if lab is not None:
+                emit(c,uid,lab,'bot');return
         emit(c,uid,'🤖 پاسخ دستیار\nاین درخواست را با اطمینان در سیمبا تشخیص ندادم. اگر اتصال شخصی ChatGPT فعال باشد، درخواست پیچیده خودکار بررسی می‌شود؛ یا از فرم کار جدید و گزینه‌های سریع استفاده کنید.','bot');return
     today=dt.datetime.now(TZ).date().isoformat()
     tasks=[x for x in json.loads(c.execute('SELECT body FROM workspace WHERE id=1').fetchone()['body'])['tasks'] if x.get('uid')==uid and x['state']!=2]

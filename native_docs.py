@@ -1,6 +1,6 @@
 """Native block documents with explicit canonical-body conflict resolution."""
 import hashlib,json,re
-import doc_compat
+import doc_compat,doc_assets
 from psycopg.types.json import Jsonb
 TYPES=doc_compat.NATIVE_TYPES
 
@@ -11,6 +11,10 @@ def ensure(c):
     c.execute("""CREATE TABLE IF NOT EXISTS simba_document_bases(
         doc TEXT NOT NULL, source TEXT NOT NULL CHECK(source IN ('native','legacy')),
         rev BIGINT NOT NULL, body_sha TEXT NOT NULL, PRIMARY KEY(doc,source))""")
+
+    # Legacy audit table is part of the existing schema; require it exactly as
+    # archive() already does. New snapshot rows can opt into dedup.
+    doc_assets.ensure(c,'history')
 
 def body_hash(body):
     return hashlib.sha256(body.encode('utf-8')).hexdigest()
@@ -23,16 +27,17 @@ def mark_base(c,doc_id,source,rev,body):
         VALUES(%s,%s,%s,%s) ON CONFLICT(doc,source) DO UPDATE
         SET rev=excluded.rev,body_sha=excluded.body_sha""",(doc_id,source,rev,body_hash(body)))
 
-def get(c,doc,include_compat=True):
-    native=c.execute('SELECT rev,blocks FROM native_doc_blocks WHERE doc=%s',(doc['id'],)).fetchone()
-    legacy=c.execute('SELECT rev,blocks FROM editor_documents WHERE doc=%s',(doc['id'],)).fetchone()
+def get(c,doc,include_compat=True,metadata_only=False):
+    cols='rev' if metadata_only else 'rev,blocks'
+    native=c.execute('SELECT '+cols+' FROM native_doc_blocks WHERE doc=%s',(doc['id'],)).fetchone()
+    legacy=c.execute('SELECT '+cols+' FROM editor_documents WHERE doc=%s',(doc['id'],)).fetchone()
     active=native or legacy
     source='native' if native else 'legacy' if legacy else 'plain'
     conflict=False;reason=None
     if active:
         expected=c.execute('SELECT body_sha FROM simba_document_bases WHERE doc=%s AND source=%s AND rev=%s',
             (doc['id'],source,active['rev'])).fetchone()
-        indexed=c.execute('SELECT content FROM document_search WHERE doc=%s AND source=%s AND rev=%s',
+        indexed=c.execute('SELECT left(content,50000) AS content FROM document_search WHERE doc=%s AND source=%s AND rev=%s',
             (doc['id'],source,active['rev'])).fetchone()
         actual=body_hash(doc['body'])
         # Pre-migration data can only be trusted if its matching search
@@ -44,9 +49,10 @@ def get(c,doc,include_compat=True):
         elif not expected and not indexed:
             conflict=True;reason='unverified'
     out=dict(rev=native['rev'] if native else 0,legacy_rev=legacy['rev'] if legacy else 0,
-        base=fingerprint(doc),body_sha=body_hash(doc['body']),title=doc['title'],body=doc['body'],
-        blocks=native['blocks'] if native else None,legacy=legacy['blocks'] if legacy and not native else None,
-        conflict=conflict,conflict_reason=reason,source=source)
+        base=fingerprint(doc),body_sha=body_hash(doc['body']),conflict=conflict,conflict_reason=reason,source=source)
+    if metadata_only:return out
+    out.update(title=doc['title'],body=doc['body'],blocks=native['blocks'] if native else None,
+        legacy=legacy['blocks'] if legacy and not native else None)
     if include_compat and source=='legacy':
         try:out['legacy_native']=doc_compat.to_native(legacy['blocks'])
         except doc_compat.CompatError:out.update(legacy_native=None,compat_error=True)
@@ -64,18 +70,24 @@ def archive(c,doc,actor):
     # The canonical current text and the stale block-editor snapshot must
     # both survive an explicit resolution, regardless of which wins.
     state=get(c,doc,False)
-    c.execute("""INSERT INTO simba_document_history(doc,project,source,rev,title,blocks,content,replaced_by,ts)
-        SELECT e.id,coalesce(e.payload->>'project',''),
-          CASE WHEN n.doc IS NOT NULL THEN 'native' WHEN l.doc IS NOT NULL THEN 'legacy' ELSE 'plain' END,
-          coalesce(n.rev,l.rev,0),e.title,coalesce(n.blocks,l.blocks),
+    row=c.execute("""SELECT e.id AS doc,coalesce(e.payload->>'project','') AS project,
+          CASE WHEN n.doc IS NOT NULL THEN 'native' WHEN l.doc IS NOT NULL THEN 'legacy' ELSE 'plain' END AS source,
+          coalesce(n.rev,l.rev,0) AS rev,e.title,coalesce(n.blocks,l.blocks) AS blocks,
           CASE WHEN n.doc IS NOT NULL OR l.doc IS NOT NULL THEN coalesce(s.content,'')
-               ELSE coalesce(e.payload->>'body','') END,%s,extract(epoch from now())::bigint
+               ELSE coalesce(e.payload->>'body','') END AS content
         FROM entities e LEFT JOIN native_doc_blocks n ON n.doc=e.id LEFT JOIN editor_documents l ON l.doc=e.id
         LEFT JOIN document_search s ON s.doc=e.id AND ((s.source='native' AND s.rev=n.rev) OR (n.doc IS NULL AND s.source='legacy' AND s.rev=l.rev))
-        WHERE e.kind='docs' AND e.id=%s""",(actor,doc['id']))
+        WHERE e.kind='docs' AND e.id=%s""",(doc['id'],)).fetchone()
+    if row:
+        packed,refs,blobs=doc_assets.pack(row['blocks'])
+        inserted=c.execute("""INSERT INTO simba_document_history(doc,project,source,rev,title,blocks,content,replaced_by,ts,asset_ref_count,asset_snapshot_sha)
+          VALUES(%s,%s,%s,%s,%s,%s,%s,%s,extract(epoch from now())::bigint,%s,%s) RETURNING id""",
+          (row['doc'],row['project'],row['source'],row['rev'],row['title'],
+           Jsonb(packed) if packed is not None else None,row['content'],actor,len(refs),doc_assets.snapshot_sha(row['blocks']) if refs else None)).fetchone()
+        doc_assets.store_refs(c,'history',inserted['id'],row['doc'],row['project'],refs,blobs)
     if state['conflict']:
-        c.execute("""INSERT INTO simba_document_history(doc,project,source,rev,title,blocks,content,replaced_by,ts)
-            VALUES(%s,%s,'plain',0,%s,NULL,%s,%s,extract(epoch from now())::bigint)""",
+        c.execute("""INSERT INTO simba_document_history(doc,project,source,rev,title,blocks,content,replaced_by,ts,asset_ref_count)
+            VALUES(%s,%s,'plain',0,%s,NULL,%s,%s,extract(epoch from now())::bigint,0)""",
             (doc['id'],doc.get('project',''),doc['title'],doc['body'],actor))
 
 def save(c,doc,d,check):
