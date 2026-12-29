@@ -41,7 +41,7 @@ def execute(c,uid,command,args):
         name=' '.join((person['name'] if person and isinstance(person['name'],str) else 'کاربر').split())[:120]
         return '🤖 پاسخ دستیار\n'+args['text'].strip().replace('{{user_name}}',name)
     if command=='task.list':
-        tasks=[x for x in json.loads(c.execute('SELECT body FROM workspace WHERE id=1').fetchone()['body'])['tasks'] if x.get('uid')==uid and x['state']!=2]
+        tasks=[x for x in [r['payload'] for r in c.execute("SELECT payload FROM entities e JOIN task_index t ON t.id=e.id WHERE kind='tasks' AND assignee=%s AND status<>2 ORDER BY position",(uid,))] if x.get('uid')==uid and x['state']!=2]
         return assistant.answer(c,uid,{'all':'کارهای من','today':'امروز','next':'فردا','late':'عقب افتاده','hot':'فوری ها','doing':'در حال انجام'}[args['filter']],tasks)
     if command=='project.summary':
         rows=c.execute("SELECT CASE WHEN u.role='guest' THEN 'کارهای من' ELSE coalesce(p.title,'بدون پروژه') END AS title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN users u ON u.id=t.assignee LEFT JOIN projects p ON p.id=t.project WHERE t.assignee=%s GROUP BY 1 ORDER BY 1 LIMIT 25",(uid,))

@@ -595,3 +595,4 @@ function openTemplates(c){
 function invalidate(project,task){if(project!=null)updateProject(project);if(task!=null)tkCache.delete(String(task));else tkCache.clear();clearDefs();tmplCache.clear()}
 window.SimbaTaskPlanning={mountProject,mountTask,openTemplates,invalidate};
 })();
+

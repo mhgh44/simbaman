@@ -160,11 +160,8 @@ def _place(c,n,nodes,parent,pos,uid):
     if old!=parent:
         for i,x in enumerate(_siblings(nodes,n['project'],old,n['id'])):
             if x['position']!=i:x['position']=i;_persist(c,x,uid)
-def _workspace(c):
-    r=c.execute('SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
-    require(r,409,'فضای کاری آماده نیست.');return r['rev'],json.loads(r['body'])
-def _save_workspace(c,obj,rev):
-    c.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(obj,ensure_ascii=False),));return rev+1
+from arc import store
+
 
 # Strict template sanitizer. Attachments/private file references are never
 # copied through templates; templates contain explicit Editor.js blocks only.
@@ -320,8 +317,8 @@ def _create_document(c,u,nodes,d,uid,project,parent):
     title=_text(d.get('title') or (t['title'] if t else 'سند بدون عنوان'))
     id_=_new_id();blocks=_clean_blocks(t['blocks']) if t else []
     plain=_canonical_plain(blocks);body=plain[:50000]
-    rev,obj=_workspace(c);doc=dict(id=id_,title=title,body=body,project=project)
-    obj['docs'].append(doc);next_rev=_save_workspace(c,obj,rev)
+    doc=dict(id=id_,title=title,body=body,project=project)
+    next_rev=store.save_one(c,'docs',doc)
     if blocks:
         c.execute('INSERT INTO native_doc_blocks(doc,rev,blocks) VALUES(%s,1,%s)',(id_,Jsonb(blocks)))
         native_docs.mark_base(c,id_,'native',1,body)
@@ -414,8 +411,8 @@ def action(c,u,d):
     if op=='rename':
         title=_text(d.get('title'));n['title']=title
         if n['kind']=='folder':_persist(c,n,uid);return dict(id=id_,title=title)
-        rev,obj=_workspace(c);doc=next((x for x in obj['docs'] if x['id']==id_),None)
+        doc=store.one(c,'docs',id_)
         require(doc and str(doc.get('project',''))==n['project'],409,'سند تغییر کرده است.')
-        doc['title']=title;next_rev=_save_workspace(c,obj,rev);_persist(c,n,uid)
+        doc['title']=title;next_rev=store.save_one(c,'docs',doc);_persist(c,n,uid)
         return dict(id=id_,title=title,rev=next_rev)
     raise DocTreeError(400,'عملیات ناشناخته است.')

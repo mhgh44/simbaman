@@ -94,8 +94,8 @@ def save(c,doc,d,check):
     # Lock canonical workspace first, then compare the exact current editor
     # revisions and canonical fingerprint again. Old tabs cannot resolve an
     # initial conflict implicitly merely by obtaining the new GET fingerprint.
-    row=c.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone();obj=json.loads(row['body'])
-    target=next((x for x in obj['docs'] if x['id']==doc['id']),None);check(target,404)
+    from arc import store
+    target=store.one(c,'docs',doc['id']);check(target,404)
     state=get(c,target,False)
     check(fingerprint(doc)==state['base'],409)
     check(type(d.get('rev')) is int and d['rev']==state['rev'] and d.get('base')==state['base'] and
@@ -123,5 +123,5 @@ def save(c,doc,d,check):
     rev=state['rev']+1
     c.execute('INSERT INTO native_doc_blocks(doc,rev,blocks) VALUES(%s,%s,%s) ON CONFLICT(doc) DO UPDATE SET rev=excluded.rev,blocks=excluded.blocks',(doc['id'],rev,Jsonb(blocks)))
     mark_base(c,doc['id'],'native',rev,target['body'])
-    c.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
+    store.save_one(c,'docs',target)
     return dict(rev=rev,legacy_rev=state['legacy_rev'],base=fingerprint(target),body_sha=body_hash(target['body']),conflict=False,conflict_reason=None,source='native')

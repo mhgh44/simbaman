@@ -62,7 +62,7 @@ async function action(s,a,body={},reload=true){
  try{
   const d=await s.opts.api('/workbook-action',{sheet:s.id,action:a,...body},'POST');
   if(d?.error)throw Error(String(d.error));
-  if(reload){await load(s,{preserve:true});if(s.opts.refresh)try{await s.opts.refresh()}catch{}}
+  if(reload){await load(s,{preserve:true});if(a!=='cell'&&s.opts.refresh)try{await s.opts.refresh()}catch{}}
   message(s,reload?'ذخیره شد.':'');return d||{};
  }catch(err){message(s,err?.message||'عملیات انجام نشد.',true);throw err}
  finally{s.saving=false}

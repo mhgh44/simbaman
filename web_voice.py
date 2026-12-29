@@ -47,7 +47,7 @@ def handle(c,u,d):
     if status!='ok' or not isinstance(envelope.get('text'),str) or not envelope['text'].strip():
         return error('گفتار واضحی تشخیص داده نشد.' if status=='no_speech' else 'تبدیل صوت انجام نشد.')
     text=envelope['text']
-    # Store audio only for the originating account; forward only text to GPT.
+    # Store audio only for the originating account; keep transcript local.
     job=dict(kind='web_transcript',duration=max(0,round(float(envelope.get('duration_seconds',0)))),caption='',transcript=envelope)
     c.execute('SELECT pg_advisory_xact_lock(735126)')
     if not sync.flow.person(c,uid):return error('نشست کاربر دیگر معتبر نیست.',403)
@@ -61,15 +61,10 @@ def handle(c,u,d):
     if sync.identity_answer(c,uid,text) or sync.assistant.local_intent(text) or sync.assistant.norm(text) in _LOCAL_READ_ONLY:
         sync.message(c,uid,text,'web',local=True,record=False)
         return dict(queued=False,transcribed=True,local=True),200
-    current=bridge.hooks(c,uid,bridge.VOICE)
-    if len(current)==1:
-        reply=bridge.queue(c,uid,json.dumps(job,ensure_ascii=False),bridge.VOICE,recognized_text=text)
-        if reply:sync.emit(c,uid,reply,'bot');return dict(error=reply,transcribed=True),409
-        return dict(queued=True,transcribed=True),200
     sync.message(c,uid,text,'web',local=False,record=False)
     return dict(queued=False,transcribed=True,local=True),200
 
-# Scoped local transcription for the task form, independent of GPT subscription.
+# Scoped local transcription for the task form, fully local.
 import threading,time
 _quick_gate=threading.Lock()
 _quick_recent={}

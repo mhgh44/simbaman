@@ -14,7 +14,8 @@ def authorize(c,u,task,write=False):
 def guard(c,old,new,actor,statuses=None,channel='unknown'):
     planning.guard_workspace(c,old,new)
     check=getattr(schedule,'guard_project_moves',None)
-    if check:
+    previous={t['id']:t.get('project','') for t in old['tasks']}
+    if check and any(t['id'] in previous and previous[t['id']]!=t.get('project','') for t in new['tasks']):
         try:check(c,old,new)
         except ValueError as e:raise core.TaskError(409,str(e)) from e
     return core.guard_workspace_change(c,old,new,actor,statuses,audit=discussion.audit_event,channel=channel)
@@ -23,7 +24,7 @@ def audit(c,old,new,actor,channel):
     discussion.audit_changes(c,old,new,actor,channel=channel)
 
 def snapshot(c):
-    return json.loads(c.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone()['body'])
+    return json.loads(c.execute('SELECT body FROM arc_workspace WHERE id=1 FOR UPDATE').fetchone()['body'])
 
 def rev(c):
     return c.execute('SELECT rev FROM workspace WHERE id=1').fetchone()['rev']
@@ -31,7 +32,8 @@ def rev(c):
 def persist(c,old,new,actor,channel='web'):
     import sync
     out=sync.changed(c,old,new,actor,channel=channel)
-    c.execute('UPDATE workspace SET body=%s,rev=rev+1 WHERE id=1',(json.dumps(new,ensure_ascii=False),))
+    from arc import store
+    store.apply(c,old,new)
     return out
 
 def repeat_create(c,source_task_id,new_task_id,due_iso,creator_uid):

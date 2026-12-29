@@ -458,7 +458,8 @@ def _commit(db,old,new,a,rev,changed,explicit=None,audit=None,channel='web'):
         result=changed(db,old,new,a['id'],task_statuses=explicit,channel=channel)
     else:result=guard_workspace_change(db,old,new,a['id'],explicit,audit=audit,channel=channel)
     if old!=new:
-        db.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(new,ensure_ascii=False),));rev+=1
+        from arc import store
+        rev=store.apply(db,old,new)
     elif explicit:rev=_bump(db,rev)
     return dict(rev=rev,warnings=result.get('warnings',[]) if isinstance(result,dict) else [])
 
@@ -471,7 +472,7 @@ def action(db,u,d,changed=None,time_totals=None,audit=None,channel='web'):
     # may already hold workspace; legacy HTTP can hold advisory while waiting
     # for workspace. Asking for advisory after the row would invert lock order.
     # This row lock alone serializes every canonical/sidecar task mutation.
-    row=db.execute('SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
+    row=db.execute('SELECT rev,body FROM arc_workspace WHERE id=1 FOR UPDATE').fetchone()
     require(row,409,'فضای کاری آماده نیست.')
     old=json.loads(row['body']);rev=row['rev'];tasks=_map(old)
     if 'rev' in d:require(type(d['rev']) is int and d['rev']==rev,409,'فضای کاری تغییر کرده؛ دوباره بارگیری کنید.')

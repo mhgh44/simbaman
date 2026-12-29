@@ -956,3 +956,4 @@ def export_info(doc,kind,source=None):
     if k=="pdf":result["warnings"].append("PDF متن فارسی شکل‌داده‌شده، جدول و تصویر ایستا دارد؛ انیمیشن و ریزقالب‌بندی درون‌خطی حفظ نمی‌شوند. جدول بسیار عریض به‌صورت فهرست ردیف‌ها نمایش می‌یابد.")
     if k=="md":result["warnings"].append("نمایش تصویر داده‌ای به پشتیبانی نمایشگر Markdown بستگی دارد.")
     return result
+

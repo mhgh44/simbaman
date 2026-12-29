@@ -225,10 +225,13 @@ def handle(h,c,check,derive,checkstate):
         args=params.get('arguments')
         create=params['name']=='create_task'
         if not isinstance(args,dict) or set(args)-{'revision','id','title','priority','status','due'} or type(args.get('revision'))!=int:return reply('ورودی نامعتبر است.')
-        row=c.execute('SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
+        row=c.execute('SELECT rev FROM workspace WHERE id=1 FOR UPDATE').fetchone()
         if row['rev']!=args['revision']:return reply('اطلاعات تغییر کرده است. فهرست را دوباره بخوانید.')
         import sync
-        obj=json.loads(row['body'])
+        from arc import tasks as service
+        import copy
+        old=[] if create else [z['payload'] for z in c.execute("SELECT payload FROM entities WHERE kind='tasks' AND id=%s FOR UPDATE",(args.get('id'),))]
+        obj={'tasks':copy.deepcopy(old)}
         allowed=sync.visible(obj,sync.project_list(c,u))
         if create:
             if 'id' in args or 'title' not in args:return reply('عنوان لازم است.')
@@ -246,22 +249,17 @@ def handle(h,c,check,derive,checkstate):
                 if args[k] not in opts:return reply('مقدار نامعتبر است.')
                 t[target]=opts.index(args[k])
         import sync
-        old=json.loads(row['body'])
         try:
-            checkstate(obj,old,u['role'],c)
-            sync.changed(c,old,obj,u['id'],channel='mcp')
+            final_rev,_=service.transition(c,u,old,obj['tasks'],'mcp')
         except Exception:
             c.rollback()
             return reply('ذخیره انجام نشد. عنوان، تاریخ و زمان یادآوری را بررسی کنید.')
-        c.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
-        import task_runtime
-        final_rev=task_runtime.after_write(c,old,obj)
         c.commit()
         return reply(json.dumps(dict(id=t['id'],revision=final_rev)),False)
     elif method=='tools/call' and params.get('name')=='list_tasks':
         args=params.get('arguments') or {}
         off=max(0,int(args.get('offset',0)))
-        row=c.execute('SELECT rev,body FROM workspace WHERE id=1').fetchone();obj=json.loads(row['body'])
+        row=c.execute("SELECT rev, (SELECT coalesce(jsonb_agg(payload ORDER BY position),'[]'::jsonb) FROM entities WHERE kind='tasks') tasks FROM workspace WHERE id=1").fetchone();obj={'tasks':row['tasks']}
         import sync
         obj=sync.visible(obj,sync.project_list(c,u))
         names={r['id']:r['name'] for r in c.execute('SELECT id,name FROM users')}

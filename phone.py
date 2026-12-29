@@ -21,11 +21,10 @@ def handle(c,u,path,d,check):
         check(u['role'] in ('owner','admin','member','manager') and uid==d['uid'],403)
         check(re.fullmatch('[a-z0-9-]{16,64}',d['id']) and 0<len(d['title'].strip())<=300)
         if c.execute('INSERT INTO offline_receipts VALUES(%s,%s) ON CONFLICT DO NOTHING',(uid,d['id'])).rowcount:
-            row=c.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
-            old=json.loads(row['body']);obj=json.loads(row['body'])
+            from arc import tasks as service
+            obj={'tasks':[]}
             obj['tasks'].append(dict(id=secrets.token_hex(12),title=d['title'].strip(),uid=uid,owner=u['name'],state=0,level=0,due='',sheet='',doc='',body=''))
-            sync.changed(c,old,obj,uid,channel='offline')
-            c.execute('UPDATE workspace SET body=%s,rev=rev+1 WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
+            service.transition(c,u,[],obj['tasks'],'offline')
         return {}
     if path=='/push-enable':
         check(valid(d))

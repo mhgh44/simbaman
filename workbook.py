@@ -67,21 +67,20 @@ def optimize_cell_patch(db):
         f=f.replace(marker,marker+"\n IF TG_OP='UPDATE' AND NEW.kind='sheets' AND NEW.id=coalesce(current_setting('simba.workbook_patch',true),'') THEN RETURN NULL; END IF;",1)
         db.execute(f)
 def persist_cells(db,obj,s,rev,touched):
+    from arc import store
     sid=s['id'];positions={k:i for i,k in enumerate(s['rowIds'])}
-    db.execute("SELECT set_config('simba.workbook_patch',%s,true)",(sid,))
-    for rid in {x[0] for x in touched}:
+    for rid in sorted({x[0] for x in touched}):
         cur=db.execute('UPDATE sheet_records SET cells=%s WHERE sheet=%s AND row_key=%s',(Jsonb(s['rows'][positions[rid]]),sid,rid))
-        if cur.rowcount!=1:raise ValueError('record mirror missing')
-    result=persist(db,obj,rev)
-    db.execute("SELECT set_config('simba.workbook_patch','',true)")
-    return result
+        if cur.rowcount!=1:raise ValueError('record unavailable')
+    return dict(ok=True,rev=store.bump(db))
 
-def compact_workspace(db,u,projects):
+def compact_workspace(db,u,projects,versions=None):
     allowed={str(x['id']) for x in projects}|{''}
     obj={'tasks':[],'docs':[],'sheets':[]}
-    for r in db.execute("""SELECT kind,id,CASE WHEN kind='sheets' THEN payload-'rows'-'rowIds'||jsonb_build_object('rows','[]'::jsonb,'rowIds','[]'::jsonb) ELSE payload END AS payload
-FROM entities WHERE coalesce(payload->>'project','')=ANY(%s) ORDER BY kind,position""",(list(allowed),)):
+    for r in db.execute("""SELECT e.kind,e.id,v.version,CASE WHEN e.kind='sheets' THEN payload-'rows'-'rowIds'||jsonb_build_object('rows','[]'::jsonb,'rowIds','[]'::jsonb) ELSE payload END AS payload
+FROM entities e JOIN arc.objects v ON v.kind=e.kind AND v.scope='' AND v.id=e.id WHERE coalesce(payload->>'project','')=ANY(%s) ORDER BY e.kind,e.position""",(list(allowed),)):
         x=r['payload']
+        if versions is not None and r['kind']=='tasks':versions[r['id']]=r['version']
         if r['kind']=='sheets':
             x['rowCount']=db.execute("""SELECT count(*) AS n FROM sheet_records q WHERE q.sheet=%s AND (%s OR NOT EXISTS(
 SELECT 1 FROM wb_record m WHERE m.sheet=q.sheet AND m.row_key=q.row_key AND private AND created_by IS DISTINCT FROM %s AND NOT EXISTS(SELECT 1 FROM wb_record_access a WHERE a.sheet=m.sheet AND a.row_key=m.row_key AND a.uid=%s)))""",(r['id'],u['role'] in ('owner','admin'),u['id'],u['id'])).fetchone()['n']
@@ -275,16 +274,17 @@ SELECT 1 FROM wb_record m WHERE m.sheet=q.sheet AND m.row_key=q.row_key AND priv
     return dict(out,fields=fields,views=views,canWrite=u['role'] in WRITE,canDelete=u['role'] in DELETE)
 def sheet_update(db,u,sid):
     scope(db,u,sid)
-    record=db.execute("SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE").fetchone()
-    obj=json.loads(record['body'])
-    s=next(x for x in obj['sheets'] if x['id']==sid)
+    from arc import store
+    record=db.execute('SELECT rev FROM workspace WHERE id=1').fetchone()
+    s=store.one(db,'sheets',sid)
+    obj={'sheets':[s]}
     s.setdefault('rowIds',['r'+str(i) for i in range(len(s['rows']))])
     s.setdefault('colIds',['c'+str(i) for i in range(len(s['cols']))])
     s['formats']=(s.get('formats',[])+['text']*len(s['cols']))[:len(s['cols'])]
     return obj,s,record['rev']
 def persist(db,obj,rev):
-    db.execute("UPDATE workspace SET rev=rev+1,body=%s WHERE id=1 AND rev=%s",(json.dumps(obj,ensure_ascii=False,separators=(',',':')),rev))
-    return {'ok':True,'rev':rev+1}
+    from arc import store
+    return {'ok':True,'rev':store.save_one(db,'sheets',obj['sheets'][0])}
 def audit(db,sid,rid,fid,u,old,new,created=False):
     db.execute("""INSERT INTO wb_record(sheet,row_key,created_by,created_at,updated_by,updated_at)
 VALUES(%s,%s,%s,CASE WHEN %s THEN now() END,%s,now())
@@ -412,6 +412,10 @@ def action(db,u,d):
     sid=ident(d['sheet']);scope(db,u,sid);a=d['action']
     if u['role'] not in WRITE:raise PermissionError()
     fields=defs(db,sid);fmap=fields_map(fields)
+    if a=='cell':
+        from arc import store,cells
+        try:return cells.edit(db,u,d)
+        except store.Conflict as ex:return dict(ex.details,error='سلول هم‌زمان تغییر کرده؛ دوباره بارگذاری کنید.',conflict=True)
     if a=='upload':
         blob=base64.b64decode(d['data'],validate=True);name=d['name'].strip();mime=d.get('mime','application/octet-stream')
         if not blob or len(blob)>10*1024*1024 or not name or len(name)>240:raise ValueError('file size or name')

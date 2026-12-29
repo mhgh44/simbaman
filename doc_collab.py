@@ -64,9 +64,8 @@ def _scope(db,u,doc_id,roles=None):
     return doc,_member(db,doc,u,roles)
 
 def _canonical(db,doc_id,lock=False):
-    row=db.execute('SELECT body FROM workspace WHERE id=1'+(' FOR UPDATE' if lock else '')).fetchone()
-    if not row:raise PermissionError('document unavailable')
-    doc=next((x for x in json.loads(row['body'])['docs'] if x['id']==doc_id),None)
+    row=db.execute("SELECT payload FROM entities WHERE kind='docs' AND id=%s"+(' FOR UPDATE' if lock else ''),(doc_id,)).fetchone()
+    doc=row and row['payload']
     if not doc:raise PermissionError('document unavailable')
     return doc
 

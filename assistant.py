@@ -2,7 +2,7 @@ import re,datetime as dt
 from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 TZ=ZoneInfo('Asia/Tehran')
-KEYS=[['گزارش پروژه‌ها'],['کارهای من','امروز','فردا'],['عقب‌افتاده','فوری‌ها','خلاصه'],['یادآوری‌ها','ثبت یادآوری'],['تاریخچه','اتصال ChatGPT','راهنما']]
+KEYS=[['گزارش پروژه‌ها'],['کارهای من','امروز','فردا'],['عقب‌افتاده','فوری‌ها','خلاصه'],['یادآوری‌ها','ثبت یادآوری'],['تاریخچه','راهنما']]
 def menu_keyboard():
     return {'keyboard':[[{'text':x} for x in row] for row in KEYS],'resize_keyboard':True,'is_persistent':True}
 def markup(note,text='',task=None):
@@ -10,7 +10,6 @@ def markup(note,text='',task=None):
     if m and text.startswith(('🤖 پاسخ دستیار\n📋 پیش‌نمایش عملیات','ایجاد برای خودم','اتمام •','شروع •','پیشنهاد یادآوری •')):
         code=m[1].split()[-1]
         return {'inline_keyboard':[[{'text':'✅ تأیید','callback_data':'confirm:'+code},{'text':'❌ انصراف','callback_data':'cancel:'+code}]]}
-    if text.startswith('با فعال‌سازی،') and 'برای موافقت بنویسید' in text:return {'inline_keyboard':[[{'text':'فعال کردن GPT','callback_data':'enable'},{'text':'انصراف','callback_data':'cancel'}]]}
 
     if note:return {'inline_keyboard':[[{'text':'مشاهده در سیمبا','url':'https://simba.example.invalid/#'+('task='+task if task else 'alerts')}]]}
     if text.startswith(('حساب بله به سیمبا متصل شد.','منوی سیمبا •')):
@@ -21,7 +20,6 @@ def callback_action(value):
     if value=='cancel':return 'انصراف'
     m=re.fullmatch(r'cancel:([0-9]{6})',value)
     if m:return 'انصراف '+m[1]
-    if value=='enable':return 'فعال کردن GPT'
     m=re.fullmatch(r'confirm:([0-9]{6})',value)
     if m:return 'تأیید '+m[1]
     m=re.fullmatch(r'menu:([0-9]):([0-9])',value)

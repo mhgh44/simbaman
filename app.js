@@ -135,10 +135,13 @@ async function api(url,data,method='POST'){
  throw Object.assign(Error(text),{status:r.status})
 }
 const rebuild=()=>{db=structuredClone(base);for(const p of pending)p(db)}
+let entityVersions=new Map(),deletedVersions=new Map()
 async function pull(){
  const d=await api('/state?compact=1');if(me&&me.id===d.me.id&&d.rev<rev)return false
  const fresh=d.rev!==rev;if(lastUid&&lastUid!==d.me.id){pending=[];projectReminderCache.clear();dkReset();S.hubId='';S.hubMine=false;S.docProject='';S.sheetProject=''}
+ if(lastUid!==d.me.id)deletedVersions.clear()
  lastUid=d.me.id
+ entityVersions=new Map(d.value.tasks.map((t,i)=>[t.id,d.taskVersions?.[i]??d.versions?.[t.id]]))
  ;({me,people,rev}=d);base=d.value;const oldProjectIds=projects.map(x=>String(x.id)).sort().join(',');projects=d.projects||[];if(oldProjectIds!==projects.map(x=>String(x.id)).sort().join(',')){DK.cache.clear();DK.results=[]}rebuild()
  for(const k of ['docProject','sheetProject'])if(S[k]&&S[k]!=='-'&&!project(S[k]))S[k]=''
  manage=['owner','admin'].includes(me.role);del=manage||me.role==='manager';write=del||me.role==='member'
@@ -166,6 +169,35 @@ function delta(a,b){
  }
  return changes.length&&changes.length<=500?{changes}:b
 }
+function taskCommand(a,b){
+ const incoming=new Map(b.tasks.map(t=>[t.id,t]))
+ const previous=new Map(a.tasks.map(t=>[t.id,t]))
+ const changes=[...new Set([...incoming.keys(),...previous.keys()])].filter(id=>JSON.stringify(incoming.get(id))!==JSON.stringify(previous.get(id)))
+ if(changes.length!==1||JSON.stringify(a.docs)!==JSON.stringify(b.docs)||JSON.stringify(a.sheets)!==JSON.stringify(b.sheets))return
+ const id=changes[0],old=previous.get(id),item=incoming.get(id)
+ const order=b.tasks.filter(v=>v.id!==id);if(a.tasks.filter(t=>t.id!==id).some((t,i)=>t.id!==order[i]?.id))return
+ if(old&&item&&a.tasks.indexOf(old)!==b.tasks.indexOf(item))return
+ const action=!item?'delete':old?'patch':deletedVersions.has(id)?'restore':'create'
+ const version=action==='create'?0:action==='restore'?deletedVersions.get(id):entityVersions.get(id)
+ if(!Number.isInteger(version))return
+ const patch={}
+ if(item&&action!=='restore')for(const [k,v] of Object.entries(item)){
+  if(k!=='id'&&JSON.stringify(v)!==JSON.stringify(old?.[k]))patch[k]=v
+ }
+ if(Object.keys(patch).some(k=>!['title','owner','uid','level','state','due','body','sheet','doc','project','tags','steps','remind','notifyBefore'].includes(k)))return
+ if(old&&item&&Object.keys(old).some(k=>!(k in item)))return
+ return {id,request:{action,version,patch,key:crypto.randomUUID()}}
+}
+function showUnsent(command){
+ const dialog=document.createElement('dialog'),title=document.createElement('h3'),area=document.createElement('textarea'),close=document.createElement('button')
+ title.textContent='تغییر هم‌زمان یا محدودیت گردش کار'
+ const hint=document.createElement('p')
+ hint.textContent='نسخهٔ فعلی حفظ شد. متن تغییر ذخیره‌نشده را می‌توانید کپی کنید.'
+ area.readOnly=true;area.rows=6;area.dir='auto';area.value=JSON.stringify(command.request.patch,null,2)
+ close.textContent='بستن';close.onclick=()=>dialog.close()
+ dialog.append(title,hint,area,close);document.body.append(dialog)
+ dialog.onclose=()=>dialog.remove();dialog.showModal()
+}
 async function flush(){
  if(flushing||!pending.length)return
  flushing=true;let tries=0
@@ -173,12 +205,29 @@ async function flush(){
   while(pending.length){
    const next=structuredClone(base)
    try{
-    if(pending[0](next)!==false){const r=await api('/state',{...delta(base,next),compact:true},'PUT');base=next;rev=r.rev}
+    let reload=false
+    const op=pending[0]
+    if(op(next)!==false){
+     const cmd=op.arc??=taskCommand(base,next)
+     const r=cmd?await api('/api/v1/tasks/'+cmd.id,cmd.request):await api('/state',{...delta(base,next),compact:true},'PUT')
+     reload=!cmd||r.replayed||r.rev!==rev+1||r.action==='restore'
+     if(cmd){
+      entityVersions.set(cmd.id,r.version)
+      if(r.action==='delete')deletedVersions.set(cmd.id,r.version);else deletedVersions.delete(cmd.id)
+     }
+     if(r.warnings?.length)toast('این کار وابستگی تکمیل‌نشده دارد.',null,true)
+     base=next;rev=Math.max(rev,r.rev)
+    }
     pending.shift();tries=0
     // قاعدهٔ «ارتقای اولویت» روی سرور اجرا می‌شود؛ نتیجه‌اش را قبل از ذخیرهٔ بعدی می‌گیریم
-    if(projects.some(p=>p.promote))try{await pull();render()}catch{}
+    if(reload||projects.some(p=>p.promote))try{await pull();render()}catch{}
    }catch(e){
-    if(e.status===409&&tries++<5){await pull();render();continue}
+    if(e.status===409){
+     const failed=pending.shift()
+     await pull();render()
+     if(failed.arc)showUnsent(failed.arc);else toast(e.message,null,true)
+     continue
+    }
     if(e.status===0){toast('ذخیره نشد؛ با برقراری اتصال دوباره ارسال می‌شود.',null,true);setTimeout(flush,6000);return}
     if(e.status===401)return
     pending.shift();rebuild();render();toast(e.message,null,true)
@@ -779,11 +828,11 @@ alerts(){
  return `<div class="narrow">${head('صندوق','',btn('reminder','یادآوری جدید','plus','primary'))}${p.length?`<section class="group"><h2>یادآوری‌های پیش رو <small>${num(p.length)}</small></h2>${p.map(x=>`<div class="note"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${{1:'هر روز',7:'هر هفته'}[x.period]||'یک‌بار'}</small></div>${x.personal?btn('cancel:'+x.id,'لغو'):''}</div>`).join('')}</section>`:''}<div class="bar">${seg('نمایش',[['note:all','همه',S.note==='all'],['note:new','خوانده‌نشده',S.note==='new']])}<span class="push">${unread?btn('read','همه را خواندم','check'):''}</span></div>${n.map(item).join('')||empty(S.note==='new'?'همه را خوانده‌اید.':'ارجاع‌ها، تغییر وضعیت‌ها و یادآوری‌ها اینجا می‌آیند.')}</div>`
 },
  chat(){
-  const own=me.role==='owner'?btn('correlationlab','آزمایش تجمیع')+btn('aikey','کلید هوش مصنوعی')+btn('bot','ربات تیم'):''
+  const own=me.role==='owner'?btn('bot','ربات تیم'):''
   const controls=own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):'')
   const compact=controls?'<details class="chat-top-menu"><summary aria-label="تنظیمات دستیار" title="تنظیمات دستیار">'+icon('more')+'</summary><div class="chat-top-panel">'+controls+'</div></details>':''
-  return `<div class="narrow chat-screen ${S.chatQuick?'chat-quick-open':''}">${head('دستیار',feed.team_ai?'دستیار تیمی · ارسال متن به OpenAI':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها','<div class="chat-desktop-actions line">'+controls+'</div>'+compact)}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></div>`
- },
+  return `<div class="narrow chat-screen ${S.chatQuick?'chat-quick-open':''}">${head('دستیار',feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها','<div class="chat-desktop-actions line">'+controls+'</div>'+compact)}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></div>`
+ }, 
 team(){
  const a=people.filter(p=>has(p.name)||has(p.username)||has(ROLES[p.role]))
  const st=p=>!p.active?'غیرفعال':!p.pending?'فعال':p.expires>Date.now()/1000?'منتظر پذیرش دعوت':'دعوت منقضی شده'
@@ -796,7 +845,7 @@ prefs(){
  const look=()=>setting('حالت نمایش','',seg('حالت نمایش',[['light','روشن'],['dark','تاریک'],['system','مثل دستگاه']].map(([v,t])=>['pref:theme:'+v,t,me.theme===v])))+setting('رنگ اصلی','',`<div class="line" style="gap:.9rem">${colors.map(([v,t,c])=>`<button type="button" class="sw" style="--c:${c}" data-act="pref:accent:${v}" aria-pressed="${me.accent===v}" aria-label="${t}" title="${t}">${icon('check')}</button>`).join('')}</div>`)+setting('قلم','',`<select id="font" aria-label="قلم">${opts(fonts,me.font)}</select>`)+setting('اندازهٔ متن',num(me.size)+' پیکسل',`<span class="line">${btn('pref:size:'+Math.max(13,me.size-1),'کوچک‌تر','','line-btn')}${btn('pref:size:'+Math.min(21,me.size+1),'بزرگ‌تر','','line-btn')}</span>`)
  const decor=()=>setting('جلوه‌های سه‌بعدی','فقط ظاهر؛ در این دستگاه',btn('decor-toggle',window.SimbaDecor3D?.enabled()?'خاموش کردن':'روشن کردن','','line-btn'))
  const profile=()=>`<div class="profile-picture-row">${avatar(me.name,me.id)}<div class="profile-picture-actions"><b>عکس پروفایل</b><div class="line">${btn('avatarpick',me.avatar?'تغییر عکس':'انتخاب عکس','pencil','line-btn')}${me.avatar?btn('avatarremove','حذف عکس','trash','danger'):''}</div><small>عکس برای اعضای مجاز تیم نمایش داده می‌شود.</small></div></div><form id="profile" class="stack" style="max-width:420px;padding-top:1rem">${field('نام نمایشی','name',me.name,'required maxlength="60"')}<details><summary>تغییر رمز عبور</summary><div class="stack" style="padding-top:.8rem">${field('رمز فعلی','old','','type="password" dir="ltr" autocomplete="current-password"')}${field('رمز جدید (دست‌کم ۱۲ کاراکتر)','password','','type="password" dir="ltr" minlength="12" maxlength="128" autocomplete="new-password"')}</div></details><div class="line"><button class="primary">ذخیرهٔ حساب</button>${btn('logout','خروج از حساب','exit','danger')}</div></form>`
- const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('ChatGPT و Codex','خواندن و ثبت کارها با مجوز حساب شما.',btn('plugin','وضعیت و اتصال','','line-btn'))+setting('حافظهٔ دستیار','تعداد پیام‌های قبلی و زمان استفاده از آن‌ها',btn('memory','مدیریت حافظه','','line-btn'))+setting('لغو دسترسی‌ها','همهٔ مجوزهای ChatGPT و Codex باطل می‌شوند.',btn('disconnect','لغو همه','','danger'))
+ const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('حافظهٔ دستیار','تعداد پیام‌های قبلی و زمان استفاده از آن‌ها',btn('memory','مدیریت حافظه','','line-btn'))
  return `<div class="narrow">${head('تنظیمات','',manage?btn('go:disk','فضای ذخیره‌سازی','disk','line-btn'):'')}<div class="tabs" role="tablist" aria-label="بخش‌های تنظیمات">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>tab8('tab:'+k,t,S.tab===k,'prefs-tab-'+k,'prefs-panel')).join('')}</div><section id="prefs-panel" role="tabpanel" aria-labelledby="prefs-tab-${esc(S.tab)}">${({look:()=>look()+decor(),profile,device:devicePanel,links})[S.tab]()}</section></div>`
 }}
 const linked=(k,id)=>{const a=db.tasks.filter(t=>t[k]===id);return a.length?`<div style="margin-top:2rem">${group('کارهای مرتبط',a)}</div>`:''}
@@ -1037,7 +1086,7 @@ function parseQuick(raw){
 function newTask(state=0,due=''){
  S.ctx={state:+state||0,project:preferredProject('tasks'),due:due||(page==='calendar'?S.day:/^\d/.test(S.quick)&&page==='tasks'?S.quick:'')}
  S.quickOverrides={}
- pop('کار جدید',form('quick',`<div class="quick-raw"><label>درخواستت را بگو یا بنویس<textarea name="text" autofocus rows="2" maxlength="800" aria-label="درخواست کار" placeholder="مثلاً: بررسی گزارش خطاها فردا @${esc(me.name.split(' ')[0])} فوری"></textarea></label><div class="quick-voice-row">${btn('quickvoice','ضبط یا انتخاب ویس','mic','line-btn')}<small>عنوان و جزئیات به‌صورت پیشنهادی استخراج می‌شوند.</small></div><p class="quick-confidence" role="status"></p><div class="quick-voice-row">${btn('quickassist','بررسی دقیق‌تر توسط دستیار','chat','line-btn')}<small>فقط با انتخاب شما، متن و نام اعضا و پروژه‌های مجاز به GPT فرستاده می‌شود.</small></div><p class="quick-assist-state" role="status"></p></div><div class="quick-part"><b>پیش‌نمایش قابل ویرایش</b><small>پیش از ثبت بررسی کن</small></div><div class="parsed"></div>`,'ثبت کار'))
+ pop('کار جدید',form('quick',`<div class="quick-raw"><label>درخواستت را بگو یا بنویس<textarea name="text" autofocus rows="2" maxlength="800" aria-label="درخواست کار" placeholder="مثلاً: بررسی گزارش خطاها فردا @${esc(me.name.split(' ')[0])} فوری"></textarea></label><div class="quick-voice-row">${btn('quickvoice','ضبط یا انتخاب ویس','mic','line-btn')}<small>عنوان و جزئیات به‌صورت پیشنهادی استخراج می‌شوند.</small></div><p class="quick-confidence" role="status"></p></div><div class="quick-part"><b>پیش‌نمایش قابل ویرایش</b><small>پیش از ثبت بررسی کن</small></div><div class="parsed"></div>`,'ثبت کار'))
  modal.classList.add('quick-task');showParsed()
 }
 function quickDraft(){const parsed=parseQuick($('[name=text]',modal)?.value||'');return {uid:me.id,level:0,state:0,project:'',due:'',remind:'',...S.ctx,...parsed,warnings:parsed.warnings||[],...S.quickOverrides}}
@@ -1154,29 +1203,6 @@ const A={
  more(){pop('بیشتر',`<div class="stack">${btn('palette','جست‌وجو','search','line-btn')}<div class="two" style="grid-template-columns:1fr 1fr">${['projects','calendar','sheets','docs','alerts','chat','team','prefs'].filter(allowed).map(k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'line-btn')).join('')}</div></div>`)},
  account(){S.tab='profile';go('prefs')},
  quickdue(){const o=quickDraft();pickDate(this,o.due||today(),v=>{S.quickOverrides.due=v||'';showParsed()})},
- async quickassist(){
-  const f=$('#quick');if(!f)return;const raw=f.querySelector('[name=text]'),text=(raw.value||f.querySelector('[name=tasktitle]').value).trim();
-  if(!text)throw Error('متن درخواست را ابتدا وارد کنید.');
-  const b=f.querySelector('[data-act=quickassist]'),status=f.querySelector('.quick-assist-state'),snapshot={...S.quickOverrides},original=raw.value;
-  b.disabled=true;status.textContent='⏳ در حال بررسی دقیق‌تر…';
-  try{
-   const first=await fetch('/quick-assist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})}),request=await first.json().catch(()=>({}));
-   if(!first.ok||!request.request_id)throw Error(request.error||'اتصال دستیار برقرار نیست.');
-   for(let i=0;i<50;i++){
-    await new Promise(resolve=>setTimeout(resolve,2000));if(!f.isConnected)return;
-    const r=await api('/quick-assist-result?id='+encodeURIComponent(request.request_id));
-    if(r.state==='failed')throw Error('بررسی دستیار ناموفق بود؛ پیشنهاد محلی را بررسی کنید.');
-    if(r.state!=='done')continue;
-    if(raw.value!==original){status.textContent='متن درخواست تغییر کرده؛ برای متن جدید دوباره بررسی دقیق‌تر را بزنید.';return}
-    const d=r.draft||{},delta={};
-    if(d.title)delta.title=d.title;if(d.due)delta.due=d.due;if(d.assignee)delta.uid=+d.assignee;if(d.project)delta.project=d.project;if(d.level!=='')delta.level=+d.level;if(d.remind)delta.remind=d.remind;
-    for(const k in delta)if(S.quickOverrides[k]===snapshot[k])S.quickOverrides[k]=delta[k];
-    showParsed();status.textContent='✨ پیشنهاد دستیار آماده است؛ قبل از ثبت بررسی کن. '+(d.text||'');return
-   }
-   status.textContent='زمان بررسی طولانی شد؛ همچنان می‌توانی پیشنهاد محلی را ثبت کنی.';
-  }catch(e){if(f.isConnected)status.textContent=e.message||'بررسی دقیق‌تر انجام نشد.'}
-  finally{if(f.isConnected)b.disabled=false}
- },
  quickvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد.');window.SimbaWebVoice.open(async result=>{const t=$('#quick textarea[name=text]');if(!t)return;delete S.quickOverrides.title;t.value=result.text;showParsed();const e=$('#quick .quick-confidence');if(e)e.textContent=typeof result.confidence==='number'&&result.confidence<.75?'متن را با دقت بررسی کنید؛ بخشی از گفتار نامطمئن بود.':'متن ویس تبدیل شد. پیش‌نمایش را بررسی کنید.';t.focus()},{quick:true})},
  'chat-quick'(){chatQuick(!S.chatQuick)},
  'chat-older'(){return loadOlderChat()},
@@ -1228,53 +1254,9 @@ const A={
  async memory(){
   const cfg=await api('/assistant-memory')
   const times=[...new Set([1800,7200,21600,86400,cfg.seconds])].sort((a,b)=>a-b).map(n=>[n,num(n/60)+' دقیقه'])
-  pop('حافظهٔ دستیار',form('memoryform',picks('depth','تعداد گفت‌وگوهای اخیر',Array.from({length:17},(_,i)=>[i,i?num(i):'خاموش']),cfg.depth)+picks('seconds','بازهٔ زمانی',times,cfg.seconds)+'<p>فقط پیام‌های همین حساب و همین اتصال همراه درخواست بعدی فرستاده می‌شوند.</p><label><input type="checkbox" name="reset" value="yes"> حافظه از همین لحظه شروع شود</label><small>شروع دوباره یا خاموش کردن حافظه، استفاده از پیام‌های قبلی را متوقف می‌کند. تاریخچهٔ گفت‌وگو باقی می‌ماند.</small>','ذخیره'))
- },
- async disconnect(){if(await ask('همهٔ مجوزهای ChatGPT و Codex لغو شوند؟','لغو همه')){await api('/disconnect',{});toast('دسترسی‌ها لغو شدند')}},
- plugin(){pop('اتصال به ChatGPT و Codex',`<div class="stack"><section class="group"><b>دستیار تیمی</b><p>${feed.team_ai?'فعال برای این حساب؛ متن و متن تبدیل‌شدهٔ صوت به OpenAI ارسال می‌شود.':feed.ai?'خاموش برای این حساب.':'منتظر تنظیم کلید توسط مالک تیم.'}</p>${feed.ai?btn('say:'+(feed.team_ai?'خاموش کردن دستیار تیمی':'فعال کردن دستیار تیمی'),feed.team_ai?'خاموش کردن':'فعال کردن','','line-btn'):''}</section><section id="substatus" aria-live="polite">در حال بررسی اشتراک‌ها…</section><ol style="margin:0;padding-inline-start:1.2rem"><li>در بخش Plugins یک سرور MCP با نام Simba بسازید.</li><li>آدرس زیر را وارد و OAuth را انتخاب کنید.</li><li>روش ثبت را Dynamic Client Registration بگذارید.</li></ol><label>آدرس سرور<input readonly id="link" dir="ltr" value="${esc('https://simba.example.invalid')}/mcp"></label>${btn('copy','کپی آدرس','','primary')}${btn('manual','ثبت خودکار کار نکرد؟ تنظیم دستی')}</div>`)
- const box=$('#substatus')
- api('/connection-status').then(({subscriptions,connected,recent=[]})=>{
-  if(!box.isConnected)return
-  box.innerHTML='<strong>اتصال به دامنهٔ اصلی · '+(connected?'مجوز فعال':'در انتظار ورود')+'</strong><p>مسیر ارسال رویدادهای این حساب</p>'+[['sub_','درخواست کار'],['msg_','پیام متنی'],['voc_','پیام صوتی']].map(([key,title])=>{
-   const rows=subscriptions.filter(r=>r.event===key)
-   const status=!rows.length?'غیرفعال':rows.length>1?'چند اشتراک فعال · ارسال متوقف است':(rows[0].current?'simba.example.invalid':'اتصال قبلی')+' · تا '+stamp(rows[0].expires)
-   const last=recent.find(r=>r.event===key)
-   const phase=last&&({done:'پردازش شد',queued:'در صف',sending:'در حال ارسال',sent:'منتظر پاسخ',failed:'ناموفق'}[last.state]||'پایان نیافته')
-   return '<p><b>'+title+'</b> · '+esc(status)+(last?'<br><small>آخرین درخواست · <bdi>'+esc(last.domain)+'</bdi> · '+stamp(last.created)+' · '+esc(phase)+'</small>':'')+'</p>'
-  }).join('')+btn('plugin','بررسی دوباره','refresh','line-btn')
- }).catch(()=>{box.textContent='وضعیت اشتراک در دسترس نیست.'})
-},
- manual(){pop('تنظیم دستی اتصال',form('pluginform','<p>در User-Defined OAuth Client آدرس Callback URL را کپی کنید و اینجا بگذارید.</p>'+field('Callback URL','callback','','required type="url" dir="ltr"'),'دریافت شناسهٔ اتصال'))},
- async correlationlab(){
-  if(me?.role!=='owner')return;
-  pop('آزمایشگاه تجمیع درخواست‌ها','<div class="simba-lab"><div class="lab-banner"><strong>حالت شبیه‌سازی، بدون GPT و بدون تغییر کارها</strong><small>فقط حساب‌های مصنوعی تحت کنترل خودتان را فعال کنید. متن یا ویس ناشناخته در بله و وب، بدون نیاز به دستور خاص، برای حساب‌های فعال آزمایشگاه به‌صورت شبیه‌سازی پردازش می‌شود. دستورهای محلی و اتصال مجاز شخصی بر مسیر آزمایشی اولویت دارند. هر پاسخ پس از تطبیق هدر، فقط به همان حساب بازمی‌گردد.</small></div><label class="lab-mode"><span>شیوه پردازش آزمایشی</span><select id="lab-mode" aria-label="شیوه پردازش آزمایشی"><option value="serial">صف ترتیبی، یک درخواست در هر نوبت</option><option value="batch">پردازش بسته‌ای شبیه‌سازی‌شده</option></select></label><div class="lab-head"><b>حساب‌های آزمایشی</b><span id="lab-count" class="lab-count">…</span></div><div id="lab-members" class="lab-members">در حال بارگذاری…</div><div class="lab-head"><b>آخرین درخواست‌ها و هدرها</b><button type="button" class="line-btn" id="lab-refresh">به‌روزرسانی</button></div><div id="lab-events" class="lab-events"></div><small id="lab-error" role="status"></small></div>');
-  const root=$('#lab-members'),logs=$('#lab-events'),count=$('#lab-count'),err=$('#lab-error');
-  let busy=false;
-  async function refresh(){
-   if(!root?.isConnected||busy)return;busy=true;err.textContent='';
-   try{
-    const x=await api('/correlation-lab');if(!root.isConnected)return;const mode=$('#lab-mode');if(mode)mode.value=x.mode||'serial';
-    const enabled=(x.members||[]).filter(m=>m.enabled).length;count.textContent=num(enabled)+' از '+num(x.max_users||15);
-    root.replaceChildren();
-    for(const m of x.members||[]){
-     const label=document.createElement('label');label.className='lab-member';const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!m.enabled;cb.disabled=m.role==='guest'||(!cb.checked&&enabled>=(x.max_users||15));const desc=document.createElement('span');desc.textContent=m.name+' · '+(ROLES[m.role]||m.role);label.append(cb,desc);root.append(label);
-     cb.addEventListener('change',async()=>{cb.disabled=true;err.textContent='';try{await api('/correlation-lab-member',{uid:Number(m.id),enabled:cb.checked});await refresh()}catch(e){err.textContent=e.message||'تغییر ثبت نشد.';cb.checked=!cb.checked;cb.disabled=false}})
-    }
-    logs.replaceChildren();const statuses={queued:'در صف',routed:'مسیریابی شد',blocked:'مسدود شد',sent:'ارسال شد',local:'نمایش در وب',failed:'ارسال ناموفق',sending:'در حال ارسال'};
-    for(const ev of x.events||[]){
-     const item=document.createElement('article');item.className='lab-event';const top=document.createElement('div');top.className='lab-event-top';const h=document.createElement('strong');h.textContent=statuses[ev.status]||ev.status;
-     const info=document.createElement('small');info.textContent=(ev.channel==='bale'?'بله':'وب')+' · '+stamp(ev.ts)+(ev.delivery_status?' · '+(statuses[ev.delivery_status]||ev.delivery_status):'');top.append(h,info);const header=document.createElement('pre');header.dir='ltr';header.textContent=ev.header;item.append(top,header);if(ev.batch_id){const batch=document.createElement('small');batch.textContent='بسته: '+ev.batch_id.slice(-8);item.append(batch)}logs.append(item)
-    }
-    if(!logs.children.length){const empty=document.createElement('p');empty.className='lab-empty';empty.textContent='هنوز درخواست آزمایشی ثبت نشده است.';logs.append(empty)}
-   }catch(e){err.textContent=e.message||'دریافت وضعیت ناموفق بود.'}finally{busy=false}
-  }
-  $('#lab-refresh').onclick=refresh;
-  $('#lab-mode').onchange=async e=>{const el=e.target;el.disabled=true;err.textContent='';try{await api('/correlation-lab-mode',{mode:el.value});await refresh()}catch(ex){const msg=ex.message||'تغییر شیوه پردازش انجام نشد.';await refresh();err.textContent=msg}finally{el.disabled=false}};
-  await refresh();
+  pop('حافظهٔ دستیار',form('memoryform',picks('depth','تعداد گفت‌وگوهای اخیر',Array.from({length:17},(_,i)=>[i,i?num(i):'خاموش']),cfg.depth)+picks('seconds','بازهٔ زمانی',times,cfg.seconds)+'<p>فقط پیام‌های همین حساب برای پردازش محلی در اختیار دستیار قرار می‌گیرند.</p><label><input type="checkbox" name="reset" value="yes"> حافظه از همین لحظه شروع شود</label><small>شروع دوباره یا خاموش کردن حافظه، استفاده از پیام‌های قبلی را متوقف می‌کند. تاریخچهٔ گفت‌وگو باقی می‌ماند.</small>','ذخیره'))
  },
  bot(){pop('ربات بلهٔ تیم',form('bot',field('توکن ربات','token','','required type="password" dir="ltr" autocomplete="off"')+'<small>فقط توکن همین ربات قابل جایگزینی است.</small>','بررسی و ذخیره'))},
- aikey(){pop('کلید هوش مصنوعی',form('aikey','<small>با ذخیرهٔ کلید، دستیار تیمی برای همه حساب‌های فعال پیش‌فرض می‌شود؛ متن درخواست آزاد و متن حاصل از Vosk به OpenAI ارسال می‌شود و هزینه مصرف دارد. تغییر وظایف فقط با تأیید کاربر انجام می‌شود. اعضا می‌توانند دستیار تیمی را خاموش کنند. کلید فقط روی سرور می‌ماند.</small>'+field('کلید OpenAI','key','','type="password" dir="ltr" autocomplete="off" required'),'ذخیرهٔ کلید')+(feed.ai?btn('aioff','حذف کلید و توقف پردازش','','danger'):''))},
- async aioff(){if(await ask('پردازش هوش مصنوعی برای کل تیم متوقف شود؟','توقف')){await api('/ai-key',{key:''});modal.close();await load()}},
  async pair(){const w=window.open('about:blank','_blank');if(w)w.opener=null;let r;try{r=await api('/pair',{})}catch(e){w?.close();throw e}const url='https://ble.ir/'+encodeURIComponent(feed.bot)+'?start='+r.code;if(w)w.location.replace(url);pop('اتصال به بله',`<div class="stack"><a id="baleLink" href="${url}" target="_blank" rel="noopener noreferrer">باز کردن ربات در بله</a><p>در بله «شروع» را بزنید. اگر متصل نشد، تا ۱۰ دقیقه این دستور را در گفت‌وگوی خصوصی ربات بفرستید و به کسی ندهید.</p><input readonly dir="ltr" id="link" value="/start ${r.code}">${btn('copy','کپی دستور','','primary')}</div>`)},
  async unlink(){if(await ask('همگام‌سازی با بله قطع شود؟','قطع اتصال')){await api('/unlink',{});await load()}}
 }
@@ -1321,12 +1303,10 @@ const F={
  async personform(d){await team({...d,id:+d.id,op:d.id?'edit':'create'})},
  async profile(d){await api('/profile',d);await load();toast('حساب ذخیره شد')},
  async bot(d){await api('/bot',d);modal.close();await load();toast('ربات تأیید شد')},
- async aikey(d){await api('/ai-key',d);modal.close();await load();toast('کلید ذخیره شد')},
  async memoryform(d){
   await api('/assistant-memory',{depth:+d.depth,seconds:+d.seconds,reset:d.reset==='yes'})
   modal.close();toast('تنظیمات حافظه ذخیره شد')
  },
- async pluginform(d){const r=await api('/register',{redirect_uris:[d.callback.trim()]}),o='https://simba.example.invalid';pop('تنظیمات اتصال',`<div class="stack"><label>OAuth client ID<input readonly id="link" dir="ltr" value="${esc(r.client_id)}"></label>${btn('copy','کپی شناسه','','primary')}<p>Client secret را خالی، Token endpoint auth method را none و PKCE (S256) را روشن بگذارید. OIDC خاموش باشد.</p>${copyField('Default scopes','tasks.read offline_access')}${[['Server URL','/mcp'],['Auth URL','/authorize'],['Token URL','/token'],['Authorization server base',''],['Resource','/mcp']].map(([l,p])=>copyField(l,o+p)).join('')}</div>`)}
 }
 
 /* ========== رویدادها ========== */

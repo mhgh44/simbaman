@@ -650,3 +650,4 @@ def export_table(headers, rows, kind="csv", sheet="کاربرگ"):
     if len(out) > MAX_INPUT_BYTES:
         raise WorkbookIOError("export too large")
     return out
+

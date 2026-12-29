@@ -2,13 +2,11 @@ import bridge
 import profile_avatar
 import flow
 import threading,phone
-import connector
 import sync
 import web_voice
 import native_docs
 import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports
 import correlation_lab
-import quick_assist
 import team_ai
 import workbook
 import project_hub
@@ -40,64 +38,8 @@ with connect() as db:
     workbook.optimize_cell_patch(db)
 def sha(t):return hashlib.sha256(t.encode()).hexdigest()
 def derive(p,s):return hashlib.pbkdf2_hmac('sha256',p.encode(),s,600000)
-class Bad(Exception):pass
-def check(ok,status=400):
-    if not ok: raise Bad(status)
-def validstr(x,n):return isinstance(x,str) and 0<len(x.strip())<=n
-def with_keys(obj):
-    for sheet in obj['sheets']:
-        for k,axis in [('rowIds','rows'),('colIds','cols')]:
-            if k not in sheet:sheet[k]=[axis[0]+str(i) for i in range(len(sheet[axis]))]
-    return obj
-
-def checkstate(obj,old,role,db):
-    previous={v['id']:v for v in old['sheets']}
-    check(isinstance(obj,dict) and set(obj)=={'tasks','docs','sheets'})
-    ids={}
-    for kind,items in obj.items():
-        check(isinstance(items,list))
-        ids[kind]=set()
-        for x in items:
-            check(isinstance(x,dict) and re.fullmatch('[a-zA-Z0-9_-]{1,64}',x['id']) and validstr(x['title'],300))
-            ids[kind].add(x['id'])
-            if kind=='sheets':
-                check(isinstance(x['cols'],list) and x['cols'] and all(validstr(c,120) for c in x['cols']))
-                check(isinstance(x['rows'],list) and all(isinstance(r,list) and len(r)==len(x['cols']) and all(isinstance(v,str) for v in r) for r in x['rows']))
-                for key,axis in [('rowIds','rows'),('colIds','cols')]:
-                    prior_sheet=previous.get(x['id'],{})
-                    if key not in x:
-                        check(key not in prior_sheet,409)
-                        continue
-                    keys=x[key]
-                    check(isinstance(keys,list) and len(keys)==len(x[axis]) and all(isinstance(z,str) and re.fullmatch('[a-zA-Z0-9_-]{1,64}',z) for z in keys) and len(set(keys))==len(keys))
-                    if role=='member' and prior_sheet:
-                        prior_keys=prior_sheet.get(key,[axis[0]+str(i) for i in range(len(prior_sheet[axis]))])
-                        check(set(prior_keys)<=set(keys),403)
-                types=x.get('formats',[])
-                check(isinstance(types,list) and len(types)<=len(x['cols']) and all(t in ('number','text','url') for t in types))
-                for r in x['rows']:
-                    for t,v in zip(types,r):
-                        if v and t=='number':check(re.fullmatch(r'[+-]?\d+(?:[.]\d+)?',v))
-                        if v and t=='url':check(re.fullmatch(r'https?://[^\s]+',v))
-            else:check(isinstance(x['body'],str))
-        check(len(ids[kind])==len(items))
-        if role=='member':
-            for x in old[kind]:
-                check(x['id'] in ids[kind],403)
-                if kind=='sheets':
-                    new=next(y for y in items if y['id']==x['id'])
-                    check(len(new['rows'])>=len(x['rows']) and len(new['cols'])>=len(x['cols']),403)
-    prior={x['id']:x.get('uid') for x in old['tasks']}
-    for x in obj['tasks']:
-        check(isinstance(x.get('steps',''),str) and len(x.get('steps',''))<=5000)
-        check(isinstance(x.get('tags',''),str) and len(x.get('tags',''))<=200)
-        check(x.get('project','')=='' or db.execute('SELECT id FROM projects WHERE id::text=%s',(str(x['project']),)).fetchone())
-        check(x['state'] in (0,1,2) and x['level'] in (0,1,2) and isinstance(x['owner'],str))
-        check(x['doc'] in ids['docs']|{''} and x['sheet'] in ids['sheets']|{''})
-        if x['due']:check(datetime.date.fromisoformat(x['due']).isoformat()==x['due'])
-        uid=x.get('uid')
-        if uid is not None:
-            check(type(uid)==int and (uid==prior.get(x['id']) or db.execute('SELECT id FROM users WHERE id=%s AND active=1',(uid,)).fetchone()))
+from arc.validation import Bad,check,validstr,checkstate,with_keys
+from arc import store,api as arc_api,tasks as task_service
 def public(u,full):
     out={k:u[k] for k in ('id','name','role','active')}
     if full:out.update(username=u['username'],pending=u['digest'] is None,expires=u['expires'],last=u['last_login'])
@@ -108,8 +50,7 @@ class App(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type',kind)
         self.send_header('Cache-Control','no-store' if not self.path.startswith('/assets/') else 'private,max-age=86400')
-        callback=getattr(self,'oauth_callback','')
-        allowed=' '+callback if callback and connector.redirect_ok(callback) else ''
+        allowed=''
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
         self.send_header('Content-Length',str(len(raw)))
         if extra_headers:
@@ -127,12 +68,12 @@ class App(BaseHTTPRequestHandler):
             host=self.headers.get('Host')
             check(host in ('127.0.0.1:'+str(PORT),'localhost:'+str(PORT)),403)
             path=urlsplit(self.path).path
-            if path in ('/register','/authorize','/token','/mcp') or path.startswith('/.well-known/'):
-                with connect() as db:return connector.handle(self,db,check,derive,checkstate)
+            if path in ('/register','/authorize','/token','/mcp','/connection-status','/disconnect','/ai-key','/quick-assist','/quick-assist-result','/correlation-lab','/correlation-lab-member','/correlation-lab-mode') or path.startswith('/.well-known/'):
+                return self.send(None,404)
             data={}
             if self.command!='GET':
                 check(self.headers.get('Origin')==('https://simba.example.invalid' if self.external else 'http://'+host),403)
-                if path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state','/workbook-action','/doc-import') or path in task_routes.WRITES:
+                if path.startswith('/api/v1/') or path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state','/workbook-action','/doc-import') or path in task_routes.WRITES:
                     check(self.command==('PUT' if path=='/state' else 'POST'),404)
                     jar=SimpleCookie(self.headers.get('Cookie',''))
                     token=sha(jar['simba'].value if 'simba' in jar else '')
@@ -140,12 +81,15 @@ class App(BaseHTTPRequestHandler):
                         check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
                     if path=='/editor-state':return self.send(None,409)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
+                check(0<=n<=(256*1024 if path.startswith('/api/v1/') else 50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
-                if self.command!='GET' and path not in ('/web-voice','/quick-transcribe','/doc-find'): db.execute('SELECT pg_advisory_xact_lock(735126)')
+                if self.command!='GET' and path not in ('/web-voice','/quick-transcribe','/doc-find'):arc_api.lock(db,path,data)
+                if self.command=='GET' and (path=='/state' or path.startswith('/api/v1/')):db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
                 self.route(db,data)
+        except store.Conflict as e:self.send(e.details,409)
+        except (psycopg.errors.DeadlockDetected,psycopg.errors.SerializationFailure):self.send({'error':'retry_transaction'},409)
         except Bad as e:self.send(None,e.args[0])
         except task_core.TaskError as e:self.send({'error':e.message},e.status)
         except task_planning.ConflictError:self.send({'error':'پروژه آرشیو است یا داده تغییر کرده است.'},409)
@@ -189,6 +133,8 @@ class App(BaseHTTPRequestHandler):
         u=db.execute('SELECT users.* FROM users JOIN sessions ON uid=id WHERE token=%s AND sessions.expires>%s AND active=1',(token,now)).fetchone()
         check(u,401)
         role=u['role']
+        if self.command!='GET':store.actor(db,u['id'])
+        if path.startswith('/api/v1/'):return arc_api.route(self,db,u,path,d)
         if path in task_routes.ROUTES:return task_routes.handle(self,db,u,path,d)
         if path in ('/workbook','/workbook-action','/workbook-record','/workbook-export','/workbook-file'):
             return workbook.handle(self,db,u,path,d)
@@ -237,16 +183,6 @@ class App(BaseHTTPRequestHandler):
                 since_ts=greatest(simba_context_settings.since_ts,excluded.since_ts)''',(u['id'],depth,seconds,cutoff))
             db.commit()
             return self.send(dict(ok=True))
-        if path=='/connection-status':
-            check(self.command=='GET',405)
-            rows=db.execute("SELECT left(h.id,4) AS event,h.client LIKE 'ir.%%' AS current_domain,h.expires FROM simba_hooks h WHERE h.uid=%s AND "+bridge.ACTIVE+' AND '+bridge.PRIMARY_ROUTE,(u['id'],)).fetchall()
-            connected=db.execute("SELECT EXISTS(SELECT 1 FROM grants WHERE uid=%s AND left(client,3)='ir.' AND kind IN ('access','refresh_token') AND expires>extract(epoch from now())) AS ok",(u['id'],)).fetchone()['ok']
-            recent=db.execute('''SELECT DISTINCT ON (left(h.id,4)) left(h.id,4) AS event,
-                CASE WHEN left(h.client,3)='ir.' THEN 'simba.example.invalid' WHEN left(h.client,6)='simba.' THEN 'example.invalid' ELSE 'IP' END AS domain,
-                d.created,d.state FROM simba_hooks h JOIN simba_dispatch d ON d.hook=h.id
-                WHERE h.uid=%s AND d.created>extract(epoch FROM now())-86400
-                ORDER BY left(h.id,4),d.created DESC,d.id DESC''',(u['id'],)).fetchall()
-            return self.send(dict(connected=connected,recent=recent,subscriptions=[dict(event=x['event'],current=x['current_domain'],expires=int(x['expires'])) for x in rows]))
         if path=='/disk-summary':
             check(role in ('owner','admin') and self.command=='GET',403)
             import disk_metrics
@@ -262,18 +198,6 @@ class App(BaseHTTPRequestHandler):
             db.execute('UPDATE workspace SET rev=rev+1 WHERE id=1')
             db.commit()
             return self.send(dict(ok=True))
-        if path=='/quick-assist':
-            check(self.command=='POST',404)
-            out,status=quick_assist.submit(db,u,d)
-            db.commit()
-            return self.send(out,status)
-        if path=='/quick-assist-result':
-            check(self.command=='GET',404)
-            from urllib.parse import parse_qs
-            eid=parse_qs(urlsplit(self.path).query).get('id',[''])[0]
-            result=quick_assist.get(db,u,eid)
-            check(result,404)
-            return self.send(result)
         if path=='/quick-transcribe':
             check(self.command=='POST',404)
             result,status=web_voice.transcribe_only(db,u,d)
@@ -310,20 +234,6 @@ class App(BaseHTTPRequestHandler):
             out=profile_avatar.save(db,u,d)
             db.commit()
             return self.send(out)
-        if path in ('/correlation-lab','/correlation-lab-member','/correlation-lab-mode'):
-            check(role=='owner',403)
-            try:
-                if path=='/correlation-lab' and self.command=='GET':return self.send(correlation_lab.owner_state(db,u))
-                if path=='/correlation-lab-mode' and self.command=='POST':
-                    out=correlation_lab.set_mode(db,u,d.get('mode'));db.commit();return self.send(out)
-                if path=='/correlation-lab-member' and self.command=='POST':
-                    out=correlation_lab.set_member(db,u,d.get('uid'),d.get('enabled'));db.commit();return self.send(out)
-                return self.send(None,404)
-            except PermissionError:
-                db.rollback();return self.send({'error':'فقط مالک سامانه.'},403)
-            except ValueError as e:
-                db.rollback();return self.send({'error':str(e)},400)
-
         if path in ('/doc-tree','/doc-tree-action','/doc-comments','/doc-comment-action','/doc-mentions','/doc-search','/doc-storage','/doc-embed-sheets','/doc-embed-data','/doc-versions','/doc-version-action','/doc-presence','/doc-export','/doc-import'):
             from urllib.parse import parse_qs
             q=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
@@ -480,18 +390,13 @@ class App(BaseHTTPRequestHandler):
             out=phone.handle(db,u,path,d,check)
             db.commit()
             return self.send(out)
-        if path=='/disconnect' and self.command=='POST':
-            db.execute('DELETE FROM simba_hooks WHERE uid=%s',(u['id'],))
-            db.execute('DELETE FROM grants WHERE uid=%s',(u['id'],))
-            db.commit()
-            return self.send({})
         manage=role in ('owner','admin')
         if self.command=='GET' and path=='/chat-history':
             from urllib.parse import parse_qs
             before=parse_qs(urlsplit(self.path).query).get('before',[''])[0]
             check(re.fullmatch('[0-9]{1,18}',before) and int(before)>0,400)
             return self.send(sync.chat_page(db,u['id'],int(before)))
-        if (self.command=='GET' and path=='/feed') or (self.command=='POST' and path in ('/seen','/retry','/pair','/unlink','/cancel','/read','/message','/ai-key','/bot','/reminder')):
+        if (self.command=='GET' and path=='/feed') or (self.command=='POST' and path in ('/seen','/retry','/pair','/unlink','/cancel','/read','/message','/bot','/reminder')):
             out=sync.handle(db,u,path,d,check)
             db.commit()
             return self.send(out)
@@ -503,16 +408,18 @@ class App(BaseHTTPRequestHandler):
             for project in projects:
                 if project['restricted'] and (manage or project['created_by']==u['id']):
                     project['members']=[row['uid'] for row in db.execute('SELECT uid FROM project_members WHERE project=%s',(project['id'],))]
-            obj=workbook.compact_workspace(db,u,projects) if compact_mode else workbook.filter_visible_records(db,u,with_keys(sync.visible(json.loads(body),projects)))
+            versions={}
+            obj=workbook.compact_workspace(db,u,projects,versions) if compact_mode else workbook.filter_visible_records(db,u,with_keys(sync.visible(json.loads(body),projects)))
             if role=='guest':
                 obj=dict(tasks=[dict(t,sheet='',doc='',project='') for t in obj['tasks'] if t.get('uid')==u['id']],docs=[],sheets=[])
             people=[public(x,manage) for x in db.execute('SELECT * FROM users ORDER BY id') if manage or (x['active'] and role!='guest') or x['id']==u['id']]
             me={k:u[k] for k in ('id','username','name','role','theme','accent','size','font')}
             profile_avatar.add_versions(db,me,people)
-            return self.send(dict(me=me,people=people,rev=rev,value=obj,projects=[] if role=='guest' else projects))
+            if not compact_mode:versions={r['id']:r['version'] for r in db.execute("SELECT id,version FROM arc.objects WHERE kind='tasks' AND scope='' AND id=ANY(%s)",([t['id'] for t in obj['tasks']],))}
+            return self.send(dict(me=me,people=people,rev=rev,value=obj,taskVersions=[versions[t['id']] for t in obj['tasks']],projects=[] if role=='guest' else projects))
         if self.command=='PUT' and path=='/state':
             check(role in ('owner','admin','manager','member'),403)
-            rev,old=db.execute('SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE').fetchone().values()
+            rev,old=db.execute('SELECT rev,body FROM arc_workspace WHERE id=1 FOR UPDATE').fetchone().values()
             check(rev==int(self.headers['If-Match']),409)
             if d.pop('compact',False):d=workbook.hydrate(with_keys(json.loads(old)),d)
             if set(d)=={'changes'}:
@@ -538,14 +445,13 @@ class App(BaseHTTPRequestHandler):
             check(set(previous_docs)<=set(next_docs),409)
             check(all(x==next_docs[i] or (doc_tree.is_active(db,i) and x.get('project','')==next_docs[i].get('project','')) for i,x in previous_docs.items()),409)
             workbook.guard_legacy(db,u,json.loads(old),d)
-            checkstate(d,json.loads(old),role,db)
             changed_docs=[x for i,x in next_docs.items() if i not in previous_docs or x!=previous_docs[i]]
             for x in changed_docs:
                 prev=previous_docs.get(x['id'])
                 if prev:doc_collab._capture(db,prev,native_docs.get(db,prev,False))
-            task_guard=sync.changed(db,json.loads(old),d,u['id'],channel='web')
+            task_guard=task_service.effects(db,u['id'],json.loads(old),d,role)
             workbook.legacy_record_meta(db,u,json.loads(old),d)
-            db.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(d,ensure_ascii=False),))
+            store.apply(db,json.loads(old),d)
             for x in changed_docs:doc_collab._capture(db,x,native_docs.get(db,x,False),u['id'])
             final_rev=task_runtime.after_write(db,json.loads(old),d)
             db.commit()
@@ -649,8 +555,7 @@ class App(BaseHTTPRequestHandler):
         db.commit()
         self.send(out)
 if not os.getenv('SIMBA_DB'):threading.Thread(target=sync.worker,args=(connect,),daemon=True).start()
-if not os.getenv('SIMBA_DB'):threading.Thread(target=team_ai.worker,args=(connect,),daemon=True).start()
-if not os.getenv('SIMBA_DB'):threading.Thread(target=bridge.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=phone.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=task_runtime.worker,args=(connect,),daemon=True).start()
+if not os.getenv('SIMBA_DB'):threading.Thread(target=store.relay,args=(connect,),daemon=True).start()
 ThreadingHTTPServer(('127.0.0.1',PORT),App).serve_forever()

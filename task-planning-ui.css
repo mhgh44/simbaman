@@ -94,3 +94,4 @@
  .tp-template-children{padding-inline-start:.35rem}
 }
 @media(pointer:coarse){.tp-shell button,.tp-dialog button{min-height:42px}.tp-dialog input,.tp-dialog select,.tp-dialog textarea{font-size:max(16px,1rem)}}
+
