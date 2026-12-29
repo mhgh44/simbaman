@@ -42,10 +42,14 @@ def write(c,k,x,pos=None,rel_refresh=True):
         # even when the submitted envelope equals its last structural snapshot.
         r=c.execute("SELECT payload=%s same FROM entities WHERE kind='sheets' AND id=%s",(Jsonb(x),x['id'])).fetchone()
         if r and r['same']:c.execute('SELECT sync_simba_sheet(%s,%s)',(x['id'],Jsonb(x)))
-    c.execute("""INSERT INTO entities(kind,id,title,position,payload) VALUES(%s,%s,%s,%s,%s)
+    changed=c.execute("""INSERT INTO entities(kind,id,title,position,payload) VALUES(%s,%s,%s,%s,%s)
         ON CONFLICT(kind,id) DO UPDATE SET title=excluded.title,payload=excluded.payload,position=excluded.position
         WHERE (entities.payload,entities.position) IS DISTINCT FROM (excluded.payload,excluded.position)""",(k,x['id'],x['title'],pos,Jsonb(x)))
     if dirty and rel_refresh:rel_life.refresh(c)
+    if changed.rowcount and k=='sheets':
+        import ntf_engine
+        versioned=version(c,k,x['id'])
+        if versioned:ntf_engine.entity_changed(c,'sheet',x['id'],versioned['version'])
     return dirty
 def save_one(c,k,x):
     a=c.execute("SELECT position FROM entities WHERE kind=%s AND id=%s",(k,x['id'])).fetchone()

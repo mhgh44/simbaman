@@ -1,4 +1,5 @@
 import user_access as ua
+import ntf_engine
 import voice_core
 import bridge
 import assistant,flow,team_ai,project_hub,correlation_lab
@@ -15,8 +16,13 @@ def api(token,method,**payload):
 def linked(c,uid):
     r=c.execute('SELECT chat FROM links WHERE uid=%s',(uid,)).fetchone()
     return r and r['chat']
+def ntf_ready(c):
+    return bool(c.execute("SELECT to_regclass('simba_ntf_event') AS t").fetchone()['t'])
 def emit(c,uid,text,side='note',task=None,ephemeral=False):
     if not uid or not text:return
+    if side=='note' and not ephemeral and ntf_ready(c):
+        return ntf_engine.stage_note(c,uid,text,task)
+
     status='queued' if side!='bale' and linked(c,uid) else 'local'
     inserted=c.execute('INSERT INTO events(uid,text,ts,side,status,task,ephemeral) VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING id',(uid,text,now(),side,status,task,ephemeral)).fetchone()['id']
     if side=='note' or status=='queued':
@@ -53,11 +59,16 @@ def changed(c,old,new,actor,task_statuses=None,channel='unknown'):
     for t in new['tasks']:
         p=prior.pop(t['id'],{})
         if t==p:continue
+        if ntf_ready(c):ntf_engine.refresh_task(c,t,p or None)
         uid=t.get('uid')
         if p.get('uid') and p.get('uid')!=uid:
             emit(c,p['uid'],'تغییر مسئول • '+p['title'],task=t['id'])
             c.execute("UPDATE events SET status='local' WHERE task=%s AND status IN ('queued','failed')",(t['id'],))
-        if uid and p.get('uid')!=uid:emit(c,uid,'وظیفه جدید برای شما • '+t['title'],task=t['id'])
+        if uid and p.get('uid')!=uid:
+            sender=c.execute('SELECT name FROM users WHERE id=%s',(actor,)).fetchone() if actor else None
+            label=' '.join((sender['name'] or '').split())[:120] if sender else 'سیمبا'
+            if channel=='automation':label='اتوماسیون سیمبا'
+            emit(c,uid,'وظیفه جدید برای شما از طرف '+(label or 'سیمبا')+' • '+t['title'],task=t['id'])
         if p and p['state']!=t['state']:
             recipients={uid,actor}
             if t['state']==2 and t.get('project'):
@@ -90,6 +101,7 @@ def changed(c,old,new,actor,task_statuses=None,channel='unknown'):
             else:c.execute('INSERT INTO reminders(uid,text,ts,task) VALUES(%s,%s,%s,%s) ON CONFLICT(task) DO UPDATE SET uid=excluded.uid,text=excluded.text,ts=excluded.ts',(uid,t['title'],ts,key))
         else:c.execute('UPDATE reminders SET text=%s WHERE task=%s',(t['title'],key))
     for k in prior:
+        if ntf_ready(c):c.execute('UPDATE simba_ntf_reminder SET active=false WHERE task=%s',(k,))
         c.execute('DELETE FROM reminders WHERE task=%s OR extra_task=%s',(k,k))
         c.execute("UPDATE events SET status='local' WHERE task=%s AND status='queued'",(k,))
     task_runtime.audit(c,old,new,actor,channel)
@@ -105,7 +117,9 @@ def fire(c):
         if bound and not ua.native_task_allowed(c,r['uid'],bound):
             c.execute('DELETE FROM reminders WHERE id=%s',(r['id'],))
             continue
-        emit(c,r['uid'],'یادآوری • '+r['text'],task=r['task'] or r['extra_task'])
+        if ntf_ready(c):
+            ntf_engine.stage_note(c,r['uid'],'یادآوری • '+r['text'],bound,event_type='due' if bound else 'reminder',dedupe=f'legacy:reminder:{r["id"]}:{r["ts"]}',project=r.get('project'))
+        else:emit(c,r['uid'],'یادآوری • '+r['text'],task=bound)
         if r['period']:
             interval=r['period']*86400
             due=r['ts']+((now()-r['ts'])//interval+1)*interval
@@ -196,8 +210,17 @@ def unlink(c,uid,disconnect_ai=False):
 def chat_page(c,uid,before=None):
     cursor=' AND e.id<%s' if before is not None else ''
     params=(uid,before) if before is not None else (uid,)
-    sql="SELECT e.id,e.side,e.text,e.ts,e.status,e.ephemeral,CASE WHEN a.event IS NOT NULL THEN e.id ELSE NULL END AS voice_id,a.duration AS voice_duration,a.waveform AS voice_waveform FROM events e LEFT JOIN web_voice_audio a ON e.id=a.event WHERE e.uid=%s AND e.side!='note' AND NOT e.dismissed AND "+ua.EVENT_VISIBLE_SQL+cursor+' ORDER BY e.id DESC LIMIT 31'
+    ready=ntf_ready(c)
+    side="CASE WHEN e.side='note' THEN 'bot' ELSE e.side END AS side" if ready else 'e.side'
+    join=" LEFT JOIN simba_ntf_event ne ON ne.legacy_id=e.id AND ne.uid=e.uid" if ready else ''
+    extra=",ne.id AS ntf_id" if ready else ''
+    restriction="(e.side!='note' OR (ne.event_type IN ('assignment','mention','meeting','due','late','completed') OR ne.urgent))" if ready else "e.side!='note'"
+    sql="SELECT e.id,"+side+",e.text,e.ts,e.status,e.ephemeral,CASE WHEN a.event IS NOT NULL THEN e.id ELSE NULL END AS voice_id,a.duration AS voice_duration,a.waveform AS voice_waveform"+extra+" FROM events e LEFT JOIN web_voice_audio a ON e.id=a.event"+join+" WHERE e.uid=%s AND "+restriction+" AND NOT e.dismissed AND "+ua.EVENT_VISIBLE_SQL+cursor+' ORDER BY e.id DESC LIMIT '+('100' if ready else '31')
     rows=[dict(x) for x in c.execute(sql,params)]
+    if ready:
+        rows=[r for r in rows if not r.get('ntf_id') or ntf_engine.event_payload(c,uid,r['ntf_id'])]
+        for r in rows:
+            if r.get('ntf_id'):r['text']='🔔 '+r['text']
     return dict(messages=rows[:30][::-1],has_more=len(rows)>30)
 
 def handle(c,u,path,d,check):
@@ -208,7 +231,7 @@ def handle(c,u,path,d,check):
         history=chat_page(c,uid)
         return dict(menu=assistant.KEYS,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
           chat=history['messages'],chat_more=history['has_more'],
-          notes=rows("SELECT e.id,e.text,e.ts,e.seen,e.status,e.task FROM events e WHERE e.uid=%s AND e.side='note' AND "+ua.EVENT_VISIBLE_SQL+" ORDER BY e.id DESC LIMIT 100"),
+          notes=ntf_engine.visible_legacy_notes(c,uid,rows("SELECT e.id,e.text,e.ts,e.seen,e.status,e.task FROM events e WHERE e.uid=%s AND e.side='note' AND "+ua.EVENT_VISIBLE_SQL+" ORDER BY e.id DESC LIMIT 100")),
           pending=rows("SELECT id,text,ts,period,project,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" AND "+ua.REMINDER_VISIBLE_SQL+" ORDER BY ts"))
     if path=='/pair':
         check(not linked(c,uid) and c.execute('SELECT id FROM bale').fetchone())
@@ -218,10 +241,13 @@ def handle(c,u,path,d,check):
     if path=='/unlink':unlink(c,uid)
     elif path=='/seen':
         c.execute("UPDATE events SET seen=1 WHERE uid=%s AND id=%s AND side='note'",(uid,d['id']))
+        if ntf_ready(c):ntf_engine.read_legacy_note(c,uid,d['id'])
     elif path=='/retry':
         check(linked(c,uid))
         check(c.execute("UPDATE events SET status='queued',tries=0,retry=0 WHERE uid=%s AND id=%s AND side='note' AND status='failed' AND task IS NULL",(uid,d['id'])).rowcount)
-    elif path=='/read':c.execute("UPDATE events SET seen=1 WHERE uid=%s AND side='note'",(uid,))
+    elif path=='/read':
+        c.execute("UPDATE events SET seen=1 WHERE uid=%s AND side='note'",(uid,))
+        if ntf_ready(c):ntf_engine.read_all_legacy(c,uid)
     elif path=='/cancel':c.execute('DELETE FROM reminders WHERE uid=%s AND id=%s AND task IS NULL AND extra_task IS NULL AND '+project_hub.VISIBLE_SQL,(uid,d['id']))
     elif path=='/message':
         check(0<len(d['text'].strip())<=1500)
@@ -244,6 +270,25 @@ def handle(c,u,path,d,check):
 def incoming(c,up,token=None):
     cb=up.get('callback_query')
     if isinstance(cb,dict):
+        if isinstance(cb.get('data'),str) and cb['data'].startswith('ntf:') and ntf_ready(c):
+            try:
+                with c.transaction():
+                    result=ntf_engine.callback(c,cb)
+                    if result:
+                        uid=result['uid'];action=result['action']
+                        if action in ('start','done'):
+                            ans=flow.plan_batch(c,uid,[dict(command='task.'+action,arguments={'title':result['title']})])
+                            emit(c,uid,ans,'bot')
+                        elif action=='snooze':
+                            ntf_engine.snooze(c,uid,result['event'],'10');emit(c,uid,'یادآوری مجدد ۱۰ دقیقه دیگر تنظیم شد.','bot')
+                        elif action=='comment':emit(c,uid,'برای ثبت توضیح وظیفه را باز کنید: '+result['url'],'bot')
+                        else:emit(c,uid,'جزئیات وظیفه: '+result['url'],'bot')
+            except (ValueError,TypeError,KeyError,PermissionError):
+                logging.warning('Notification callback rejected')
+            if token and isinstance(cb.get('id'),str):
+                try:api(token,'answerCallbackQuery',callback_query_id=cb['id'])
+                except Exception:logging.warning('Notification callback acknowledgement failed')
+            return
         msg=cb.get('message') or {}
         chat=msg.get('chat') or {}
         cid=str(chat.get('id'))

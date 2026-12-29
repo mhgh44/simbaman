@@ -7,29 +7,44 @@ const enabled=()=>!!me&&readLocal('simba-allow')===me.id
 
 function remember(){
  if(!enabled())return
- try{localStorage.setItem('simba-last',JSON.stringify({uid:me.id,ts:Date.now(),until:Date.now()+28800000,write,tasks:db.tasks.filter(x=>x.uid===me.id).map(({title,state,due})=>({title,state,due}))}))}
- catch{toast('فضای مرورگر برای ذخیرهٔ آفلاین کافی نیست.')}
+ SimbaOffline.remember(me.id,base.tasks.filter(x=>x.uid===me.id&&Number.isInteger(entityVersions.get(x.id))).map(({id,title,state,due})=>({id,title,state,due,version:entityVersions.get(id)})),write).catch(()=>toast('فضای مرورگر برای ذخیره آفلاین کافی نیست.'))
 }
-function clearDevice(){dropLocal('simba-last');dropLocal('simba-allow')}
-
-// پیش‌نویس‌های آفلاین را می‌فرستد؛ خروجی true یعنی وضعیت سرور ممکن است عوض شده باشد
+async function clearDevice(){
+ dropLocal('simba-last');dropLocal('simba-allow')
+ for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k?.startsWith('simba-queue-'))dropLocal(k)}
+ await SimbaOffline.purge().catch(()=>{})
+}
+let syncingDrafts=false
 async function drafts(uid){
- if(readLocal('simba-allow')!==uid)clearDevice()
- const k=queueKey(uid),q=readLocal(k)||[]
- if(!q.length)return false
+ if(syncingDrafts)return false
+ syncingDrafts=true
  try{
-  while(q.length){await api('/offline-create',q[0]);q.shift();localStorage.setItem(k,JSON.stringify(q))}
-  toast('وظایف آفلاین ثبت شد')
- }catch{toast('پیش‌نویس آفلاین ارسال نشد. با اتصال بعدی دوباره ارسال می‌شود.')}
- return true
+  if(readLocal('simba-allow')!==uid){if(readLocal('simba-push')!==uid)await clearDevice();else{dropLocal('simba-last');dropLocal('simba-allow');const old=await SimbaOffline.load();if(old){await SimbaOffline.purge();await SimbaOffline.pushOwner(uid)}}return false}
+  const k=queueKey(uid),q=readLocal(k)||[]
+  let changed=false
+  while(q.length){await api('/offline-create',q[0]);q.shift();localStorage.setItem(k,JSON.stringify(q));changed=true}
+  dropLocal('simba-last')
+  const s=await SimbaOffline.load()
+  if(s?.uid!==uid)return changed
+  for(const item of s.queue){
+   if(item.status==='conflict')continue
+   try{const {status,...payload}=item;await api('/offline-change',payload);await SimbaOffline.remove(uid,item.key);changed=true}
+   catch(e){if([400,403,404,409].includes(e.status)){await SimbaOffline.mark(uid,item.key,'conflict');toast('تغییر آفلاین نیاز به بررسی دارد.');break}throw e}
+  }
+  if(changed)toast('تغییرات آفلاین همگام شد')
+  return changed
+ }catch{toast('تغییر آفلاین ارسال نشد؛ در اتصال بعدی دوباره تلاش می‌شود.');return false}finally{syncingDrafts=false}
 }
 if('serviceWorker' in navigator){
- navigator.serviceWorker.register('/sw.js').catch(()=>{})
- navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='alerts'&&me)go('alerts');else if(me&&e.data?.alertId)openAlert(e.data.alertId,true)})
+ navigator.serviceWorker.register('/sw.js').then(reg=>{
+ const notice=()=>{if(!reg.waiting||document.getElementById('pwa-update'))return;const b=document.createElement('button');b.id='pwa-update';b.className='pwa-update';b.textContent='نسخه تازه آماده است';b.onclick=()=>{if(document.querySelector('dialog[open]')||document.activeElement?.isContentEditable||pending.length){toast('ابتدا فرم یا تغییر در حال ویرایش را ذخیره کنید.');return}if(confirm('نسخه تازه فعال شود؟ صفحه خودکار تازه نمی‌شود.')){reg.waiting.postMessage('activate-update');b.remove()}};document.body.append(b)}
+ notice();reg.addEventListener('updatefound',()=>reg.installing?.addEventListener('statechange',()=>{if(reg.waiting)notice()}))
+ }).catch(()=>{})
+ navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='alerts'&&me)go('alerts');else if(me&&e.data?.alertId)openAlert(e.data.alertId,true);else if(me&&e.data?.notificationId){if(/^[0-9]+$/.test(String(e.data.notificationId))){location.hash='#notification='+e.data.notificationId;go('alerts',false);window.SimbaNotifications?.openEvent(String(e.data.notificationId))}}})
 }
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e})
 addEventListener('offline',()=>document.body.classList.add('lost'))
-addEventListener('online',()=>{document.body.classList.remove('lost');flush();poll().catch(()=>{})})
+addEventListener('online',()=>{document.body.classList.remove('lost');flush();if(me)drafts(me.id).then(changed=>{if(changed)poll().catch(()=>{})});poll().catch(()=>{})})
 
 async function changePush(turnOn){
  if(!('serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window))throw Error('این مرورگر اعلان را پشتیبانی نمی‌کند. در آیفون ابتدا سیمبا را به صفحهٔ اصلی اضافه کنید.')
@@ -38,20 +53,20 @@ async function changePush(turnOn){
  if(!reg?.active)throw Error('برنامه هنوز آماده نیست. صفحه را تازه کنید.')
  let sub=await reg.pushManager.getSubscription()
  if(!turnOn){
-  if(sub){await api('/push-disable',{endpoint:sub.endpoint});await sub.unsubscribe()}
-  dropLocal('simba-push');return
+  if(sub){try{await api('/push-disable',{endpoint:sub.endpoint})}finally{await sub.unsubscribe()}}
+  dropLocal('simba-push');await SimbaOffline.pushOwner(null);return
  }
  if(!sub){
   const {key}=await api('/push-key')
   sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))})
  }
- await api('/push-enable',sub.toJSON());localStorage.setItem('simba-push',JSON.stringify(me.id))
+ await api('/push-enable',{...sub.toJSON(),label:navigator.userAgentData?.platform||navigator.platform||'مرورگر',channel:matchMedia('(pointer:coarse)').matches?'push':'desktop',details:false});localStorage.setItem('simba-push',JSON.stringify(me.id));await SimbaOffline.pushOwner(me.id)
 }
 function devicePanel(){
  const on=readLocal('simba-push')===me.id&&window.Notification?.permission==='granted',off=enabled()
  return setting('نصب سیمبا','از صفحهٔ اصلی گوشی یا دسکتاپ با یک لمس وارد شوید.',btn('install','راهنمای نصب','download','line-btn'))
- +setting('اعلان این دستگاه','متن کار روی صفحهٔ قفل نشان داده نمی‌شود.',toggle('push:'+(on?'off':'on'),on,'اعلان این دستگاه'))
- +setting('وظایف من در حالت آفلاین','فقط روی دستگاه شخصی روشن کنید. عنوان، مهلت و وضعیت تا ۸ ساعت در مرورگر می‌ماند.',toggle('offline',off,'وظایف من در حالت آفلاین'))
+ +setting('اعلان این دستگاه','متن کار روی صفحهٔ قفل نشان داده نمی‌شود.',toggle('push:'+(on?'off':'on'),on,'اعلان این دستگاه'))+setting('دستگاه‌های اعلان','مشاهده وضعیت، لغو دسترسی و آزمایش دستگاه فعلی.',btn('pushdevices','مدیریت دستگاه‌ها','settings','line-btn'))
+ +setting('وظایف من در حالت آفلاین','فقط روی دستگاه شخصی روشن کنید. عنوان، مهلت و وضعیت تا ۸ ساعت در مرورگر می‌ماند.',toggle('offline',off,'وظایف من در حالت آفلاین'))+(off?'<a href="/offline.html">کارهای آفلاین و صف تغییرات</a>':'')
 }
 
 // انتخاب‌گر تاریخ شمسی: یک لمس انتخاب می‌کند و بسته می‌شود

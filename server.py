@@ -2,14 +2,14 @@ import bridge
 import profile_avatar
 import flow
 import threading,phone
-import sync,local_llm
+import sync,local_llm,ntf_engine,pwa_device
 import web_voice
 import native_docs
 import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports
 import correlation_lab
 import team_ai
 import workbook
-import project_hub
+import project_hub,calendar_module
 import task_runtime,task_routes,task_core,task_planning
 import relation_engine,relation_routes,relation_lifecycle
 import user_access,user_routes
@@ -30,6 +30,7 @@ with connect() as db:
     team_ai.ensure(db)
     workbook.ensure(db)
     project_hub.ensure(db)
+    calendar_module.ensure(db)
     doc_tree.ensure(db)
     doc_knowledge.ensure(db)
     doc_collab.ensure(db)
@@ -39,6 +40,8 @@ with connect() as db:
     relation_engine.ensure(db)
     relation_engine.migrate_native(db)
     user_access.ensure(db)
+    pwa_device.ensure(db)
+    ntf_engine.ensure(db)
     db.execute('CREATE TABLE IF NOT EXISTS simba_doc_imports(doc text NOT NULL,project text NOT NULL,version_id bigint,digest text NOT NULL,envelope jsonb NOT NULL,actor bigint NOT NULL,ts bigint NOT NULL,PRIMARY KEY(doc,digest))')
     workbook.optimize_projection(db)
     workbook.optimize_cell_patch(db)
@@ -87,7 +90,7 @@ class App(BaseHTTPRequestHandler):
                         check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
                     if path=='/editor-state':return self.send(None,409)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(256*1024 if path.startswith('/api/v1/') else 50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
+                check(0<=n<=(256*1024 if path.startswith('/api/v1/') else 50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action','/calendar-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
@@ -106,7 +109,7 @@ class App(BaseHTTPRequestHandler):
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/app.js','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/calendar-ui.js','/calendar-ui.css','/app.js','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
@@ -150,6 +153,35 @@ class App(BaseHTTPRequestHandler):
         if path in relation_routes.ROUTES:return relation_routes.handle(self,db,u,path,d)
         if path in ('/workbook','/workbook-action','/workbook-record','/workbook-export','/workbook-file'):
             return workbook.handle(self,db,u,path,d)
+        if path in ('/notification-settings','/notification-history','/notification-event','/notification-read','/notification-retry','/notification-reminders','/notification-snooze','/notification-groups','/notification-group-send'):
+            from urllib.parse import parse_qs
+            args={k: vals[-1] for k,vals in parse_qs(urlsplit(self.path).query).items()} if self.command=='GET' else d
+            try:
+                result=ntf_engine.handle(db,u,path,self.command,args)
+                db.commit()
+                return self.send(result)
+            except PermissionError:
+                db.rollback();return self.send(None,403)
+            except (ValueError,TypeError,KeyError,OverflowError):
+                db.rollback();return self.send(None,400)
+        if path in ('/calendar-data','/calendar-meeting','/calendar-action'):
+            from urllib.parse import parse_qs
+            q=parse_qs(urlsplit(self.path).query)
+            try:
+                if path=='/calendar-data' and self.command=='GET':
+                    lo=q.get('from',[''])[0];hi=q.get('to',[''])[0]
+                    project=q.get('project',[None])[0];members=q.get('members',[''])[0]
+                    result=calendar_module.get(db,u,lo,hi,q.get('scope',['personal'])[0],int(project) if project else None,[int(x) for x in members.split(',')] if members else [])
+                elif path=='/calendar-meeting' and self.command=='GET':
+                    result=calendar_module.get_meeting(db,u,q.get('id',[''])[0])
+                elif path=='/calendar-action' and self.command=='POST':
+                    result=calendar_module.act(db,u,d);db.commit()
+                else:return self.send(None,404)
+                return self.send(result)
+            except PermissionError:
+                db.rollback();return self.send({'error':'calendar access denied'},403)
+            except (ValueError,TypeError,KeyError,OverflowError) as exc:
+                db.rollback();return self.send({'error':str(exc)},400)
         if path=='/project-reminders':
             try:
                 if self.command=='GET':
@@ -401,6 +433,17 @@ class App(BaseHTTPRequestHandler):
             rev=current['rev'] if current else 0
             return self.send(dict(appearance={k:u[k] for k in ('font','size','accent','theme')},rev=rev,blocks=current['blocks'] if current else None,title=doc['title'],body=doc['body'],readOnly=True))
 
+        if self.command=='POST' and path=='/offline-change':
+            import pwa_offline
+            try:out=pwa_offline.apply(db,u,d)
+            except store.Conflict as e:db.rollback();return self.send(e.details,409)
+            db.commit()
+            return self.send(out)
+        if (path=='/push-devices' and self.command=='GET') or (self.command=='POST' and path in ('/push-enable','/push-disable','/push-options','/push-test')):
+            import pwa_device
+            out=pwa_device.handle(db,u,path,d,check,publish=ntf_engine.publish)
+            db.commit()
+            return self.send(out)
         if (path=='/push-key' and self.command=='GET') or (self.command=='POST' and path in ('/push-enable','/push-disable','/offline-create')):
             out=phone.handle(db,u,path,d,check)
             db.commit()
@@ -570,6 +613,7 @@ class App(BaseHTTPRequestHandler):
         user_access.audit(db,u['id'],'user.'+op,'user',uid,changes={'role':{'before':t['role'] if op!='create' else None,'after':d.get('role')}})
         db.commit()
         self.send(out)
+if not os.getenv('SIMBA_DB'):threading.Thread(target=ntf_engine.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=local_llm.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=sync.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=phone.worker,args=(connect,),daemon=True).start()

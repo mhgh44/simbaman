@@ -127,4 +127,6 @@ def save(c,doc,d,check):
     mark_base(c,doc['id'],'native',rev,target['body'])
     store.save_one(c,'docs',target)
     if rel_dirty:rel_life.refresh(c)
+    import ntf_engine
+    ntf_engine.entity_changed(c,'doc',doc['id'],rev)
     return dict(rev=rev,legacy_rev=state['legacy_rev'],base=fingerprint(target),body_sha=body_hash(target['body']),conflict=False,conflict_reason=None,source='native')

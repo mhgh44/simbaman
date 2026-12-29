@@ -375,3 +375,5 @@ form .choose8,#modal .choose8{width:100%}
  .project-hub-resources{grid-template-columns:minmax(0,1fr);gap:.9rem}
  .project-content-filter{min-height:44px}
 }
+
+.pwa-update{position:fixed;z-index:90;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink);padding:10px 14px;box-shadow:0 6px 20px #0002}.offline{padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}.offline .panel{display:grid;gap:8px;margin-block:12px;padding:12px;border-radius:12px}.offline input,.offline select{width:100%;min-width:0}

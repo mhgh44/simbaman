@@ -75,7 +75,10 @@ def persist_cells(db,obj,s,rev,touched):
     import relation_lifecycle as rel_life
     fids=list({x[1] for x in touched})
     if fids and rel_life.installed(db) and db.execute("SELECT 1 FROM wb_field WHERE sheet=%s AND field=ANY(%s) AND type='relation' LIMIT 1",(sid,fids)).fetchone():rel_life.refresh(db)
-    return dict(ok=True,rev=store.bump(db))
+    changed_rev=store.bump(db)
+    import ntf_engine
+    ntf_engine.entity_changed(db,'sheet',sid,changed_rev)
+    return dict(ok=True,rev=changed_rev)
 
 def compact_workspace(db,u,projects,versions=None):
     allowed={str(x['id']) for x in projects}|{''}
