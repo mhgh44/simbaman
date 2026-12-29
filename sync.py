@@ -1,6 +1,6 @@
 import voice_core
 import bridge
-import assistant,flow,team_ai,project_hub
+import assistant,flow,team_ai,project_hub,correlation_lab
 import datetime as dt,time,json,secrets,hashlib,threading,urllib.request,re,logging,os
 from zoneinfo import ZoneInfo
 TZ=ZoneInfo('Asia/Tehran')
@@ -118,6 +118,10 @@ def identity_answer(c,uid,text):
 def message(c,uid,text,side,local=False,record=True):
     text=text.strip()
     if record:emit(c,uid,text,side)
+    if side in ('bale','web'):
+        lab=correlation_lab.handle(c,uid,text,side)
+        if lab is not None:
+            emit(c,uid,lab,'bot');return
     cmd=assistant.norm(text)
     identity=identity_answer(c,uid,text)
     if identity:emit(c,uid,identity,'bot');return
@@ -453,6 +457,7 @@ def reminders(connect):
         time.sleep(2)
 
 def worker(connect):
+    threading.Thread(target=correlation_lab.worker,args=(connect,emit),daemon=True).start()
     for job in (listen,outbound_worker,reminders,local_bale_voice_worker):
         threading.Thread(target=job,args=(connect,),daemon=True).start()
     while True:

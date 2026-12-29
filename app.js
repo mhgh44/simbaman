@@ -779,7 +779,7 @@ alerts(){
  return `<div class="narrow">${head('صندوق','',btn('reminder','یادآوری جدید','plus','primary'))}${p.length?`<section class="group"><h2>یادآوری‌های پیش رو <small>${num(p.length)}</small></h2>${p.map(x=>`<div class="note"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${{1:'هر روز',7:'هر هفته'}[x.period]||'یک‌بار'}</small></div>${x.personal?btn('cancel:'+x.id,'لغو'):''}</div>`).join('')}</section>`:''}<div class="bar">${seg('نمایش',[['note:all','همه',S.note==='all'],['note:new','خوانده‌نشده',S.note==='new']])}<span class="push">${unread?btn('read','همه را خواندم','check'):''}</span></div>${n.map(item).join('')||empty(S.note==='new'?'همه را خوانده‌اید.':'ارجاع‌ها، تغییر وضعیت‌ها و یادآوری‌ها اینجا می‌آیند.')}</div>`
 },
  chat(){
-  const own=me.role==='owner'?btn('aikey','کلید هوش مصنوعی')+btn('bot','ربات تیم'):''
+  const own=me.role==='owner'?btn('correlationlab','آزمایش تجمیع')+btn('aikey','کلید هوش مصنوعی')+btn('bot','ربات تیم'):''
   const controls=own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):'')
   const compact=controls?'<details class="chat-top-menu"><summary aria-label="تنظیمات دستیار" title="تنظیمات دستیار">'+icon('more')+'</summary><div class="chat-top-panel">'+controls+'</div></details>':''
   return `<div class="narrow chat-screen ${S.chatQuick?'chat-quick-open':''}">${head('دستیار',feed.team_ai?'دستیار تیمی · ارسال متن به OpenAI':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها','<div class="chat-desktop-actions line">'+controls+'</div>'+compact)}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></div>`
@@ -1225,6 +1225,31 @@ const A={
  }).catch(()=>{box.textContent='وضعیت اشتراک در دسترس نیست.'})
 },
  manual(){pop('تنظیم دستی اتصال',form('pluginform','<p>در User-Defined OAuth Client آدرس Callback URL را کپی کنید و اینجا بگذارید.</p>'+field('Callback URL','callback','','required type="url" dir="ltr"'),'دریافت شناسهٔ اتصال'))},
+ async correlationlab(){
+  if(me?.role!=='owner')return;
+  pop('آزمایشگاه تجمیع درخواست‌ها','<div class="simba-lab"><div class="lab-banner"><strong>حالت شبیه‌سازی، بدون GPT و بدون تغییر کارها</strong><small>فقط حساب‌های مصنوعی تحت کنترل خودتان را فعال کنید. در بله یا دستیار وب پیام <bdi dir="ltr">/lab</bdi> را همراه متن آزمایشی بفرستید. پاسخ‌های یک بسته پس از تطبیق هدر، به همان حساب برمی‌گردند.</small></div><div class="lab-head"><b>حساب‌های آزمایشی</b><span id="lab-count" class="lab-count">…</span></div><div id="lab-members" class="lab-members">در حال بارگذاری…</div><div class="lab-head"><b>آخرین درخواست‌ها و هدرها</b><button type="button" class="line-btn" id="lab-refresh">به‌روزرسانی</button></div><div id="lab-events" class="lab-events"></div><small id="lab-error" role="status"></small></div>');
+  const root=$('#lab-members'),logs=$('#lab-events'),count=$('#lab-count'),err=$('#lab-error');
+  let busy=false;
+  async function refresh(){
+   if(!root?.isConnected||busy)return;busy=true;err.textContent='';
+   try{
+    const x=await api('/correlation-lab');if(!root.isConnected)return;
+    const enabled=(x.members||[]).filter(m=>m.enabled).length;count.textContent=num(enabled)+' از '+num(x.max_users||15);
+    root.replaceChildren();
+    for(const m of x.members||[]){
+     const label=document.createElement('label');label.className='lab-member';const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!m.enabled;cb.disabled=m.role==='guest'||(!cb.checked&&enabled>=(x.max_users||15));const desc=document.createElement('span');desc.textContent=m.name+' · '+(ROLES[m.role]||m.role);label.append(cb,desc);root.append(label);
+     cb.addEventListener('change',async()=>{cb.disabled=true;err.textContent='';try{await api('/correlation-lab-member',{uid:Number(m.id),enabled:cb.checked});await refresh()}catch(e){err.textContent=e.message||'تغییر ثبت نشد.';cb.checked=!cb.checked;cb.disabled=false}})
+    }
+    logs.replaceChildren();const statuses={queued:'در صف',routed:'مسیریابی شد',blocked:'مسدود شد',sent:'ارسال شد',local:'نمایش در وب',failed:'ارسال ناموفق',sending:'در حال ارسال'};
+    for(const ev of x.events||[]){
+     const item=document.createElement('article');item.className='lab-event';const top=document.createElement('div');top.className='lab-event-top';const h=document.createElement('strong');h.textContent=statuses[ev.status]||ev.status;
+     const info=document.createElement('small');info.textContent=(ev.channel==='bale'?'بله':'وب')+' · '+stamp(ev.ts)+(ev.delivery_status?' · '+(statuses[ev.delivery_status]||ev.delivery_status):'');top.append(h,info);const header=document.createElement('pre');header.dir='ltr';header.textContent=ev.header;item.append(top,header);if(ev.batch_id){const batch=document.createElement('small');batch.textContent='بسته: '+ev.batch_id.slice(-8);item.append(batch)}logs.append(item)
+    }
+    if(!logs.children.length){const empty=document.createElement('p');empty.className='lab-empty';empty.textContent='هنوز درخواست آزمایشی ثبت نشده است.';logs.append(empty)}
+   }catch(e){err.textContent=e.message||'دریافت وضعیت ناموفق بود.'}finally{busy=false}
+  }
+  $('#lab-refresh').onclick=refresh;await refresh();
+ },
  bot(){pop('ربات بلهٔ تیم',form('bot',field('توکن ربات','token','','required type="password" dir="ltr" autocomplete="off"')+'<small>فقط توکن همین ربات قابل جایگزینی است.</small>','بررسی و ذخیره'))},
  aikey(){pop('کلید هوش مصنوعی',form('aikey','<small>با ذخیرهٔ کلید، دستیار تیمی برای همه حساب‌های فعال پیش‌فرض می‌شود؛ متن درخواست آزاد و متن حاصل از Vosk به OpenAI ارسال می‌شود و هزینه مصرف دارد. تغییر وظایف فقط با تأیید کاربر انجام می‌شود. اعضا می‌توانند دستیار تیمی را خاموش کنند. کلید فقط روی سرور می‌ماند.</small>'+field('کلید OpenAI','key','','type="password" dir="ltr" autocomplete="off" required'),'ذخیرهٔ کلید')+(feed.ai?btn('aioff','حذف کلید و توقف پردازش','','danger'):''))},
  async aioff(){if(await ask('پردازش هوش مصنوعی برای کل تیم متوقف شود؟','توقف')){await api('/ai-key',{key:''});modal.close();await load()}},
