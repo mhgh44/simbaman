@@ -15,6 +15,7 @@ import relation_engine,relation_routes,relation_lifecycle
 import user_access,user_routes,user_enforce,protected_assistant
 import automation_engine,automation_routes
 import automation_webhooks
+import disk_metrics
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -26,6 +27,7 @@ def connect():
     return psycopg.connect(dbname=DB,connect_timeout=6,row_factory=psycopg.rows.dict_row)
 with connect() as db:
     assert db.execute("SELECT id FROM users WHERE role='owner'").fetchone()
+    disk_metrics.ensure(db)
     web_voice.ensure(db)
     local_llm.ensure(db)
     native_docs.ensure(db)
@@ -242,10 +244,22 @@ class App(BaseHTTPRequestHandler):
             if cutoff:local_llm.local_memory.reset(db,u['id'])
             db.commit()
             return self.send(dict(ok=True))
-        if path=='/disk-summary':
-            check(role in ('owner','admin') and self.command=='GET',403)
-            import disk_metrics
-            return self.send(disk_metrics.read(db))
+        if path in ('/disk-summary','/disk-files','/disk-alert','/disk-review'):
+            check(role=='owner',403)
+            if path=='/disk-summary':
+                check(self.command=='GET',405)
+                return self.send(disk_metrics.read(db))
+            if path=='/disk-review':
+                check(self.command=='GET',405)
+                return self.send(disk_metrics.review(db))
+            if path=='/disk-files':
+                from urllib.parse import parse_qs
+                check(self.command=='GET',405)
+                return self.send(disk_metrics.files(db,{k:v[0] for k,v in parse_qs(urlsplit(self.path).query).items()}))
+            check(self.command=='POST',405)
+            out=disk_metrics.alert_action(db,u,d)
+            db.commit()
+            return self.send(out)
         if path=='/remove-member':
             check(role in ('owner','admin','manager') and self.command=='POST',403)
             pid=int(d['project']);member=int(d['uid'])
@@ -640,6 +654,7 @@ class App(BaseHTTPRequestHandler):
         user_access.audit(db,u['id'],'user.'+op,'user',uid,changes={'role':{'before':t['role'] if op!='create' else None,'after':d.get('role')}})
         db.commit()
         self.send(out)
+if not os.getenv('SIMBA_DB'):threading.Thread(target=disk_metrics.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=ntf_engine.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=local_llm.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=sync.worker,args=(connect,),daemon=True).start()

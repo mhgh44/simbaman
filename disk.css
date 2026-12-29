@@ -11,3 +11,17 @@
 .ds td:last-child,.ds th:last-child{text-align:end}
 .ds p,.ds th{color:var(--sub);font-size:.88em}
 @media(max-width:600px){.ds section,.ds details{padding:10px}.dslabel{font-size:.93em}}
+.ds-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent);padding-block:4px 10px}
+.ds-tabs button{min-height:44px;white-space:nowrap;flex-shrink:0}
+.ds-tabs button[aria-selected=true]{font-weight:700;color:var(--accent);border-color:var(--accent)}
+.ds-body{min-width:0;display:grid;gap:12px}
+.ds-body h3{margin:12px 0 0;font-size:1.04rem}
+.ds-body .dswrap{border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:8px;max-width:100%}
+.ds-body table{margin:0}
+.ds-body button{min-height:44px}
+.ds-health{font-weight:650}
+.ds-warn,.dswarn{border-inline-start:3px solid #d59b46;padding-inline-start:10px}
+.ds-trend{display:flex;gap:5px;align-items:end;min-height:140px;height:140px;overflow-x:auto;border-bottom:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+.ds-trend-day{flex:1;min-width:18px;height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;font-size:.7rem;gap:4px}
+.ds-trend-day i{display:block;width:70%;background:var(--accent);border-radius:4px 4px 0 0}
+@media(max-width:600px){.ds-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%}.ds-body h3{font-size:1rem}.ds-body td,.ds-body th{padding:9px}.ds-body .dswrap{max-width:100%;overflow:auto}}

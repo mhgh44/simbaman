@@ -377,3 +377,14 @@ form .choose8,#modal .choose8{width:100%}
 }
 
 .pwa-update{position:fixed;z-index:90;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink);padding:10px 14px;box-shadow:0 6px 20px #0002}.offline{padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}.offline .panel{display:grid;gap:8px;margin-block:12px;padding:12px;border-radius:12px}.offline input,.offline select{width:100%;min-width:0}
+
+/* Shared density tokens; preserve palette, theme and user font. */
+:root{--space-1:4px;--space-2:8px;--space-row:10px;--space-3:12px;--space-4:16px;--space-6:24px;--control-compact:32px;--control-regular:38px;--target-min:24px;--target-touch:44px;--motion-fast:140ms}
+/* Compact, existing density retained on wide surfaces; reflow constrained rows. */
+@media(max-width:1280px){
+  :is(.today-main,.native-document) .trow{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:var(--space-1) var(--space-row)}
+  :is(.today-main,.native-document) .trow>.check{grid-column:1;grid-row:1;justify-self:center}
+  :is(.today-main,.native-document) .trow>.ttl{grid-column:2;grid-row:1;min-width:0;width:100%;line-height:1.55;white-space:normal;overflow-wrap:break-word}
+  :is(.today-main,.native-document) .trow>.meta{grid-column:2;min-width:0;max-width:100%;padding-inline-start:0;flex-wrap:wrap;gap:var(--space-1) var(--space-2);overflow-wrap:anywhere}
+  :is(.today-main,.native-document) .trow>.meta>span:not(.avatar){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+}

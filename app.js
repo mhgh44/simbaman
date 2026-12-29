@@ -80,7 +80,7 @@ let me,people=[],projects=[],db,base,rev,write,del,manage,page='home',feed={note
 let boardOrder='due',taskViewRows=[],taskViewFilter={active:false}
 let lastUid=0,pending=[],flushing=false,down=false,later=false,toastTimer,tick=0
 const S={project:'',hubId:'',hubMine:false,docProject:'',sheetProject:'',view:'board',quick:'all',owner:'',q:'',day:today(),week:today(),peek:'',sheet:'',sort:{},cell:null,cq:'',rows:200,doc:'',edit:false,note:'all',tab:'look',ctx:{},just:''}
-const allowed=k=>PAGES[k]&&(k!=='disk'||manage)&&!(me.role==='guest'&&['projects','project','sheets','docs','team'].includes(k))&&(k!=='project'||!!project(S.hubId))
+const allowed=k=>PAGES[k]&&(k!=='disk'||me.role==='owner')&&!(me.role==='guest'&&['projects','project','sheets','docs','team'].includes(k))&&(k!=='project'||!!project(S.hubId))
 const find=(d,k,id)=>d[k].find(x=>x.id===id),task=id=>find(db,'tasks',id)
 const project=id=>projects.find(p=>String(p.id)===String(id||'')),projectList=()=>[['','بدون پروژه'],...projects.map(p=>[p.id,p.title])]
 const projectMatch=(item,filter)=>!filter||String(item?.project||'-')===String(filter)
@@ -847,7 +847,7 @@ prefs(){
  const decor=()=>setting('جلوه‌های سه‌بعدی','فقط ظاهر؛ در این دستگاه',btn('decor-toggle',window.SimbaDecor3D?.enabled()?'خاموش کردن':'روشن کردن','','line-btn'))
  const profile=()=>`<div class="profile-picture-row">${avatar(me.name,me.id)}<div class="profile-picture-actions"><b>عکس پروفایل</b><div class="line">${btn('avatarpick',me.avatar?'تغییر عکس':'انتخاب عکس','pencil','line-btn')}${me.avatar?btn('avatarremove','حذف عکس','trash','danger'):''}</div><small>عکس برای اعضای مجاز تیم نمایش داده می‌شود.</small></div></div><form id="profile" class="stack" style="max-width:420px;padding-top:1rem">${field('نام نمایشی','name',me.name,'required maxlength="60"')}<details><summary>تغییر رمز عبور</summary><div class="stack" style="padding-top:.8rem">${field('رمز فعلی','old','','type="password" dir="ltr" autocomplete="current-password"')}${field('رمز جدید (دست‌کم ۱۲ کاراکتر)','password','','type="password" dir="ltr" minlength="12" maxlength="128" autocomplete="new-password"')}</div></details><div class="line"><button class="primary">ذخیرهٔ حساب</button>${btn('logout','خروج از حساب','exit','danger')}</div></form>`+setting('نشست‌ها و دستگاه‌ها','مشاهده دستگاه‌های واردشده و پایان نشست سایر دستگاه‌ها',btn('usrsessions','مدیریت نشست‌ها','','line-btn'))
  const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('حافظهٔ دستیار','تعداد پیام‌های قبلی و زمان استفاده از آن‌ها',btn('memory','مدیریت حافظه','','line-btn'))
- return `<div class="narrow">${head('تنظیمات','',manage?btn('go:disk','فضای ذخیره‌سازی','disk','line-btn'):'')}<div class="tabs" role="tablist" aria-label="بخش‌های تنظیمات">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>tab8('tab:'+k,t,S.tab===k,'prefs-tab-'+k,'prefs-panel')).join('')}</div><section id="prefs-panel" role="tabpanel" aria-labelledby="prefs-tab-${esc(S.tab)}">${({look:()=>look()+decor(),profile,device:devicePanel,links})[S.tab]()}</section></div>`
+ return `<div class="narrow">${head('تنظیمات','',me.role==='owner'?btn('go:disk','فضای ذخیره‌سازی','disk','line-btn'):'')}<div class="tabs" role="tablist" aria-label="بخش‌های تنظیمات">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>tab8('tab:'+k,t,S.tab===k,'prefs-tab-'+k,'prefs-panel')).join('')}</div><section id="prefs-panel" role="tabpanel" aria-labelledby="prefs-tab-${esc(S.tab)}">${({look:()=>look()+decor(),profile,device:devicePanel,links})[S.tab]()}</section></div>`
 }}
 const linked=(k,id)=>{const a=db.tasks.filter(t=>t[k]===id);return a.length?`<div style="margin-top:2rem">${group('کارهای مرتبط',a)}</div>`:''}
 function prose(src){
@@ -1616,24 +1616,47 @@ async function drawDisk(v){
  try{
  const d=await api('/disk-summary')
  if(!el.isConnected)return
- const fmt=n=>n.toLocaleString('fa-IR',{maximumFractionDigits:2}),pct=n=>fmt(n*100)+'٪',bytes=n=>{const i=Math.min(4,Math.max(0,Math.floor(Math.log(Math.abs(n)||1)/Math.log(1024))));return '<bdi dir="ltr">'+fmt(n/1024**i)+' '+['B','KiB','MiB','GiB','TiB'][i]+'</bdi>'},dt=t=>new Date(t*1000).toLocaleString('fa-IR',{timeZone:'Asia/Tehran',dateStyle:'short',timeStyle:'short'})
+ const fmt=n=>n==null?'—':Number(n).toLocaleString('fa-IR',{maximumFractionDigits:2}),pct=n=>fmt(n*100)+'٪',bytes=n=>{if(n==null)return 'نامشخص';const i=Math.min(4,Math.max(0,Math.floor(Math.log(Math.abs(n)||1)/Math.log(1024))));return '<bdi dir="ltr">'+fmt(n/1024**i)+' '+['B','KiB','MiB','GiB','TiB'][i]+'</bdi>'},dt=t=>t?new Date(t*1000).toLocaleString('fa-IR',{timeZone:'Asia/Tehran',dateStyle:'short',timeStyle:'short'}):'—'
  const parts=[['مصرف‌شده',d.used,'var(--accent)'],['رزرو',d.reserved,'#d59b46'],['قابل استفاده',d.available,'#29a687']]
- const table=(title,labels,rows,open=false)=>'<details '+(open?'open':'')+'><summary>'+title+'</summary><div class="dswrap"><table><thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>'
- const ratio=d.used/(d.used+d.available),health=ratio>=.95?'اضطراری':ratio>=.9?'بحرانی':ratio>=.8?'هشدار':ratio>=.7?'نیازمند توجه':'عادی'
- const growth=[7,30,90].map(days=>{
- const h=d.trend.filter(x=>x[0]>=d.ts-days*86400-3600)
- if(h.length<days||d.ts-h[0][0]<(days-1)*86400)return [num(days)+' روز','داده کافی نیست','—']
- const daily=(h[0][2]-d.available)*86400/(d.ts-h[0][0])
- return [num(days)+' روز',bytes(daily),ratio>=.9?'از آستانه گذشته':daily<=0?'رشد مثبت ندارد':num(Math.ceil((d.available-.1*(d.used+d.available))/daily))+' روز']
- })
- el.innerHTML='<section><div class="dslabel"><strong>'+bytes(d.available)+' آزاد از '+bytes(d.total)+'</strong><span>'+pct(ratio)+' مصرف قابل تخصیص · '+health+'</span></div><div class="dsmeter">'+parts.map(([k,n,c])=>'<i style="width:'+n/d.total*100+'%;background:'+c+'"></i>').join('')+'</div><div class="dslabel">'+parts.map(([k,n,c])=>'<span><i style="background:'+c+'"></i>'+k+' '+bytes(n)+'</span>').join('')+'</div><p>مصرف inode '+pct(1-d.ifree/d.inodes)+' · آخرین نمونه به وقت تهران '+dt(d.ts)+(d.stale?' · داده قدیمی است':'')+'</p></section>'+
- table('فضای مصرفی منتخب',['بخش','اندازه'],[['دیتابیس PostgreSQL',bytes(d.database)],['برنامه',bytes(d.app)],['پشتیبان‌های زمان‌بندی‌شده',bytes(d.backup)],['ابزارها و نسخه‌های کاری بدون پوشه پشتیبان',bytes(Math.max(0,d.tools-d.backup))]],true)+
- table('روند رشد و تخمین خطی تا آستانه ۹۰٪',['بازه','رشد روزانه','زمان تقریبی'],growth,true)+
- table('پایگاه داده · ایندکس در کل لحاظ شده',['جدول','حجم کل','ایندکس','تعداد تقریبی'],d.tables.map(t=>['<bdi>'+esc(t.relname)+'</bdi>',bytes(t.bytes),bytes(t.idx),num(t.rows)]))+
- table('پروژه‌ها · حجم منطقی داده پایه، بدون بلوک‌ها و پیوست‌ها',['پروژه','موجودیت','حجم JSON'],d.projects.map(p=>[esc(p.name),num(p.items),bytes(p.bytes)]))+
- table('۲۵ سند حجیم‌تر · اندازهٔ بلوک‌های ذخیره‌شده بدون ایندکس',['سند','پروژه','ویرایشگر داخلی','ویرایشگر پیشین'],(d.documents||[]).map(x=>[esc(x.title),esc(x.project),bytes(x.native),bytes(x.legacy)]))+
- table('پشتیبان‌ها · '+num(d.count)+' نسخه، نمایش حداکثر ۳۰ مورد اخیر',['ایجاد به وقت تهران','اندازه'],d.copies.map(c=>[dt(c.time),bytes(c.bytes)]))+
- '<p>اندازه‌های منطقی پروژه‌ها بخشی از محتوای پایگاه داده‌اند. در محاسبه دیسک آن‌ها را دوباره جمع نکنید.</p>'
+ const table=(labels,rows)=>'<div class="dswrap"><table><thead><tr>'+labels.map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+(rows.length?'':'<p>داده‌ای ثبت نشده است.</p>')+'</div>'
+ const title=(t,body)=>'<h3>'+t+'</h3>'+body
+ const levels={normal:'عادی',notice:'نیازمند توجه',warning:'هشدار',critical:'بحرانی',emergency:'اضطراری'}
+ const ratio=d.used/(d.used+d.available),log=d.logical||{},users=log.users||[],projects=log.projects||[],files=log.files_by_kind||[]
+ const alertLabels={disk:'فضای دیسک',inode:'تعداد inode',inventory:'نمونه‌برداری تفصیلی',free:'حداقل فضای آزاد'}
+ const alertRows=(d.alerts||[]).filter(a=>a.active).map(a=>[esc(alertLabels[a.code]||a.code),esc(levels[a.severity]||a.severity),dt(a.changed),a.acknowledged?'تأیید شده':a.snooze>Date.now()/1000?'تعویق': '<button type="button" class="line-btn dsalert" data-code="'+esc(a.code)+'" data-op="ack">تأیید مشاهده</button> <button type="button" class="line-btn dsalert" data-code="'+esc(a.code)+'" data-op="snooze">تعویق ۲۴ ساعت</button>'])
+ const userRows=us=>us.map(u=>[esc(u.name),esc(u.role),u.active?'فعال':'غیرفعال',fmt(u.docs),bytes(u.doc_bytes),fmt(u.files),bytes(u.file_bytes),dt(u.latest)])
+ const projectRows=ps=>ps.map(p=>[esc(p.name),fmt(p.items),bytes(p.entity_bytes),bytes(p.doc_bytes),bytes(p.sheet_bytes),fmt(p.files),bytes(p.file_bytes),bytes(p.max_file)])
+ const physical=d.inventory_available?table(['بخش','اندازه'],[['دیتابیس PostgreSQL',bytes(d.database)],['سورس و وابستگی‌ها',bytes(d.app)],['پشتیبان‌ها',bytes(d.backup)],['ابزارها و نسخه‌های کاری',bytes(d.tools)],['محیط‌های آزمایشی شناسایی‌شده',bytes(d.stage_bytes)]]) : '<p class="dswarn">نمونه تفصیلی معتبر در دسترس نیست؛ مقدار فعلی دیسک و دیتابیس مستقل و معتبرند.</p>'+table(['بخش','اندازه'],[['دیتابیس PostgreSQL',bytes(d.database)]])
+ const trend=d.trend||[],chart='<div class="ds-trend" role="list" aria-label="نمونه روزانه">'+trend.slice(-30).map(s=>'<div class="ds-trend-day" role="listitem" title="'+esc(dt(s.ts))+'"><i style="height:'+Math.max(1,Math.min(100,s.used/s.total*100))+'%"></i><span>'+fmt(new Date(s.ts*1000).getDate())+'</span></div>').join('')+'</div>'
+ const forecast=table(['بازه','رشد خالص روزانه','زمان تا ۹۰٪'],(d.forecasts||[]).map(x=>[fmt(x.days)+' روز',x.daily==null?'داده کافی نیست':bytes(x.daily),x.remaining!=null?fmt(x.remaining)+' روز':x.reason==='no_growth'?'رشد مثبت ندارد':'—']))
+ const overview='<section class="ds-hero"><div class="dslabel"><strong>'+bytes(d.available)+' آزاد از '+bytes(d.total)+'</strong><span class="ds-health">'+pct(ratio)+' مصرف قابل تخصیص · '+levels[d.health]+'</span></div><div class="dsmeter" role="img" aria-label="مصرف، رزرو و فضای آزاد">'+parts.map(([k,n,c])=>'<i style="width:'+n/d.total*100+'%;background:'+c+'"></i>').join('')+'</div><div class="dslabel">'+parts.map(([k,n,c])=>'<span><i style="background:'+c+'"></i>'+k+' '+bytes(n)+'</span>').join('')+'</div><p>مصرف inode '+pct(1-d.ifree/d.inodes)+' · اندازه‌گیری زنده: '+dt(d.ts)+'</p><p>تحلیل تفصیلی: '+dt(d.detail_ts)+' · آخرین نمونه تاریخی: '+dt(d.sample_ts)+(d.stale?' · قدیمی یا ثبت نشده':'')+'</p></section>'+
+ title('مصرف فیزیکی',physical)+'<p>مصرف منطقی و جزئیات جدول‌ها در حجم دیتابیس لحاظ شده‌اند؛ دوباره با مصرف دیسک جمع نمی‌شوند. ارقام ذخیره شده بلوک‌ها با اندازه خام یکسان نیستند.</p>'+
+ title('روند روزانه',trend.length<2?'<p>برای نمودار روند نمونه کافی نیست.</p>':chart)+forecast+
+ title('رشد مصرف',table(['بازه','دیسک','دیتابیس'],(d.growth||[]).map(x=>[fmt(x.days)+' روز',bytes(x.used),bytes(x.database)])))+title('هشدارهای فعال',table(['موضوع','شدت','زمان','عملیات'],alertRows))+
+ title('پنج کاربر پرمصرف',table(['نام','نقش','حساب','اسناد','بلوک‌های ذخیره‌شده','فایل','اندازه خام','آخرین بارگذاری'],userRows(users.slice(0,5))))+
+ title('پنج پروژه پرمصرف',table(['پروژه','اقلام','داده پایه','بلوک سند','داده کاربرگ','فایل','اندازه خام فایل','بزرگ‌ترین'],projectRows(projects.slice(0,5))))
+ const tabs=[['overview','نمای کلی',overview],['modules','مصرف ماژول‌ها',physical+title('فایل‌های دیتابیس (جدا از حجم فیزیکی جمع نشود)',table(['منبع','تعداد','خام','ذخیره‌شده'],files.map(f=>[esc(f.kind),fmt(f.files),bytes(f.bytes),bytes(f.stored)])))],['users','کاربران',table(['نام','نقش','حساب','اسناد','بلوک ذخیره شده','فایل','اندازه خام','آخرین بارگذاری'],userRows(users))+'<p>انتساب فایل به بارگذار، اسناد به ایجادکننده ثبت‌شده؛ کاربر مشاهده‌کننده سهم مصرف ندارد. مالک دارایی‌های قدیمی نامشخص است.</p>'],['projects','پروژه‌ها',table(['پروژه','اقلام','داده پایه','بلوک سند','داده کاربرگ (زیرمجموعه داده پایه)','فایل','اندازه خام فایل','بزرگ‌ترین'],projectRows(projects))],['files','اسناد و پیوست‌ها','<div class="ds-file-list" aria-live="polite">در حال دریافت…</div>'],['database','دیتابیس',table(['جدول','حجم کل','ایندکس','Heap','TOAST','ردیف تقریبی','آخرین نگهداری'],d.tables.map(t=>['<bdi>'+esc(t.relname)+'</bdi>',bytes(t.bytes),bytes(t.idx),bytes(t.heap),bytes(t.toast),fmt(t.rows),dt(t.maintained)]))],['backups','پشتیبان‌ها',d.inventory_available?'<p>'+fmt(d.count)+' مجموعه شناسایی شده · اعتبارسنجی/بازیابی تأیید نشده</p>'+table(['زمان','اندازه'],(d.copies||[]).map(c=>[dt(c.time),bytes(c.bytes)])):'<p>نمونه پشتیبان معتبر نیست.</p>'],['quota','سهمیه‌ها','<p>سقف ذخیره سند ۵۰ MiB حفظ شده است. سهمیه سخت چندکاناله هنوز فعال نشده است.</p>'],['review','فایل‌های قابل بررسی','<p>فایل‌های نگهداری‌شده ممکن است در تاریخچه یا بازیابی استفاده شوند. هیچ حذف یا پاک‌سازی فعال نیست.</p><div class="ds-review-list" aria-live="polite">در حال اسکن مشخصات…</div>'],['alerts','هشدارها',table(['موضوع','شدت','زمان','عملیات'],alertRows)],['history','تاریخچه','<p>نمونه‌های ثبت‌شده، حداکثر ۳۰ روز</p>'+chart+title('عملیات مدیریتی اخیر',table(['شناسه عامل','زمان','عملیات','هدف','نتیجه'],(d.operations||[]).map(x=>[fmt(x.actor),dt(x.ts),esc(x.action),esc(x.target),esc(x.result)])))]]
+ el.innerHTML='<div class="ds-tabs" role="tablist">'+tabs.map(([k,t],i)=>'<button type="button" class="line-btn" role="tab" aria-selected="'+(!i)+'" data-key="'+k+'">'+t+'</button>').join('')+'</div><div class="ds-body" role="tabpanel"></div>'
+ const body=el.querySelector('.ds-body')
+ let selected='overview'
+ async function loadFiles(page=1){
+  const box=body.querySelector('.ds-file-list');if(!box)return
+  try{
+   const f=await api('/disk-files?page='+page)
+   if(!box.isConnected)return
+   box.innerHTML=table(['نام','نوع','خام','ذخیره شده','بارگذار شناسه','پروژه شناسه','موجودیت شناسه','تاریخ','وضعیت'],f.rows.map(r=>[esc(r.name||'دارایی سند'),esc(r.mime),bytes(r.bytes),bytes(r.stored),fmt(r.owner),esc(r.project||'—'),esc(r.entity),dt(r.created),esc(r.state)]))+
+    '<div class="dslabel"><span>'+fmt(f.total)+' مورد</span><button type="button" class="line-btn" data-page="'+(page-1)+'" '+(page<=1?'disabled':'')+'>قبلی</button><button type="button" class="line-btn" data-page="'+(page+1)+'" '+(page*f.page_size>=f.total?'disabled':'')+'>بعدی</button></div>'
+  }catch{box.textContent='دریافت مشخصات فایل ناموفق بود.'}
+ }
+ async function loadReview(){
+ const box=body.querySelector('.ds-review-list');if(!box)return
+ try{const r=await api('/disk-review');if(!box.isConnected)return
+ box.innerHTML=title('فایل‌های نگهداری شده یا مشابه',table(['نام','اندازه خام','دلیل','وضعیت'],r.task.map(x=>[esc(x.name),bytes(x.bytes),x.reason==='retained'?'نسخه نگهداری شده':x.reason==='verified_duplicate_review'?'محتوای بایتی یکسان؛ نیازمند بررسی':'هش ثبت شده مشابه؛ نیازمند بررسی','غیرقابل حذف'])))+title('دارایی‌های نسخه اسناد',table(['شناسه سند','اندازه خام','ارجاع تاریخی','وضعیت'],r.docs.map(x=>[esc(x.doc),bytes(x.bytes),fmt(x.refs),'نگهداری؛ حذف غیرفعال'])))+'<p>برآورد فضای آزادشده قابل اعتماد نیست. هیچ انتخاب عملیاتی یا تأیید حذف در این نسخه وجود ندارد.</p>'
+ }catch{box.textContent='بررسی مشخصات ناموفق بود.'}
+ }
+ function choose(k){selected=k;el.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.key===k));body.innerHTML=tabs.find(x=>x[0]===k)[2];if(k==='files')loadFiles();if(k==='review')loadReview()}
+ el.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.key)choose(b.dataset.key);else if(b.dataset.page&&!b.disabled)loadFiles(Number(b.dataset.page));else if(b.classList.contains('dsalert')){b.disabled=true;try{await api('/disk-alert',{code:b.dataset.code,op:b.dataset.op});drawDisk(v)}catch{toast('ثبت وضعیت هشدار ناموفق بود.');b.disabled=false}}})
+ choose(selected)
  }catch(e){el.textContent='دریافت وضعیت دیسک ناموفق بود. '+e.message}
 }
 
