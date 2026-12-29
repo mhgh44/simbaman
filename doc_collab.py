@@ -1,3 +1,4 @@
+import user_enforce as ue
 """Optimistic stable-block document collaboration, not a keystroke CRDT."""
 from collections import Counter
 from copy import deepcopy
@@ -54,6 +55,7 @@ def _member(db,doc,u,roles=None):
             WHERE p.id=%s AND (NOT p.restricted OR %s IN ('owner','admin')
             OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project=p.id AND pm.uid=%s))""",(project,member['role'],uid)).fetchone():
             raise PermissionError('document unavailable')
+    if ue.engaged(db,u) and not ue.doc_content(db,u,doc['id'],'edit' if roles is not None else 'view'):raise PermissionError('document unavailable')
     return member
 
 def _scope(db,u,doc_id,roles=None):

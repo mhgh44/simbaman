@@ -16,6 +16,8 @@ def ensure(c):
     local_memory.ensure(c)
     ai_tools.ensure(c)
 def enqueue(c,uid,text,side):
+    import user_enforce as ue
+    if ue.engaged(c,uid):return 'دستیار آزاد برای محدوده دسترسی فعلی فعال نیست.'
     if side not in ('web','bale') or not c.execute("SELECT id FROM users WHERE id=%s AND active=1 FOR UPDATE",(uid,)).fetchone():
         return FALLBACK
     if len(text)>1500:return "لطفاً درخواست را در پیام کوتاه‌تری بفرستید."
@@ -148,7 +150,8 @@ def deliver(connect,job,result,error=False,knowledge=None):
         user=c.execute("SELECT active FROM users WHERE id=%s FOR UPDATE",(job['uid'],)).fetchone()
         r=c.execute("SELECT * FROM simba_local_llm_queue WHERE id=%s AND state='running' AND lease=%s FOR UPDATE",(job['id'],job['lease'])).fetchone()
         if not r:return
-        if not user or not user['active'] or r['created']<=local_memory.access_cutoff(c,r['uid']):
+        import user_enforce as ue
+        if not user or not user['active'] or ue.engaged(c,r['uid']) or r['created']<=local_memory.access_cutoff(c,r['uid']):
             state='cancelled'
         else:
             state='failed' if error else 'done'
@@ -174,7 +177,8 @@ def run_once(connect,predictor=predict,synthesizer=synthesize):
     try:
         if job['attempts']>=2:raise TimeoutError()
         with connect() as c:
-            if job['created']<=local_memory.access_cutoff(c,job['uid']):
+            import user_enforce as ue
+            if ue.engaged(c,job['uid']) or job['created']<=local_memory.access_cutoff(c,job['uid']):
                 deliver(connect,job,None,True);return True
             context=local_memory.context(c,job['uid'],job['id'])
         if predictor is predict:

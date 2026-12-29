@@ -1,3 +1,4 @@
+import user_enforce as ue
 """Versioned JSON command surface, authenticated by the existing session middleware."""
 import re
 from . import store,tasks,cells
@@ -23,7 +24,10 @@ def sheet(c,u,x,d,get):
         s=v['archived']
     else:
         wb.scope(c,u,x)
-        if get:return dict(id=x,version=v['version'],fields=wb.defs(c,x),title=wb.scope(c,u,x)['title'])
+        if get:
+            fields=wb.defs(c,x)
+            if ue.engaged(c,u):fields,_=ue.project_fields(c,u,x,fields)
+            return dict(id=x,version=v['version'],fields=fields,title=wb.scope(c,u,x)['title'])
         s=store.one(c,'sheets',x)
     check(tasks.visible(c,u,s),403)
     if type(d['version']) is not int or (v and v['version']!=d['version']):raise store.Conflict(v and v['version'])

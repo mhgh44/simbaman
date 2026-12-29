@@ -1,5 +1,6 @@
 import user_access as ua
 import ntf_engine
+import user_enforce as ue
 import voice_core
 import bridge
 import assistant,flow,team_ai,project_hub,correlation_lab
@@ -146,6 +147,11 @@ def message(c,uid,text,side,local=False,record=True):
     c.execute("SELECT pg_advisory_xact_lock(735126)")
     if not c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(uid,)).fetchone():return
     text=text.strip()
+    if ue.engaged(c,uid):
+        # Until all assistant command and provenance paths are audited, do not
+        # run free-text tools or resurrect unscoped context for protected actors.
+        if record:emit(c,uid,text,side)
+        return
     if record:emit(c,uid,text,side)
     cmd=assistant.norm(text)
     if side in ("web","bale"):
@@ -541,7 +547,8 @@ def worker(connect):
         time.sleep(4)
 
 def project_list(c,u):
-    return list(c.execute("""SELECT id,title,restricted,promote,notify_done,created_by FROM projects p WHERE NOT restricted OR %s IN ('admin','owner') OR EXISTS(SELECT FROM project_members WHERE project=p.id AND uid=%s) ORDER BY id""",(u['role'],u['id'])))
+    rows=list(c.execute("""SELECT id,title,restricted,promote,notify_done,created_by FROM projects p WHERE NOT restricted OR %s IN ('admin','owner') OR EXISTS(SELECT FROM project_members WHERE project=p.id AND uid=%s) ORDER BY id""",(u['role'],u['id'])))
+    return ue.filter_projects(c,u,rows)
 
 def visible(obj,projects):
     ids={str(p['id']) for p in projects}|{''}

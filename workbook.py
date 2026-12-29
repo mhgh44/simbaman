@@ -1,3 +1,4 @@
+import user_enforce as ue
 """Workbooks: authenticated, stable-key operations; legacy workspace is the compatibility mirror."""
 import json,re,uuid,datetime,base64,io
 from urllib.parse import parse_qs,urlsplit,quote
@@ -98,11 +99,13 @@ def scope(db,u,sid):
     if u['role']=='guest': raise PermissionError()
     e=db.execute("SELECT id,title,payload->>'project' AS project FROM entities WHERE kind='sheets' AND id=%s",(sid,)).fetchone()
     if not e or str(e['project'] or '') not in ({str(x['id']) for x in sync.project_list(db,u)}|{''}):raise PermissionError()
+    if ue.engaged(db,u) and not ue.sheet(db,u,sid):raise PermissionError()
     return e
 
 def row_allowed(db,u,sid,rid):
-    if u['role'] in ('owner','admin'):return True
-    return not bool(db.execute("SELECT 1 FROM wb_record r WHERE sheet=%s AND row_key=%s AND private AND created_by IS DISTINCT FROM %s AND NOT EXISTS(SELECT 1 FROM wb_record_access a WHERE a.sheet=r.sheet AND a.row_key=r.row_key AND a.uid=%s)",(sid,rid,u['id'],u['id'])).fetchone())
+    if u['role'] in ('owner','admin'):native=True
+    else:native=not bool(db.execute("SELECT 1 FROM wb_record r WHERE sheet=%s AND row_key=%s AND private AND created_by IS DISTINCT FROM %s AND NOT EXISTS(SELECT 1 FROM wb_record_access a WHERE a.sheet=r.sheet AND a.row_key=r.row_key AND a.uid=%s)",(sid,rid,u['id'],u['id'])).fetchone())
+    return native and (not ue.engaged(db,u) or ue.record(db,u,sid,rid))
 def filter_visible_records(db,u,obj):
     if u['role'] in ('owner','admin'):return obj
     for s in obj['sheets']:
@@ -246,7 +249,9 @@ def decorate(db,u,sid,fields,rows):
         if errors:r['errors']=errors
     return rows
 def data_page(db,u,p):
-    sid=ident(p['id']);scope(db,u,sid);fields=defs(db,sid);views=view_list(db,u,sid)
+    sid=ident(p['id']);scope(db,u,sid);fields=defs(db,sid)
+    if ue.engaged(db,u):return ue.data_page(db,u,sid,fields,p)
+    views=view_list(db,u,sid)
     view=next((x for x in views if x['id']==p.get('view')),None);config=view['config'] if view else {}
     search=p.get('q','');filters=parsed(p,'filters',config.get('filters'));sort=parsed(p,'sort',config.get('sort'));groups=parsed(p,'groups',config.get('groups'))
     virtual={f['id'] for f in fields if f['type'] in types.READONLY or f['type']=='relation'}
@@ -360,6 +365,7 @@ def row_references(db,sid,rid):
     return False
 def record_details(db,u,sid,rid):
     scope(db,u,sid);ident(rid);fields=defs(db,sid)
+    if ue.engaged(db,u):return ue.record_details(db,u,sid,rid,fields)
     if not row_allowed(db,u,sid,rid):raise PermissionError()
     row=db.execute("SELECT row_key AS id,ordinal,cells AS values FROM sheet_records WHERE sheet=%s AND row_key=%s",(sid,rid)).fetchone()
     if not row:raise ValueError('record missing')
@@ -602,14 +608,17 @@ def action(db,u,d):
 
 def export_data(db,u,p):
     sid=ident(p['id']);scope(db,u,sid)
-    first=data_page(db,u,dict(p,offset='0',limit='200'))
+    if ue.engaged(db,u):
+        data=lambda args:ue.data_page(db,u,sid,defs(db,sid),args,'export')
+    else:data=lambda args:data_page(db,u,args)
+    first=data(dict(p,offset='0',limit='200'))
     fields=first['fields'];views=first['views'];view=next((v for v in views if v['id']==p.get('view')),None)
     order=(view or {}).get('config',{}).get('columns') or [f['id'] for f in fields]
     hidden=set((view or {}).get('config',{}).get('hidden') or [])
     indices=[fields_map(fields)[k][0] for k in order if k in fields_map(fields) and k not in hidden]
     if first['total']>10000:raise ValueError('export limit')
     rows=first['rows']
-    for off in range(200,first['total'],200):rows.extend(data_page(db,u,dict(p,offset=str(off),limit='200'))['rows'])
+    for off in range(200,first['total'],200):rows.extend(data(dict(p,offset=str(off),limit='200'))['rows'])
     return tableio.export_table([fields[i]['label'] for i in indices],[[r['values'][i] for i in indices] for r in rows],p.get('kind','csv'))
 def compact(obj):
     for s in obj['sheets']:

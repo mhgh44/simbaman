@@ -3,11 +3,16 @@ import copy
 from . import store
 from .validation import checkstate,check
 import sync
+import user_enforce as ue
 WRITE={'owner','admin','member','manager'}
 FIELDS={'title','owner','uid','level','state','due','body','sheet','doc','project','tags','steps','remind','notifyBefore'}
 def visible(c,u,x):
     if u['role']=='guest' and x.get('uid')!=u['id']:return False
-    return str(x.get('project','')) in ({str(p['id']) for p in sync.project_list(c,u)}|{''})
+    native=str(x.get('project','')) in ({str(p['id']) for p in sync.project_list(c,u)}|{''})
+    if not native:return False
+    if not ue.engaged(c,u):return True
+    if 'rows' in x or 'cols' in x:return ue.sheet(c,u,x['id'])
+    return ue.task_payload(c,u,x)
 def subset(c,items):
     obj=dict(tasks=items,docs=[],sheets=[])
     for k in ('doc','sheet'):
@@ -63,6 +68,7 @@ def read(c,u,x):
     r=c.execute("""SELECT e.payload,v.version FROM entities e JOIN arc.objects v ON v.kind=e.kind AND v.scope='' AND v.id=e.id WHERE e.kind='tasks' AND e.id=%s""",(x,)).fetchone()
     check(r and visible(c,u,r['payload']),404)
     if u['role']=='guest':r['payload'].update(doc='',sheet='',project='')
+    elif ue.engaged(c,u):r['payload']=ue.scrub_task(c,u,r['payload'])
     return dict(id=x,version=r['version'],value=r['payload'])
 def mutate(c,u,x,d):
     check(u['role'] in WRITE,403)

@@ -12,7 +12,7 @@ import workbook
 import project_hub,calendar_module
 import task_runtime,task_routes,task_core,task_planning,task_filter
 import relation_engine,relation_routes,relation_lifecycle
-import user_access,user_routes
+import user_access,user_routes,user_enforce
 import automation_engine,automation_routes
 import automation_webhooks
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
@@ -156,7 +156,9 @@ class App(BaseHTTPRequestHandler):
         role=u['role']
         user_access.session_seen(db,u,token,self.headers.get('User-Agent',''))
         if self.command!='GET':store.actor(db,u['id'])
+        user_enforce.route_gate(db,u,path,self.command,self.path,d)
         if path in automation_routes.ROUTES:return automation_routes.handle(self,db,u,path,d)
+        if path=='/feed' and self.command=='GET' and user_enforce.engaged(db,u):return self.send(user_enforce.safe_feed(db,u))
         if path in user_routes.ROUTES:return user_routes.handle(self,db,u,path,d,token)
         if path.startswith('/api/v1/'):return arc_api.route(self,db,u,path,d)
         if path in task_routes.ROUTES:return task_routes.handle(self,db,u,path,d)
@@ -479,12 +481,19 @@ class App(BaseHTTPRequestHandler):
             compact_mode=urlsplit(self.path).query=='compact=1'
             if compact_mode:rev=db.execute('SELECT rev FROM workspace WHERE id=1').fetchone()['rev']
             else:rev,body=db.execute('SELECT rev,value::text AS body FROM workspace CROSS JOIN normalized_workspace WHERE id=1').fetchone().values()
+            protected=user_enforce.engaged(db,u)
             projects=[] if role=='guest' else task_planning.decorate_projects(db,u,sync.project_list(db,u))
+            if protected:
+                projects=user_enforce.filter_projects(db,u,projects)
+                # Aggregated planning details may count a denied task.
+                projects=[{k:p[k] for k in ('id','title','restricted','promote','notify_done','created_by') if k in p} for p in projects]
+                manage=False
             for project in projects:
                 if project['restricted'] and (manage or project['created_by']==u['id']):
                     project['members']=[row['uid'] for row in db.execute('SELECT uid FROM project_members WHERE project=%s',(project['id'],))]
             versions={}
             obj=workbook.compact_workspace(db,u,projects,versions) if compact_mode else workbook.filter_visible_records(db,u,with_keys(sync.visible(json.loads(body),projects)))
+            if protected:obj=user_enforce.filter_workspace(db,u,obj,compact_mode)
             if role=='guest':
                 obj=dict(tasks=[dict(t,sheet='',doc='',project='') for t in obj['tasks'] if t.get('uid')==u['id']],docs=[],sheets=[])
             people=[public(x,manage) for x in db.execute('SELECT * FROM users ORDER BY id') if manage or (x['active'] and role!='guest') or x['id']==u['id']]

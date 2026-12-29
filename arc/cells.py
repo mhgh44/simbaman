@@ -1,12 +1,17 @@
 """Cell CAS within row locks, same field normalization as imports and paste."""
 from . import store
 import workbook as wb
+import user_enforce as ue
 def edit(c,u,d,strict=False):
     sid=wb.ident(d['sheet']);rid=wb.ident(d['row']);fid=wb.ident(d['field'])
     if u['role'] not in wb.WRITE:raise PermissionError()
     wb.scope(c,u,sid)
     if not wb.row_allowed(c,u,sid,rid):raise PermissionError()
     fields=wb.defs(c,sid);i,f=wb.fields_map(fields)[fid]
+    if ue.engaged(c,u):
+        # Unique checks can act as a hidden-row oracle; reference and computed
+        # fields require complete source ACL validation before editing.
+        if f['type'] not in ue.SIMPLE or f['settings'].get('unique') or not (ue.sheet(c,u,sid,'edit') and ue.record(c,u,sid,rid,'edit') and ue.column(c,u,sid,fid,'edit')):raise PermissionError()
     if f['type'] in wb.types.READONLY:raise ValueError()
     if f['settings'].get('unique') or f['type']=='relation':
         c.execute('SELECT pg_advisory_xact_lock(735128,hashtext(%s))',(sid+':'+fid,))

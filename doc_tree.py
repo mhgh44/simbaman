@@ -1,3 +1,4 @@
+import user_enforce as ue
 """Additive document hierarchy and scoped Editor.js template library."""
 import html,json,re,time,uuid
 from html.parser import HTMLParser
@@ -117,16 +118,20 @@ def get(c,u,project=None):
     if project is not None:
         project=_project(project);require(project in allowed,403,'به پروژه دسترسی ندارید.');allowed={project}
     nodes=_load(c,allowed)
+    protected=ue.engaged(c,u)
+    if protected:
+        nodes={i:n for i,n in nodes.items() if ue.document(c,u,i,kind='folder' if n['kind']=='folder' else 'doc')}
+        projects={i:p for i,p in projects.items() if ue.project(c,u,i)}
     personal={x['node']:x for x in c.execute("SELECT node,favorite,last_opened FROM simba_doc_personal WHERE uid=%s AND node=ANY(%s)",(uid,list(nodes)))}
     result=[];categories={}
     for n in sorted(nodes.values(),key=lambda x:(x['project'],x['parent'] or '',x['position'],x['id'])):
         a=personal.get(n['id'],{})
         n.update(favorite=a.get('favorite',False),last_opened=a.get('last_opened'),
-            editable=u['role'] in WRITE_ROLES and n['status']=='active',can_archive=u['role'] in DELETE_ROLES)
+            editable=not protected and u['role'] in WRITE_ROLES and n['status']=='active',can_archive=not protected and u['role'] in DELETE_ROLES)
         result.append(n)
         if n['category'] and n['status']=='active':categories[n['category']]=categories.get(n['category'],0)+1
     return dict(nodes=result,categories=[dict(title=k,count=v) for k,v in sorted(categories.items())],
-        templates=template_list(c,u,project),projects=[dict(id=k,title=v['title']) for k,v in projects.items()])
+        templates=[] if protected else template_list(c,u,project),projects=[dict(id=k,title=v['title']) for k,v in projects.items()])
 def _node(nodes,id_):
     id_=_id(id_);require(id_ in nodes,404,'سند یا پوشه پیدا نشد.');return nodes[id_]
 def _parent(nodes,project,parent,moving=None):

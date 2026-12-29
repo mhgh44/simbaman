@@ -9,6 +9,7 @@ request advisory locks (outer legacy routes may already hold them). No commit/em
 import copy,json,re,time,math,uuid
 from decimal import Decimal
 import task_temporal as temporal
+import user_enforce as ue
 import task_assignment as assignment
 from psycopg.types.json import Jsonb
 WRITE={'owner','admin','manager','member'}
@@ -91,6 +92,7 @@ def scope(db,u,task,write=False):
     require(_project(t) in allowed_projects(db,a),404,'کار پیدا نشد.')
     require(a['role']!='guest' or t.get('uid')==a['id'],404,'کار پیدا نشد.')
     require(not write or a['role'] in WRITE,403,'مجوز ویرایش ندارید.')
+    if ue.engaged(db,a):require(ue.task_payload(db,a,t,'edit' if write else 'view'),403,'دسترسی ندارید.')
     return t
 
 def _member(db,project,person,guest=False):
@@ -244,6 +246,7 @@ def guard_workspace_change(db,old,new,actor_id,task_statuses=None,audit=None,cha
     require(isinstance(explicit,dict) and set(explicit)<=set(after),400,'وضعیت صریح نامعتبر است.')
     changed={i for i in set(before)|set(after) if before.get(i)!=after.get(i)}|set(explicit)
     if not changed:return {'changed':[],'warnings':[]}
+    # Assignment configuration and mutations serialize on the same row.
     db.execute('SELECT id FROM workspace WHERE id=1 FOR UPDATE')
     a=actor(db,actor_id);require(a['role'] in WRITE,403,'مجوز ویرایش ندارید.')
     allowed=allowed_projects(db,a);meta=_meta(db,set(before)|set(after));edges=_edges(db)
@@ -255,6 +258,16 @@ def guard_workspace_change(db,old,new,actor_id,task_statuses=None,audit=None,cha
         return wf[proj]
     for tid in sorted(changed):
         prev,t=before.get(tid),after.get(tid);m=meta.get(tid)
+        if ue.engaged(db,a):
+            if channel=='automation':require(ue.task_payload(db,a,prev or t,'execute'),403,'مجوز اجرای خودکار ندارید.')
+            if not prev and t.get('uid') not in (None,a['id']):require(ue.task_payload(db,a,t,'assign'),403,'مجوز تعیین مسئول ندارید.')
+            if prev and not t:require(ue.task_payload(db,a,prev,'delete'),403,'دسترسی ندارید.')
+            elif not prev:require(ue.task_payload(db,a,t,'create'),403,'دسترسی ندارید.')
+            else:
+                require(ue.task_payload(db,a,prev,'edit') and ue.task_payload(db,a,t,'edit'),403,'دسترسی ندارید.')
+                if prev.get('state')!=t.get('state') or tid in explicit:require(ue.task_payload(db,a,prev,'status'),403,'دسترسی ندارید.')
+                if prev.get('uid')!=t.get('uid'):require(ue.task_payload(db,a,prev,'assign'),403,'دسترسی ندارید.')
+
         if prev:require(_project(prev) in allowed,403,'مجوز تغییر کار ندارید.')
         if not t:
             require(a['role'] in MANAGE,403,'مجوز حذف ندارید.')
@@ -271,6 +284,8 @@ def guard_workspace_change(db,old,new,actor_id,task_statuses=None,audit=None,cha
             for p in persons.get(tid,[]):require(_member(db,project,p['uid']),409,'عضو همکار یا دنبال‌کننده به پروژه مقصد دسترسی ندارد.')
             moves.append((project,tid))
         for key in ('doc','sheet'):
+            if ue.engaged(db,a) and t.get(key) and (not prev or prev.get(key)!=t.get(key)):
+                require((ue.document if key=='doc' else ue.sheet)(db,a,t[key]),403,'به پیوند دسترسی ندارید.')
             dest=linked_projects[key+'s'].get(t.get(key))
             require(dest is None or dest==project or dest not in private and project not in private,403,'پیوند خصوصی بین پروژه‌ها مجاز نیست.')
         w=getwf(project);oldwf=getwf(_project(prev)) if prev else None
@@ -388,11 +403,14 @@ def get(db,u,project=None,task_id=None,time_totals=None):
     if project is not None:
         project=pid(project);require(project in allowed,403,'به پروژه دسترسی ندارید.');allowed={project}
     tasks=_task_set(db,allowed);require(len(tasks)<=MAX_TASKS,400,'تعداد کارها بیش از اندازه است.')
+    protected=ue.engaged(db,a)
+    if protected:tasks={i:t for i,t in tasks.items() if ue.task_payload(db,a,t)}
     if a['role']=='guest':
         return dict(tasks=[dict(id=t['id'],title=t['title'],semantic=t['state'],status_label=SEMANTICS[t['state']],
            project='',editable=False) for t in tasks.values() if t.get('uid')==a['id'] and (not task_id or t['id']==task_id)],workflows=[])
     meta=_meta(db,tasks);ch=_children(tasks,meta);edges=_edges(db,allowed);persons=_people(db,tasks)
     planned=temporal.plans(db,edges,tasks)
+    if protected:allowed={p for p in allowed if ue.project(db,a,p)}|{_project(t) for t in tasks.values()}
     wf={p:workflow(db,p) for p in allowed};cache={};out=[];edge_index={};member_cache={}
     for e in edges:
         source,target=e['source'],e['target']
@@ -425,7 +443,7 @@ def get(db,u,project=None,task_id=None,time_totals=None):
             related=[e['target'] if e['source']==tid else e['source'] for e in relations if e['kind']=='related'],
             assignee=t.get('uid'),assigner={'id':assigner['id'],'name':assigner['name']} if assigner else None,
             created_by=m.get('created_by'),created_at=m.get('created_at'),collaborators=people['collaborator'],followers=people['follower'],
-            progress=_progress(db,tid,tasks,meta,ch,time_totals,cache,set()),weight=float(m.get('weight') or 1),
+            progress={'mode':m.get('progress_mode'),'value':None,'reason':'not_measured'} if protected and m.get('progress_mode')=='subtasks' else _progress(db,tid,tasks,meta,ch,time_totals,cache,set()),weight=float(m.get('weight') or 1),
             weight_mode=m.get('weight_mode','equal'),editable=a['role'] in WRITE))
     return dict(tasks=out,workflows=[wf[p] for p in sorted(wf)],rev=db.execute('SELECT rev FROM workspace WHERE id=1').fetchone()['rev'])
 

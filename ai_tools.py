@@ -31,8 +31,10 @@ def now():return int(time.time())
 def actor(c,uid):
     if isinstance(uid,dict):uid=uid.get('id')
     if type(uid) is not int or uid<1:raise PermissionError()
-    v=c.execute('SELECT id,name,role FROM users WHERE id=%s AND active=1',(uid,)).fetchone()
+    v=c.execute('SELECT id,name,role FROM users WHERE id=%s AND active=1 FOR SHARE',(uid,)).fetchone()
     if not v:raise PermissionError('حساب فعال نیست.')
+    import user_enforce as ue
+    if ue.engaged(c,v):raise PermissionError('ابزارهای دستیار در محدوده دسترسی فعلی فعال نیستند.')
     return dict(v)
 def ident(v):
     if not isinstance(v,str) or not ID.fullmatch(v):raise ValueError('شناسه نامعتبر است.')

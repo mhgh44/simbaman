@@ -72,6 +72,14 @@ def policy(c,u,kind,entity_id,project=None,sheet=None,document=None):
         # installed policy schema if the Python implementation is unavailable.
         return not bool(c.execute("SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('simba_access_rule','simba_access_scope','simba_access_role_user') LIMIT 1").fetchone())
     try:
+        import user_enforce as ue
+        if ue.engaged(c,u):
+            if kind=='task':return ue.task(c,u,str(entity_id))
+            if kind=='doc':return ue.doc_content(c,u,str(entity_id))
+            if kind=='project':return ue.project(c,u,str(entity_id))
+            if kind=='sheet':return ue.sheet(c,u,str(entity_id))
+            if kind=='record':return ue.record(c,u,sheet,str(entity_id))
+            if kind=='column':return ue.column(c,u,sheet,str(entity_id))
         if kind=='task' and not mod.native_task_allowed(c,u,str(entity_id),write=False):return False
         if kind=='project' and not mod.native_project_allowed(c,u,str(entity_id)):return False
         return bool(mod.allowed(c,u,kind,str(entity_id),project=project,sheet=sheet,document=document,base_allowed=True))

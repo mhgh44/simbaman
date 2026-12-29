@@ -53,11 +53,15 @@ def effective(c,u,project='',creating=False):
     a=ua.actor(c,u)
     if project and not ua.native_project_allowed(c,a,project):raise PermissionError('project')
     rr=rules(c,a)
+    scope=('project',str(project)) if project else ('workspace','workspace')
+    can_create=a['role'] in WRITE and all(r['create_ok'] for r in rr) and ua.allowed(c,a,*scope,action='create',base_allowed=True)
+    can_assign=a['role'] in WRITE and all(r['assign_ok'] for r in rr) and ua.allowed(c,a,*scope,action='assign',base_allowed=True)
     eligible=[]
     for r in c.execute('SELECT id,name,role FROM users WHERE active=1 ORDER BY name,id'):
-        if allows(c,a,r['id'],project,create=creating,change=not creating,compiled=rr):
+        if (can_create and (can_assign or r['id']==a['id']) if creating else can_assign) and allows(c,a,r['id'],project,create=creating,change=not creating,compiled=rr):
             eligible.append(dict(r))
-    return dict(mode='all' if not rr else 'custom',can_create=a['role'] in WRITE and all(r['create_ok'] for r in rr),can_assign=a['role'] in WRITE and all(r['assign_ok'] for r in rr),can_unassign=(a['role'] in WRITE and all(r['mode'] in ('all','none') for r in rr)) if creating else a['role'] in WRITE and all(r['assign_ok'] and r['mode']=='all' for r in rr),targets=eligible,rules=[{k:r[k] for k in ('mode','create_ok','assign_ok')} for r in rr])
+    can_unassign=can_create and all(r['mode'] in ('all','none') for r in rr) if creating else can_assign and all(r['mode']=='all' for r in rr)
+    return dict(mode='all' if not rr and can_assign else 'custom',can_create=can_create,can_assign=can_assign,can_unassign=can_unassign,targets=eligible,rules=[{k:r[k] for k in ('mode','create_ok','assign_ok')} for r in rr])
 def configure(c,u,data):
     """Internal, no public policy route; owner/admin only. Workspace lock shared with writes."""
     a=ua.actor(c,u)

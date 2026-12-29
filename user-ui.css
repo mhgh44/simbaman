@@ -17,3 +17,8 @@
 .usr-assignment-targets{max-height:210px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:5px}
 .usr-assignment-targets[hidden]{display:none}
 .usr-assignment-targets .usr-transfer-row{min-height:44px}
+.usr-content-admin{display:grid;gap:12px;min-width:0}
+.usr-access-perms{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:4px;max-height:240px;overflow:auto}
+.usr-content-admin :is(input:not([type=checkbox]),textarea,select){min-height:44px;min-width:0;width:100%;font:inherit;border:1px solid var(--line);border-radius:var(--r1);color:var(--ink);background:var(--paper);padding:7px}
+.usr-role-preview{display:grid;gap:7px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:var(--r1)}
+.usr-role-preview:empty{display:none}

@@ -74,6 +74,8 @@ def preflight(c,u,p,act,current):
     raise ValueError()
 def execute(c,u,r,act,current):
     p=r['project'];t=act['type'];tid=current and current['id']
+    import user_enforce as ue
+    if ue.engaged(c,u):raise PermissionError()
     preflight(c,u,p,act,current)
     if t=='notification':
         import ntf_engine

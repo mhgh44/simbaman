@@ -837,7 +837,7 @@ alerts(){
 team(){
  const a=people.filter(p=>has(p.name)||has(p.username)||has(ROLES[p.role]))
  const st=p=>!p.active?'غیرفعال':!p.pending?'فعال':p.expires>Date.now()/1000?'منتظر پذیرش دعوت':'دعوت منقضی شده'
- return head('تیم',num(active().length)+' حساب فعال/دعوت‌شده',manage?'<div class="line">'+(me.role==='owner'?btn('usractivity','گزارش فعالیت','','line-btn'):'')+btn('usrassignment','مجوز ارجاع','','line-btn')+btn('person','دعوت عضو','plus','primary')+'</div>':'')+`<div class="bar">${search('جست‌وجوی عضو')}</div><table class="people"><thead><tr><th>عضو</th><th>نقش</th><th>کارهای باز</th>${manage?'<th>وضعیت</th><th>آخرین ورود</th><th></th>':''}</tr></thead><tbody>${a.map(p=>{const w=db.tasks.filter(t=>t.uid===p.id&&t.state!==2),can=manage&&p.id!==me.id&&p.role!=='owner'&&!(me.role==='admin'&&p.role==='admin')
+ return head('تیم',num(active().length)+' حساب فعال/دعوت‌شده',manage?'<div class="line">'+(me.role==='owner'?btn('usractivity','گزارش فعالیت','','line-btn')+btn('usraccessadmin','نقش‌ها و گروه‌ها','','line-btn'):'')+btn('usrassignment','مجوز ارجاع','','line-btn')+btn('person','دعوت عضو','plus','primary')+'</div>':'')+`<div class="bar">${search('جست‌وجوی عضو')}</div><table class="people"><thead><tr><th>عضو</th><th>نقش</th><th>کارهای باز</th>${manage?'<th>وضعیت</th><th>آخرین ورود</th><th></th>':''}</tr></thead><tbody>${a.map(p=>{const w=db.tasks.filter(t=>t.uid===p.id&&t.state!==2),can=manage&&p.id!==me.id&&p.role!=='owner'&&!(me.role==='admin'&&p.role==='admin')
  return `<tr><td><span class="line">${avatar(p.name,p.id)}<b>${esc(p.name)}</b>${p.username?`<small dir="ltr">${esc(p.username)}</small>`:''}</span></td><td>${ROLES[p.role]}</td><td><span class="line">${num(w.length)} کار</span>${bars(w,12)}</td>${manage?`<td>${st(p)}</td><td><small>${p.last?stamp(p.last):'—'}</small></td><td>${can?'<div class="line">'+btn('person:'+p.id,'مدیریت','','line-btn')+(!p.active?btn('usrtransfer:'+p.id,'انتقال کارها','','line-btn'):'')+'</div>':''}</td>`:''}</tr>`}).join('')}</tbody></table>${roles9()}`
 },
 prefs(){
@@ -1168,6 +1168,7 @@ const A={
  usrsessions(){return window.SimbaUsers?.openSessions()},
  usrtransfer(id){if(manage)return window.SimbaUsers?.openTransfer(id,{onSaved:async()=>{await load()}})},
  usrassignment(){if(manage)return window.SimbaUsers?.openAssignment()},
+ usraccessadmin(){if(me.role==='owner')return window.SimbaUsers?.openAccessAdmin()},
  usractivity(){if(me.role==='owner')return window.SimbaUsers?.openActivity({people})},
  dktab(k){if(!(k in docTabs))return;DK.tab=k;DK.category='';DK.search='';DK.results=[];DK.searching=false;DK.searchError='';DK.seq++;refreshDocChrome()},
  'dktree-toggle'(){DK.mobileTree=!DK.mobileTree;refreshDocChrome()},

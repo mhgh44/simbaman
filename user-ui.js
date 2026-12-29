@@ -141,5 +141,61 @@ async function openAssignment(){
  },'primary'));box.append(controls);m.main.append(box);controls.firstChild.focus()}
  await load()
 }
-window.SimbaUsers={openSessions,openActivity,openTransfer,openAssignment};
+async function openAccessAdmin(){
+ const m=modal('نقش‌ها و گروه‌ها','نقش‌های آزموده‌شده قابل تخصیص هستند؛ سیاست عمومی و مسیرهای بررسی‌نشده هنوز بسته‌اند.');
+ let data=null,tab='group',busy=false;
+ const nav=el('div','usr-actions'),content=el('div','usr-content-admin');
+ for(const [k,t] of [['group','گروه‌ها'],['role','تعریف نقش‌ها'],['assign','تخصیص نقش'],['effective','دسترسی مؤثر']])nav.append(b(t,()=>{tab=k;render()}))
+ m.main.append(nav,content);
+ const label=(title,x)=>{const a=el('label','usr-transfer-field');a.append(el('span','usr-muted',title),x);return a};
+ const roles={owner:'مالک',admin:'مدیر',manager:'سرپرست',member:'عضو',viewer:'مشاهده‌گر',guest:'مهمان'};
+ const actions={view:'مشاهده',create:'ایجاد',edit:'ویرایش',delete:'حذف',restore:'بازیابی',assign:'ارجاع',status:'تغییر وضعیت',comment:'نظر',upload:'بارگذاری',download:'دریافت',export:'خروجی',share:'اشتراک',manage_permissions:'مدیریت مجوز',execute:'اجرا'};
+ function confirm(d,text){if(busy)return;content.querySelector('.usr-confirm')?.remove();const box=el('section','usr-confirm');box.append(el('p','',text));const row=el('div','usr-actions');row.append(b('انصراف',()=>box.remove()),b('تأیید',async()=>{if(busy)return;busy=true;box.inert=true;try{await req('/access-admin',d);await load();setStatus(m,'ذخیره شد.')}catch(e){setStatus(m,e.message,true);box.inert=false}finally{busy=false}},'primary'));box.append(row);content.append(box);row.firstChild.focus()}
+ function editor(kind,item){
+  const name=el('input'),desc=el('textarea'),base=el('select'),perm=el('div','usr-access-perms');
+  name.maxLength=120;name.value=item?.name||'';desc.maxLength=500;desc.value=item?.description||'';desc.rows=2;
+  for(const k of ['manager','member','viewer','guest'])base.append(new Option(roles[k],k));base.value=item?.base_role||'member';base.disabled=!!item;
+  let chosen=new Set(item?.actions||data.native_ceilings[base.value]||[]);
+  function perms(){perm.replaceChildren();if(kind!=='role')return;for(const k of data.native_ceilings[base.value]||[]){const c=el('input');c.type='checkbox';c.checked=chosen.has(k);c.onchange=()=>c.checked?chosen.add(k):chosen.delete(k);const l=el('label','usr-transfer-row');l.append(c,el('span','',actions[k]||k));perm.append(l)}}
+  base.onchange=()=>{chosen=new Set(data.native_ceilings[base.value]);perms()};perms();
+  content.replaceChildren(label('نام',name),label('توضیح',desc));if(kind==='role')content.append(label('نقش پایه',base),perm)
+  const buttons=el('div','usr-actions');buttons.append(b('بازگشت',render),b('ذخیره',()=>{if(!name.value.trim())return setStatus(m,'نام لازم است.',true);const d={kind,op:item?'edit':'create',name:name.value,description:desc.value};if(item)Object.assign(d,{id:item.id,revision:item.revision});if(kind==='role')Object.assign(d,{base_role:base.value,actions:[...chosen]});confirm(d,'تعریف '+(kind==='role'?'نقش پیش‌نویس':'گروه')+' ذخیره شود؟')},'primary'));content.append(buttons)
+ }
+ function members(g){content.replaceChildren(el('h3','',g.name));const list=el('div','usr-access-perms');for(const uid of g.members){const u=data.users.find(x=>x.id===uid);if(!u)continue;const row=el('div','usr-row');row.append(el('span','',u.name),b('حذف عضویت',()=>confirm({kind:'group',op:'remove_member',id:g.id,revision:g.revision,uid},'عضویت '+u.name+' حذف شود؟')));list.append(row)}content.append(list);
+  const sel=el('select');for(const u of data.users)if(u.active===1&&!g.members.includes(u.id)&&!['owner','admin'].includes(u.role))sel.append(new Option(u.name,String(u.id)));content.append(label('عضو جدید',sel));const bar=el('div','usr-actions');bar.append(b('بازگشت',render),b('افزودن عضو',()=>{if(sel.value)confirm({kind:'group',op:'add_member',id:g.id,revision:g.revision,uid:Number(sel.value)},'عضو انتخابی اضافه شود؟')},'primary'));content.append(bar)
+ }
+ async function effective(sel,host){host.replaceChildren();if(!sel.value)return;try{const d=await req('/access-effective?uid='+encodeURIComponent(sel.value));if(!host.isConnected)return;host.append(el('p','usr-muted','نقش پایه: '+roles[d.native_role]+' · گروه‌ها: '+(d.groups.map(x=>x.name).join('، ')||'بدون گروه')));for(const [k,v] of Object.entries(d.workspace))host.append(details(actions[k]||k,v.allowed?'مجاز':'غیرمجاز'))}catch(e){if(host.isConnected)setStatus(m,e.message,true)}}
+ function assignRole(){
+  const user=el('select'),role=el('select'),previewHost=el('section','usr-role-preview'),read=b('پیش‌نمایش مجوزها',preview,'primary');
+  for(const u of data.users)if(u.active===1&&!['owner','admin'].includes(u.role)&&(data.certified_bases||[]).includes(u.role))user.append(new Option(u.name+' · '+roles[u.role],String(u.id)));
+  content.append(label('کاربر',user),label('نقش جدید',role),read,previewHost);
+  function options(){
+   previewHost.replaceChildren();role.replaceChildren(new Option('نقش پایه (بدون نقش سفارشی)',''));const u=data.users.find(x=>String(x.id)===user.value);if(!u){read.disabled=true;return}
+   const permitted=new Set(data.certified_actions||[]),current=data.role_users.find(x=>x.uid===u.id);
+   for(const r of data.roles)if(r.active&&r.base_role===u.role&&r.actions.includes('view')&&r.actions.every(x=>permitted.has(x))&&(!r.actions.some(x=>x==='assign'||x==='status')||r.actions.includes('edit')))role.append(new Option(r.name,r.id));
+   if(current&&Array.from(role.options).some(o=>o.value===current.role_id))role.value=current.role_id;
+   read.disabled=false
+  }
+  user.onchange=options;role.onchange=()=>previewHost.replaceChildren();options()
+  async function preview(){previewHost.replaceChildren();read.disabled=true;try{
+   const uid=Number(user.value),rid=role.value||null,d=await req('/access-admin',{kind:'role',op:'assign_preview',uid,role_id:rid});
+   if(!previewHost.isConnected||Number(user.value)!==uid||(role.value||null)!==rid)return;
+   previewHost.append(el('h3','','پیش‌نمایش برای '+d.user),el('p','usr-muted','نقش پایه: '+roles[d.base_role]+' · نقش انتخابی: '+d.role_name));
+   const grid=el('div','usr-access-perms');
+   for(const [k,v] of Object.entries(d.effective||{}))grid.append(details(actions[k]||k,v.allowed?'مجاز':'غیرمجاز'));previewHost.append(grid);
+   for(const text of d.limitations||[])previewHost.append(el('p','usr-muted',text));
+   previewHost.append(el('p','usr-muted','پس از ذخیره، نشست‌های قبلی کاربر پایان می‌یابد و باید دوباره وارد شود.'));
+   const save=b('تأیید و تخصیص نقش',()=>confirm({kind:'role',op:'assign',uid:d.uid,role_id:d.role_id,expected_role:d.current_role,role_revision:d.role_revision,confirmed:true},'نقش '+d.role_name+' برای '+d.user+' اعمال شود؟'),'primary');
+   save.disabled=d.current_role===d.role_id;previewHost.append(save)
+  }catch(e){setStatus(m,e.message,true)}finally{read.disabled=false}}
+ }
+ function render(){if(!data)return;content.replaceChildren();if(tab==='assign'){assignRole();return}if(tab==='effective'){const sel=el('select'),host=el('div');for(const u of data.users)if(u.active===1)sel.append(new Option(u.name,String(u.id)));content.append(label('کاربر',sel),host);sel.onchange=()=>effective(sel,host);effective(sel,host);return}
+  const kind=tab;content.append(b(kind==='group'?'گروه جدید':'نقش پیش‌نویس جدید',()=>editor(kind),'primary'));for(const item of kind==='group'?data.groups:data.roles){
+   const row=el('section','usr-session'),title=el('strong','',item.name);row.append(title,el('small','usr-muted',item.active?'فعال (تعریف)': 'غیرفعال'));if(kind==='role')row.append(el('p','usr-muted','نقش پایه: '+roles[item.base_role]+' · فقط مجوزهای آزموده‌شده قابل تخصیص‌اند.'));
+   const controls=el('div','usr-actions');const edit=b('ویرایش',()=>editor(kind,item)),toggle=b(item.active?'غیرفعال‌کردن':'فعال‌کردن تعریف',()=>confirm({kind,op:item.active?'disable':'enable',id:item.id,revision:item.revision},'وضعیت تعریف تغییر کند؟'));if(kind==='role'&&data.role_users.some(x=>x.role_id===item.id)){edit.disabled=toggle.disabled=true;row.append(el('small','usr-muted','ابتدا کاربران این نقش را منتقل کنید.'))}controls.append(edit,toggle);if(kind==='group'&&item.active)controls.append(b('اعضا ('+item.members.length+')',()=>members(item)));row.append(controls);content.append(row)
+  }}
+ async function load(){try{data=await req('/access-admin');if(m.d.open)render()}catch(e){setStatus(m,e.message,true)}}
+ await load()
+}
+window.SimbaUsers={openSessions,openActivity,openTransfer,openAssignment,openAccessAdmin};
 })();

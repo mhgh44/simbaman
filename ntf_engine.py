@@ -130,8 +130,11 @@ def policy(c,u,kind,eid,project=None):
 def authorized(c,uid,kind,eid,source_project=None):
     u=actor(c,uid)
     if not u:return False
-    if kind=='personal':return eid==''
+    import user_enforce as ue
+    protected=ue.engaged(c,u)
+    if kind=='personal':return eid=='' and not protected
     if kind=='meeting':
+        if protected:return False
         try:
             import calendar_module
             return bool(calendar_module.meeting_access(c,uid,eid))

@@ -43,6 +43,10 @@ def ensure(c):
     hooks.ensure(c)
 def project_ok(c,u,p,action='execute'):
     a=ua.actor(c,u)
+    # Policies are incomplete for all automation trigger snapshots/adapters.
+    # Until audited, never execute a restricted actor's queued rule.
+    import user_enforce as ue
+    if ue.engaged(c,a):return False
     import task_planning
     if task_planning.is_archived(c,p):return False
     return a['role'] in tasks.WRITE and ua.allowed(c,a,'project',str(p),action=action,project=p,base_allowed=ua.native_project_allowed(c,a,p))
@@ -250,6 +254,7 @@ def step(c):
 def apply_task(c,u,r,act,current):
     import copy,hashlib,task_core,task_assignment as assignment
     p=r['project'];typ=act['type']
+    if not project_ok(c,u,p):raise PermissionError()
     if typ in ('task.create','task.subtask'):
         if typ=='task.subtask' and (not current or not task_ok(c,u,current['id'],p,'edit')):raise PermissionError()
         if not ua.allowed(c,u,'project',str(p),action='create',project=p,base_allowed=ua.native_project_allowed(c,u,p)):raise PermissionError()

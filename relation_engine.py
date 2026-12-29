@@ -89,6 +89,14 @@ def _extra(c,u,k,i,action,project='',sheet=None,document=None):
         if e.name!='user_access':raise
         return True
     # The USR layer is an additional ceiling, never a substitute for native ACL.
+    import user_enforce as ue
+    if ue.engaged(c,u):
+        if k=='task':return ue.task(c,u,i,action)
+        if k in ('document','block'):return ue.document(c,u,document or i,action)
+        if k=='project':return ue.project(c,u,i,action)
+        if k=='sheet':return ue.sheet(c,u,i,action)
+        if k=='record':return ue.record(c,u,sheet,i,action)
+        if k=='field':return ue.column(c,u,sheet,i,action)
     if k in ('block','user'):return True  # native team/user scope or checked parent document scope
     k={'document':'doc','field':'column'}.get(k,k)
     return bool(user_access.allowed(c,u,k,i,action=action,project=project or None,sheet=sheet,document=document,base_allowed=True))
@@ -109,6 +117,13 @@ class Resolver:
         key=(sid,fid,p)
         if key not in self.field_cache:self.field_cache[key]=_extra(self.c,self.u,'field',fid,'view',p,sheet=sid)
         return self.field_cache[key]
+    def edge_field_allowed(self,sid,fid,p):
+        # Native relation edges resolve and authorize both record endpoints first.
+        # Authorizing the declared relation field here never exposes raw cells.
+        import user_enforce as ue
+        import user_access as ua
+        if not ue.engaged(self.c,self.u):return self.field_allowed(sid,fid,p)
+        return bool(ue.sheet(self.c,self.u,sid) and self.c.execute("SELECT 1 FROM sheet_fields s LEFT JOIN wb_field w ON w.sheet=s.sheet AND w.field=s.field_key WHERE s.sheet=%s AND s.field_key=%s AND coalesce(w.type,s.field_type)='relation'",(sid,fid)).fetchone() and ua.allowed(self.c,self.u,'column',fid,'view',project=p,sheet=sid,base_allowed=True))
     def get(self,r,write=False,archived=False):
         key=(r,write,archived)
         if key in self.cache:return self.cache[key]
@@ -210,7 +225,7 @@ def _visibility(res,e,write=False,archived=False):
     if not left or not right:return None
     if e['native'] and e['type']=='native_record':
         fields=[x.split(':',1)[1] for x in e['origin'].split('|') if x.startswith('workbook.field:')]
-        if not any(res.c.execute('SELECT 1 FROM sheet_fields WHERE sheet=%s AND field_key=%s',(a[1],f)).fetchone() and res.field_allowed(a[1],f,left['project']) for f in fields):return None
+        if not any(res.c.execute('SELECT 1 FROM sheet_fields WHERE sheet=%s AND field_key=%s',(a[1],f)).fetchone() and res.edge_field_allowed(a[1],f,left['project']) for f in fields):return None
     return (left,right)
 def _pack(res,e,root=None,archived=False):
     sides=_visibility(res,e,archived=archived)

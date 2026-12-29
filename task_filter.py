@@ -4,6 +4,7 @@ from decimal import Decimal,InvalidOperation
 from zoneinfo import ZoneInfo
 from psycopg.types.json import Jsonb
 import task_core as core,task_planning as planning,user_access,workbook_types as types
+import user_enforce as ue
 TZ=ZoneInfo('Asia/Tehran')
 MISSING=object()
 BASE_FIELDS={'title':'text','creator':'person','assigner':'person','assignee':'person','created':'date','completed':'date','start':'date','due':'date','end':'date','overdue':'bool','open':'bool','semantic':'choice','status':'choice','type':'choice','priority':'choice','tags':'array','project':'choice'}
@@ -42,7 +43,7 @@ def metainfo(c,a):
     projects=project_visibility(c,a)
     people=[dict(r) for r in c.execute('SELECT id,name FROM users WHERE active=1 ORDER BY name,id')] if a['role']!='guest' else [{'id':a['id'],'name':a['name']}]
     fields={}
-    if a['role']!='guest':
+    if a['role']!='guest' and not ue.engaged(c,a):
         for f in c.execute('SELECT id,project,label,kind,settings,active FROM simba_task_field_def WHERE active ORDER BY label,id'):
             pid=str(f['project'] or '')
             if pid and pid not in projects:continue
@@ -218,7 +219,7 @@ def query(c,u,raw,clock=None):
         parent=native.get(r['parent']) if r['meta_id'] and not r['deleted'] and r['meta_project']==pid else None
         if parent is not None and core._project(parent)!=pid:parent=None
         parents=(('task',parent['id']),) if parent else ()
-        if not workspace_allowed:continue
+        if not workspace_allowed or ue.engaged(c,a) and not ue.task_payload(c,a,t):continue
         if task_policy and not user_access.allowed(c,a,'task',r['id'],project=pid,base_allowed=True,parents=parents):continue
         if parent and task_policy and not user_access.allowed(c,a,'subtask',r['id'],project=pid,base_allowed=True,parents=parents):continue
         visible.append((r,parent))

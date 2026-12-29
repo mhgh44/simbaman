@@ -6,8 +6,17 @@ from urllib.parse import parse_qs,urlsplit
 import user_access as ua
 import user_lifecycle
 import task_assignment
-ROUTES={'/user-sessions','/user-activity','/user-transfer','/assignment-targets','/assignment-policy'}
+import access_admin
+ROUTES={'/user-sessions','/user-activity','/user-transfer','/assignment-targets','/assignment-policy','/access-admin','/access-effective'}
 def handle(h,c,u,path,d,current_token):
+    if path=='/access-effective' and h.command=='GET':
+        q=parse_qs(urlsplit(h.path).query,keep_blank_values=True)
+        return h.send(access_admin.effective(c,u,int(q.get('uid',['0'])[0])))
+    if path=='/access-admin':
+        if h.command=='GET':return h.send(access_admin.overview(c,u))
+        if h.command=='POST':
+            result=access_admin.action(c,u,d);c.commit();return h.send(result)
+        return h.send(None,404)
     if path=='/assignment-policy':
         if h.command=='GET':return h.send(task_assignment.overview(c,u))
         if h.command=='POST':

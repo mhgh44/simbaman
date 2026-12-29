@@ -25,31 +25,60 @@ def ground(q,value):
     v=assistant.norm(value)
     return bool(v and v in q)
 def exact(c,u,kind,value,q,project=''):
+    """Resolve current-text aliases against *all* authorized exact titles.
+    Search results can be paginated/nested and include content matches; they are
+    never an identity contract. Only stable IDs or a unique exact title qualify.
+    """
     if not isinstance(value,str) or not ground(q,value):raise A.Clarify()
-    norm=assistant.norm(value)
-    if kind=='task':
-        rows=A.read(c,u,'task.search',{'q':value})['items']
-        matches=[x for x in rows if assistant.norm(x['title'])==norm]
-        if len(matches)==1:return matches[0]['id']
-        if len(matches)>1:raise A.Clarify('چند کار با همین عنوان وجود دارد؛ شناسه را مشخص کنید.')
-        A.read(c,u,'task.detail',{'id':value});return value
-    if kind in ('project','sheet'):
-        rows=A.read(c,u,kind+'.list',{})['items']
-        matches=[x for x in rows if assistant.norm(x['title'])==norm or str(x['id'])==value]
-        if len(matches)!=1:raise A.Clarify()
-        return str(matches[0]['id'])
+    norm=assistant.norm(value);a=A.actor(c,u)
     if kind=='member':
-        rows=A.read(c,u,'member.list',{'project':project})['items']
-        matches=[x for x in rows if assistant.norm(x['name'])==norm or str(x['id'])==value]
-        if len(matches)!=1:raise A.Clarify()
-        return matches[0]['id']
-    if kind=='doc':
-        rows=A.read(c,u,'doc.search',{'q':value})['items']
-        ids={x.get('id') for x in rows if str(x.get('id'))==value or assistant.norm(x.get('title',''))==norm}
-        ids.discard(None)
-        if len(ids)==1:return str(next(iter(ids)))
-        return A.ident(value)
-    return A.ident(value)
+        p=A._project(c,a,project)
+        if a['role']=='guest':raise A.Clarify()
+        # Explicit active ID wins; otherwise inspect every exact authorized name.
+        if value.isascii() and value.isdigit() and len(value)<=19 and int(value)<=2**63-1:
+            candidate=int(value)
+            if str(candidate)==value and A.task_core._member(c,p,candidate,guest=True):return candidate
+        rows=c.execute('SELECT id,name FROM users WHERE active=1')
+        matches=[]
+        for r in rows:
+            if assistant.norm(r['name'])!=norm:continue
+            if not A.task_core._member(c,p,r['id'],guest=True):continue
+            matches.append(r['id'])
+            if len(matches)>1:raise A.Clarify('نام یکتا نیست؛ شناسه را مشخص کنید.')
+        if len(matches)==1:return matches[0]
+        raise A.Clarify()
+    if kind in ('task','project','sheet','doc'):
+        canonical={'doc':'document'}.get(kind,kind);res=A.rel.Resolver(c,a)
+        def allowed(i):
+            try:
+                # The Resolver applies project + object ACL and active/archive
+                # policy. Canonical helpers re-check the kind-specific ceiling.
+                if not res.get((canonical,'',i)):return False
+                if kind=='doc':A._doc(c,a,i)
+                elif kind=='task':A._task(c,a,i)
+                elif kind=='sheet':A._sheet(c,a,i)
+                else:A._project(c,a,i)
+                return True
+            except (PermissionError,ValueError,TypeError,KeyError):return False
+        # A stable ID is only returned after verifying the same native scope.
+        if A.ID.fullmatch(value) and (kind!='project' or value.isdigit()) and allowed(value):return value
+        if kind=='project':
+            rows=[dict(id=i,title=r['title']) for i,r in res.projects.items() if res.project_allowed(i)]
+        else:
+            dbkind={'task':'tasks','doc':'docs','sheet':'sheets'}[kind]
+            projects=[i for i in res.projects if res.project_allowed(i)]+['']
+            # Compare titles only, before loading any authorized object details.
+            # Do not stop at UI search pagination; duplicates can occur later.
+            rows=c.execute("SELECT id,title FROM entities WHERE kind=%s AND coalesce(payload->>'project','')=ANY(%s)",(dbkind,projects))
+        ids=[]
+        for r in rows:
+            i=str(r['id'])
+            if assistant.norm(r['title'])==norm and allowed(i):
+                ids.append(i)
+                if len(ids)>1:raise A.Clarify('چند مورد با همین عنوان وجود دارد؛ شناسه را مشخص کنید.')
+        if len(ids)==1:return ids[0]
+        raise A.Clarify()
+    raise A.Clarify()
 def enum_ground(q,v,labels):
     if type(v) is not int or v not in labels or not any(ground(q,x) for x in labels[v]):raise A.Clarify()
     return v

@@ -111,6 +111,8 @@ def mark_access_revoked(c,uid):
       ON CONFLICT(uid) DO UPDATE SET event_id=greatest(simba_access_cutoff.event_id,excluded.event_id),changed_at=excluded.changed_at""",(uid,now(),uid))
     for tbl in ('ai_plan','ai_jobs'):
         if c.execute("SELECT to_regclass(%s) AS present",(tbl,)).fetchone()['present']:c.execute("DELETE FROM "+tbl+" WHERE uid=%s",(uid,))
+    if c.execute("SELECT to_regclass('ai_tool_proposal') AS present").fetchone()['present']:
+        c.execute("UPDATE ai_tool_proposal SET state='rejected',decided=%s WHERE uid=%s AND state='pending'",(now(),uid))
     c.execute("UPDATE events SET status='local' WHERE uid=%s AND status='queued'",(uid,))
 def revoke_all(c,uid):
     mark_access_revoked(c,uid)
@@ -225,6 +227,15 @@ def policy_action(c,u,d,scope):
                 VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(kind,entity,action,subject_kind,subject) DO UPDATE SET effect=excluded.effect,created_by=excluded.created_by,created_at=excluded.created_at""",(kind,entity,action,sk,sub,effect,a['id'],now()))
         else:c.execute('DELETE FROM simba_access_rule WHERE kind=%s AND entity=%s AND action=%s AND subject_kind=%s AND subject=%s',(kind,entity,action,sk,sub))
     else:require(False)
+    # Conservative invalidation: a change may revoke an inherited or group
+    # right; clear all potentially affected non-owner sessions and queued data.
+    if op=='restrict':affected=[r['id'] for r in c.execute("SELECT id FROM users WHERE active=1 AND role<>'owner' ORDER BY id")]
+    elif sk=='user':affected=[int(sub)]
+    elif sk=='group':affected=[r['uid'] for r in c.execute("SELECT m.uid FROM simba_access_group_member m JOIN users u ON u.id=m.uid WHERE m.group_id=%s AND u.role<>'owner' ORDER BY m.uid",(sub,))]
+    elif sub in ROLES:affected=[r['id'] for r in c.execute("SELECT id FROM users WHERE active=1 AND role=%s AND role<>'owner' ORDER BY id",(sub,))]
+    else:affected=[r['uid'] for r in c.execute("SELECT uid FROM simba_access_role_user WHERE role_id=%s ORDER BY uid",(sub,))]
+    for uid in affected:revoke_all(c,uid)
+    c.execute('UPDATE workspace SET rev=rev+1 WHERE id=1')
     audit(c,a['id'],'policy.'+op,kind,entity,changes={'permission':action})
     return {'ok':True}
 def overview(c,u):
@@ -290,8 +301,21 @@ TASK_VISIBLE_SQL="""(u.active=1 AND
  OR (u.role<>'guest' AND (t.project IS NULL OR EXISTS(SELECT 1 FROM projects p0 WHERE p0.id=t.project AND
   (NOT p0.restricted OR u.role IN ('owner','admin') OR EXISTS(SELECT 1 FROM project_members pm WHERE pm.project=p0.id AND pm.uid=u.id)))))))"""
 def assigned_tasks(c,uid,open_only=True):
-    return [r['payload'] for r in c.execute("SELECT e.payload FROM entities e JOIN task_index t ON t.id=e.id JOIN users u ON u.id=t.assignee WHERE e.kind='tasks' AND t.assignee=%s AND "+TASK_VISIBLE_SQL+(" AND t.status<>2" if open_only else "")+" ORDER BY e.position",(uid,))]
+    rows=[r['payload'] for r in c.execute("SELECT e.payload FROM entities e JOIN task_index t ON t.id=e.id JOIN users u ON u.id=t.assignee WHERE e.kind='tasks' AND t.assignee=%s AND "+TASK_VISIBLE_SQL+(" AND t.status<>2" if open_only else "")+" ORDER BY e.position",(uid,))]
+    import user_enforce as ue
+    return [ue.scrub_task(c,uid,t) for t in rows if ue.task_payload(c,uid,t)] if ue.engaged(c,uid) else rows
 def project_summary(c,uid):
+    import user_enforce as ue
+    if ue.engaged(c,uid):
+        grouped={}
+        for t in assigned_tasks(c,uid,False):
+            p=str(t.get('project') or '')
+            title='کارهای من' if ua.actor(c,uid)['role']=='guest' else 'بدون پروژه'
+            if p and ua.actor(c,uid)['role']!='guest':
+                r=c.execute('SELECT title FROM projects WHERE id=%s',(int(p),)).fetchone()
+                if r:title=r['title']
+            g=grouped.setdefault(title,{'title':title,'total':0,'done':0});g['total']+=1;g['done']+=int(t['state']==2)
+        return [grouped[k] for k in sorted(grouped)[:25]]
     return list(c.execute("""SELECT CASE WHEN u.role='guest' THEN 'کارهای من' ELSE coalesce(p.title,'بدون پروژه') END AS title,
       count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN users u ON u.id=t.assignee
       LEFT JOIN projects p ON p.id=t.project WHERE t.assignee=%s AND """+TASK_VISIBLE_SQL+" GROUP BY 1 ORDER BY 1 LIMIT 25",(uid,)))
@@ -316,4 +340,9 @@ def delivery_event(c,uid,event,chat=None,endpoint=None):
         row=c.execute("""SELECT e.id FROM events e JOIN phone_subs s ON s.uid=e.uid JOIN phone_jobs j ON j.endpoint=s.endpoint AND j.event=e.id
           WHERE e.uid=%s AND e.id=%s AND s.endpoint=%s AND NOT e.dismissed AND """+EVENT_VISIBLE_SQL,(uid,event,endpoint)).fetchone()
     else:require(False)
+    if row:
+        import user_enforce as ue
+        if ue.engaged(c,uid):
+            e=c.execute('SELECT side,task FROM events WHERE id=%s AND uid=%s',(event,uid)).fetchone()
+            if not e or e['task'] is not None and not ue.task(c,uid,e['task']) or e['task'] is None and e['side'] in ('bot','note'):return None
     return dict(row) if row else None

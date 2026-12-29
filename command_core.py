@@ -1,4 +1,5 @@
 import user_access as ua
+import user_enforce as ue
 import json,datetime as dt
 import bridge,flow,assistant,project_hub
 COMMANDS={
@@ -36,6 +37,8 @@ def validate(command,args):
     return True
 def execute(c,uid,command,args):
     if not c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(uid,)).fetchone():return 'مجوز دسترسی ندارید.'
+    if ue.engaged(c,uid) and command not in ('task.list','project.summary'):
+        return 'این فرمان برای محدوده دسترسی فعلی قابل اجرا نیست.'
     if COMMANDS[command][2]:
         ops=args['operations'] if command=='batch.propose' else [dict(command=command,arguments=args)]
         return flow.plan_batch(c,uid,ops)

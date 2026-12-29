@@ -1,3 +1,4 @@
+import user_enforce as ue
 import doc_assets
 """Scoped knowledge APIs: comments/mentions, block search and storage accounting."""
 import json,re,html,hashlib,base64,datetime
@@ -22,6 +23,7 @@ def scope(db,u,doc_id,write=False,active=False):
     if u['role']=='guest' or write and u['role'] not in ('owner','admin','member','manager'):raise PermissionError()
     e=db.execute("SELECT id,title,payload FROM entities WHERE kind='docs' AND id=%s",(doc_id,)).fetchone()
     if not e or str(e['payload'].get('project','')) not in ({str(p['id']) for p in sync.project_list(db,u)}|{''}):raise PermissionError()
+    if ue.engaged(db,u) and not ue.document(db,u,doc_id,'edit' if write else 'view'):raise PermissionError()
     if active:
         import doc_tree
         if not doc_tree.is_active(db,doc_id):raise PermissionError()
@@ -177,14 +179,19 @@ def search_docs(db,u,q,project=None):
     if project is not None:
         if str(project) not in allowed:raise PermissionError()
         allowed={str(project)}
+    protected=ue.engaged(db,u)
+    visible=[]
+    if protected:
+        for x in db.execute("SELECT id FROM entities WHERE kind='docs' AND coalesce(payload->>'project','')=ANY(%s)",(list(allowed),)):
+            if ue.doc_content(db,u,x['id']):visible.append(x['id'])
     # Full content index is trusted only when its saved prefix matches canonical body.
     candidates=db.execute("""SELECT e.id,e.title,coalesce(e.payload->>'project','') AS project,coalesce(e.payload->>'body','') AS body,
 CASE WHEN ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
 AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE coalesce(e.payload->>'body','') END AS searchable,
 (n.rev=s.rev AND s.source='native' AND left(s.content,50000)=coalesce(e.payload->>'body','')) AS verified_native
 FROM entities e LEFT JOIN document_search s ON s.doc=e.id LEFT JOIN native_doc_blocks n ON n.doc=e.id LEFT JOIN editor_documents l ON l.doc=e.id
-WHERE e.kind='docs' AND coalesce(e.payload->>'project','')=ANY(%s) AND strpos(lower(translate(CASE WHEN ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
-AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE coalesce(e.payload->>'body','') END,'يك‌۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','یک 01234567890123456789')),%s)>0 ORDER BY e.position LIMIT 60""",(list(allowed),q))
+WHERE e.kind='docs' AND coalesce(e.payload->>'project','')=ANY(%s) AND (%s OR e.id=ANY(%s)) AND strpos(lower(translate(CASE WHEN ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
+AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE coalesce(e.payload->>'body','') END,'يك‌۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','یک 01234567890123456789')),%s)>0 ORDER BY e.position LIMIT 60""",(list(allowed),not protected,visible,q))
     results=[]
     def snippet(t):
         norm=normalize(t);i=norm.find(q)
