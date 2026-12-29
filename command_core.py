@@ -1,5 +1,5 @@
 import json,datetime as dt
-import bridge,flow,assistant
+import bridge,flow,assistant,project_hub
 COMMANDS={
  'form.draft':('پیشنهاد فقط برای فرم وب؛ عنوان، موعد، شناسه مسئول و پروژه، اولویت و ساعت یادآوری؛ بدون ایجاد وظیفه',('title','due','assignee','project','level','remind','text'),False),
  'batch.propose':('پیشنهاد چند عملیات تغییردهنده، با تأیید یکجای کاربر؛ operations',('operations',),True),
@@ -47,7 +47,7 @@ def execute(c,uid,command,args):
         rows=c.execute("SELECT CASE WHEN u.role='guest' THEN 'کارهای من' ELSE coalesce(p.title,'بدون پروژه') END AS title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN users u ON u.id=t.assignee LEFT JOIN projects p ON p.id=t.project WHERE t.assignee=%s GROUP BY 1 ORDER BY 1 LIMIT 25",(uid,))
         return '\n'.join(f"{r['title']} • {r['done']} از {r['total']} انجام شده" for r in rows) or 'وظیفه‌ای به شما سپرده نشده است.'
     if command=='reminder.list':
-        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s ORDER BY ts LIMIT 15",(uid,)).fetchall()
+        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
         return '\n'.join(dt.datetime.fromtimestamp(r['ts'],assistant.TZ).strftime('%Y-%m-%d %H:%M')+' • '+r['text'][:150] for r in rows) or 'یادآوری فعالی ندارید.'
     if command=='reminder.create':return flow.plan_reminder(c,uid,args['title'],args['when'])
     return flow.plan(c,uid,dict(action=command.split('.')[1],title=args['title'],due=args.get('due','')))

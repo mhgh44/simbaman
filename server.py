@@ -9,6 +9,7 @@ import native_docs
 import quick_assist
 import team_ai
 import workbook
+import project_hub
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -24,6 +25,7 @@ with connect() as db:
     native_docs.ensure(db)
     team_ai.ensure(db)
     workbook.ensure(db)
+    project_hub.ensure(db)
     workbook.optimize_projection(db)
     workbook.optimize_cell_patch(db)
 def sha(t):return hashlib.sha256(t.encode()).hexdigest()
@@ -176,6 +178,21 @@ class App(BaseHTTPRequestHandler):
         role=u['role']
         if path in ('/workbook','/workbook-action','/workbook-record','/workbook-export','/workbook-file'):
             return workbook.handle(self,db,u,path,d)
+        if path=='/project-reminders':
+            try:
+                if self.command=='GET':
+                    from urllib.parse import parse_qs
+                    result=project_hub.get(db,u,parse_qs(urlsplit(self.path).query).get('id',[''])[0])
+                elif self.command=='POST':
+                    result=project_hub.act(db,u,d)
+                    db.commit()
+                else:return self.send(None,404)
+                return self.send(result)
+            except PermissionError:
+                db.rollback();return self.send(None,403)
+            except (ValueError,TypeError,KeyError,OverflowError):
+                db.rollback();return self.send(None,400)
+
         if path=='/doc-find':
             check(self.command=='POST' and role!='guest',403)
             q=d.get('q');check(validstr(q,120))
@@ -452,7 +469,7 @@ class App(BaseHTTPRequestHandler):
                 db.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
                 db.execute('DELETE FROM grants WHERE uid=%s',(uid,))
                 db.execute('DELETE FROM phone_subs WHERE uid=%s',(uid,))
-                sync.unlink(db,uid)
+                sync.unlink(db,uid,disconnect_ai=True)
                 db.execute('UPDATE users SET active=0,invite=NULL,expires=NULL WHERE id=%s',(uid,))
                 db.execute('DELETE FROM sessions WHERE uid=%s',(uid,))
             elif op=='enable':

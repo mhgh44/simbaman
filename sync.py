@@ -1,6 +1,6 @@
 import voice_core
 import bridge
-import assistant,flow,team_ai
+import assistant,flow,team_ai,project_hub
 import datetime as dt,time,json,secrets,hashlib,threading,urllib.request,re,logging,os
 from zoneinfo import ZoneInfo
 TZ=ZoneInfo('Asia/Tehran')
@@ -88,6 +88,11 @@ def changed(c,old,new,actor):
         c.execute("UPDATE events SET status='local' WHERE task=%s AND status='queued'",(k,))
 def fire(c):
     for r in c.execute('SELECT * FROM reminders WHERE ts<=%s',(now(),)).fetchall():
+        # Project-only reminders are not delivered after membership/account loss
+        # or project removal. Personal and task-originated reminders are unchanged.
+        if r.get('project') is not None and r['task'] is None and r['extra_task'] is None and not project_hub.can_access(c,r['uid'],r['project']):
+            c.execute('DELETE FROM reminders WHERE id=%s',(r['id'],))
+            continue
         emit(c,r['uid'],'یادآوری • '+r['text'],task=r['task'] or r['extra_task'])
         if r['period']:
             interval=r['period']*86400
@@ -170,19 +175,22 @@ def message(c,uid,text,side,local=False,record=True):
         rows=c.execute("SELECT text,side FROM events WHERE uid=%s AND side IN ('bale','web') ORDER BY id DESC LIMIT 10 OFFSET 1",(uid,)).fetchall()
         ans='\n'.join(('بله' if r['side']=='bale' else 'سیمبا')+' • '+r['text'][:250] for r in reversed(rows)) or 'پیام قبلی ندارید.'
     elif cmd in ('یادآوری ها','/reminders'):
-        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s ORDER BY ts LIMIT 15",(uid,)).fetchall()
+        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
         ans='\n'.join(dt.datetime.fromtimestamp(r['ts'],TZ).strftime('%Y-%m-%d %H:%M')+' • '+r['text'][:150] for r in rows) or 'یادآوری فعالی ندارید.'
     elif cmd in ('آخرین پیام' ,'پیام قبلی'):
         prev=c.execute("SELECT text FROM events WHERE uid=%s AND side IN ('bale','web') ORDER BY id DESC LIMIT 1 OFFSET 1",(uid,)).fetchone()
         ans=prev['text'] if prev else 'پیام قبلی ندارید.'
     else:ans=assistant.answer(c,uid,cmd,tasks)
     emit(c,uid,ans,'bot')
-def unlink(c,uid):
-    team_ai.cancel(c,uid)
-    flow.clear(c,uid)
-    c.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
+def unlink(c,uid,disconnect_ai=False):
+    # Disconnecting Bale is not disconnecting the independently authenticated MCP app.
+    if disconnect_ai:
+        team_ai.cancel(c,uid)
+        flow.clear(c,uid)
+        c.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
     c.execute('DELETE FROM links WHERE uid=%s',(uid,))
     c.execute("UPDATE events SET status='local' WHERE uid=%s AND status='queued'",(uid,))
+
 def chat_page(c,uid,before=None):
     cursor=' AND e.id<%s' if before is not None else ''
     params=(uid,before) if before is not None else (uid,)
@@ -199,7 +207,7 @@ def handle(c,u,path,d,check):
         return dict(menu=assistant.KEYS,eventCount=len(bridge.hooks(c,uid)),voiceEnabled=len(bridge.hooks(c,uid,bridge.VOICE))==1,messageEnabled=len(bridge.hooks(c,uid,bridge.MESSAGE))==1,ai=flow.ready(),team_ai=team_ai.enabled(c,uid),bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
           chat=history['messages'],chat_more=history['has_more'],
           notes=rows("SELECT id,text,ts,seen,status,task FROM events WHERE uid=%s AND side='note' ORDER BY id DESC LIMIT 100"),
-          pending=rows("SELECT id,text,ts,period,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s ORDER BY ts"))
+          pending=rows("SELECT id,text,ts,period,project,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" ORDER BY ts"))
     if path=='/pair':
         check(not linked(c,uid) and c.execute('SELECT id FROM bale').fetchone())
         code=secrets.token_hex(16)
@@ -212,7 +220,7 @@ def handle(c,u,path,d,check):
         check(linked(c,uid))
         check(c.execute("UPDATE events SET status='queued',tries=0,retry=0 WHERE uid=%s AND id=%s AND side='note' AND status='failed' AND task IS NULL",(uid,d['id'])).rowcount)
     elif path=='/read':c.execute("UPDATE events SET seen=1 WHERE uid=%s AND side='note'",(uid,))
-    elif path=='/cancel':c.execute('DELETE FROM reminders WHERE uid=%s AND id=%s AND task IS NULL AND extra_task IS NULL',(uid,d['id']))
+    elif path=='/cancel':c.execute('DELETE FROM reminders WHERE uid=%s AND id=%s AND task IS NULL AND extra_task IS NULL AND '+project_hub.VISIBLE_SQL,(uid,d['id']))
     elif path=='/message':
         check(0<len(d['text'].strip())<=1500)
         message(c,uid,d['text'],'web')

@@ -72,16 +72,34 @@ const stamp=t=>near(tehranDay(t))+'، '+clock(t)
 /* ========== وضعیت برنامه ========== */
 const ROLES={owner:'مالک',admin:'مدیر',manager:'سرپرست',member:'عضو',viewer:'مشاهده‌گر',guest:'مهمان'}
 const RIGHTS={owner:'مدیریت کامل تیم، مدیران و اتصال ربات',admin:'مدیریت اعضای عادی و همهٔ محتوا',manager:'افزودن، ویرایش و حذف محتوا',member:'ایجاد و ویرایش محتوا، بدون حذف',viewer:'فقط مشاهدهٔ محتوا',guest:'فقط مشاهدهٔ وظایف ارجاع‌شده به خودش'}
-const PAGES={disk:['فضای ذخیره‌سازی','disk'],home:['امروز','sun'],projects:['پروژه‌ها','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
+const PAGES={disk:['فضای ذخیره‌سازی','disk'],home:['امروز','sun'],projects:['پروژه‌ها','folder'],project:['پروژه','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
 const STATES=['برای انجام','در حال انجام','انجام شده'],LEVELS=['عادی','مهم','فوری']
 const TYPES={text:'متن (تشخیص خودکار)',number:'عدد',url:'پیوند'} // فقط همین سه قالب را سرور می‌پذیرد
 let me,people=[],projects=[],db,base,rev,write,del,manage,page='home',feed={notes:[],chat:[],pending:[],menu:[]}
 let boardOrder='due'
 let lastUid=0,pending=[],flushing=false,down=false,later=false,toastTimer,tick=0
-const S={project:'',view:'board',quick:'all',owner:'',q:'',day:today(),week:today(),peek:'',sheet:'',sort:{},cell:null,cq:'',rows:200,doc:'',edit:false,note:'all',tab:'look',ctx:{},just:''}
-const allowed=k=>PAGES[k]&&(k!=='disk'||manage)&&!(me.role==='guest'&&['projects','sheets','docs','team'].includes(k))
+const S={project:'',hubId:'',hubMine:false,docProject:'',sheetProject:'',view:'board',quick:'all',owner:'',q:'',day:today(),week:today(),peek:'',sheet:'',sort:{},cell:null,cq:'',rows:200,doc:'',edit:false,note:'all',tab:'look',ctx:{},just:''}
+const allowed=k=>PAGES[k]&&(k!=='disk'||manage)&&!(me.role==='guest'&&['projects','project','sheets','docs','team'].includes(k))&&(k!=='project'||!!project(S.hubId))
 const find=(d,k,id)=>d[k].find(x=>x.id===id),task=id=>find(db,'tasks',id)
 const project=id=>projects.find(p=>String(p.id)===String(id||'')),projectList=()=>[['','بدون پروژه'],...projects.map(p=>[p.id,p.title])]
+const projectMatch=(item,filter)=>!filter||String(item?.project||'-')===String(filter)
+const preferredProject=kind=>{const id=page==='project'?S.hubId:page===kind?({tasks:S.project,docs:S.docProject,sheets:S.sheetProject})[kind]:'';return project(id)?String(id):''}
+const projectFilterOptions=()=>[['','همهٔ پروژه‌ها'],['-','بدون پروژه'],...projects.map(p=>[p.id,p.title])]
+const projectContentFilter=(id,value)=>projects.length?'<div class="project-content-filter"><select id="'+esc(id)+'" aria-label="فیلتر پروژه">'+opts(projectFilterOptions(),value)+'</select></div>':''
+const projectReminderCache=new Map()
+const hubReminderKey=id=>String(me?.id??'')+':'+String(id)
+function hubReminderState(id){return projectReminderCache.get(hubReminderKey(id))}
+async function loadProjectReminders(id,force=false){
+ if(!me||!project(id)||me.role==='guest')return
+ id=String(id);const uid=me.id,key=hubReminderKey(id),prior=projectReminderCache.get(key)
+ if(prior?.loading){if(force){await prior.promise;return loadProjectReminders(id,true)}return prior.promise}
+ if(prior&&!force)return
+ const entry={rows:prior?.rows||[],loading:true,error:''};projectReminderCache.set(key,entry)
+ entry.promise=(async()=>{try{const result=await api('/project-reminders?id='+encodeURIComponent(id));if(result.error)throw Error(result.error);if(!Array.isArray(result.rows))throw Error('پاسخ یادآوری‌ها معتبر نبود.');entry.rows=result.rows.filter(x=>String(x.project)===id).sort((a,b)=>a.ts-b.ts)}catch(err){entry.error=err.message||'دریافت یادآوری‌ها ناموفق بود.'}finally{entry.loading=false;if(me?.id===uid&&page==='project'&&S.hubId===id&&project(id))render()}})()
+ return entry.promise
+}
+function openProject(id,push=true){if(!me||me.role==='guest'||!project(id))return;const next=String(id);if(S.hubId!==next)S.hubMine=false;S.hubId=next;go('project',push)}
+
 // گام‌ها در فیلد متنی steps، هر مورد یک خط؛ مورد انجام‌شده با [x] شروع می‌شود
 const steps=t=>(t.steps||'').split('\n').filter(l=>l.trim()).map(l=>{const m=l.match(/^\[(x| )\] ?(.*)/);return{t:m?m[2]:l,d:m?.[1]==='x'}})
 const packSteps=a=>a.map(c=>(c.d?'[x] ':'')+c.t).join('\n')
@@ -118,9 +136,10 @@ async function api(url,data,method='POST'){
 const rebuild=()=>{db=structuredClone(base);for(const p of pending)p(db)}
 async function pull(){
  const d=await api('/state?compact=1');if(me&&me.id===d.me.id&&d.rev<rev)return false
- const fresh=d.rev!==rev;if(lastUid&&lastUid!==d.me.id)pending=[]
+ const fresh=d.rev!==rev;if(lastUid&&lastUid!==d.me.id){pending=[];projectReminderCache.clear();S.hubId='';S.hubMine=false;S.docProject='';S.sheetProject=''}
  lastUid=d.me.id
  ;({me,people,rev}=d);base=d.value;projects=d.projects||[];rebuild()
+ for(const k of ['docProject','sheetProject'])if(S[k]&&S[k]!=='-'&&!project(S[k]))S[k]=''
  manage=['owner','admin'].includes(me.role);del=manage||me.role==='manager';write=del||me.role==='member'
  return fresh
 }
@@ -179,10 +198,12 @@ function chatHints(){return (Array.isArray(feed.menu)?feed.menu.flat():[]).filte
 async function load(){
  await pull();if(await drafts(me.id))await pull()
  theme();remember();feed=chatFeed(await api('/feed'))
+ const deepProject=location.hash.match(/^#project=([a-zA-Z0-9_-]{1,64})$/)
+ if(deepProject){if(me.role!=='guest'&&project(deepProject[1])){page='project';S.hubId=String(deepProject[1]);S.hubMine=false}else{page=me.role==='guest'?'home':'projects';S.hubId='';history.replaceState(null,'','#'+page)}}
  const deepWorkbook=location.hash.match(/^#workbook=([a-zA-Z0-9_-]{1,64})&row=([a-zA-Z0-9_-]{1,64})$/)
- if(deepWorkbook&&find(db,'sheets',deepWorkbook[1])){page='sheets';S.sheet=deepWorkbook[1];S.record=deepWorkbook[2]}
+ if(deepWorkbook&&find(db,'sheets',deepWorkbook[1])){page='sheets';S.sheetProject='';S.sheet=deepWorkbook[1];S.record=deepWorkbook[2]}
  const deepDoc=location.hash.match(/^#document=([a-zA-Z0-9_-]{1,64})$/)
- if(deepDoc&&find(db,'docs',deepDoc[1])){page='docs';S.doc=deepDoc[1]}
+ if(deepDoc&&find(db,'docs',deepDoc[1])){page='docs';S.docProject='';S.doc=deepDoc[1]}
  if(!allowed(page))page='home'
  shell();render(true);flush()
  if(/^#alert=[0-9]+$/.test(location.hash))openAlert(location.hash.slice(7))
@@ -251,10 +272,10 @@ function shell(){
 function paintNav(){
  const n=feed.notes.filter(x=>!x.seen).length
  $$('[data-nav]').forEach(b=>{
-  b.dataset.nav===page?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')
+  (b.dataset.nav===page||page==='project'&&b.dataset.nav==='projects')?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')
   if(b.dataset.nav==='alerts'){let c=$('.count',b);if(!c)b.insertAdjacentHTML('beforeend','<span class="count"></span>'),c=$('.count',b);c.textContent=n?num(n):''}
  })
- document.title=(n?`(${num(n)}) `:'')+PAGES[page][0]+' | سیمبا'
+ document.title=(n?`(${num(n)}) `:'')+(page==='project'?project(S.hubId)?.title||'پروژه':PAGES[page][0])+' | سیمبا'
 }
 const typing=(box)=>{const a=document.activeElement;return box?.contains(a)&&a.matches('textarea,select,input:not([type=search]):not([type=checkbox])')}
 function keepFocus(box,draw){
@@ -264,6 +285,7 @@ function keepFocus(box,draw){
 }
 function render(force){
  const v=$('#view');if(!me||!v)return
+ if(page==='project'&&!allowed('project')){page=allowed('projects')?'projects':'home';S.hubId='';history.replaceState(null,'','#'+page)}
  if(page==='chat'&&window.SimbaWebVoice?.active()){later=true;return}
  if(page!=='chat')window.SimbaWebVoice?.cancel();
  if(page==='sheets'&&!force&&window.SimbaWorkbook?.active()){later=true;return}
@@ -277,7 +299,9 @@ function render(force){
  keepFocus(v,()=>{v.innerHTML=VIEW[page]();v.dataset.page=page})
  if(page==='disk')drawDisk(v);
  if(page==='tasks')enhanceChoice8(v,'#project,#owner');
- if(page==='docs')enhanceChoice8(v,'#docproject');
+ if(page==='docs')enhanceChoice8(v,'#docproject,#doc-project-filter');
+ if(page==='sheets')enhanceChoice8(v,'#sheet-project-filter');
+ if(page==='project')loadProjectReminders(S.hubId);
  if(page==='sheets')requestAnimationFrame(keepSheetTabVisible);
  if(page==='sheets'&&$('#workbook-holder')&&window.SimbaWorkbook){window.SimbaWorkbook.mount($('#workbook-holder'),{sheetId:S.sheet,recordId:S.record,write,del,api,people,me,sheets:db.sheets,toast,refresh:async()=>{await pull()}})}
  if(page==='projects')window.SimbaProjectCharts?.draw(v,window.SimbaProjectCharts.data(db.tasks,people),STATES);
@@ -309,10 +333,10 @@ function go(p,push=true){
  if(!me||!allowed(p))return
  if(page==='docs'&&p!=='docs'&&window.SimbaNativeDocs?.active(S.doc)){window.SimbaNativeDocs.finish().then(ok=>{if(ok)go(p,push)});return}
  if(modal.open)modal.close();closePeek();page=p;S.q='';S.edit=false;S.cell=null;S.record=null
- if(push)try{history.pushState(null,'','#'+p)}catch{}
- scrollTo(0,0);render(true)
+ if(push)try{history.pushState(null,'',p==='project'?'#project='+encodeURIComponent(S.hubId):'#'+p)}catch{}
+ scrollTo(0,0);if(p==='project')loadProjectReminders(S.hubId,true);render(true)
 }
-addEventListener('popstate',()=>{const h=location.hash.slice(1);if(h.startsWith('join='))return login();if(me){if(S.peek&&h===page)return closePeek();go(PAGES[h]?h:'home',false)}})
+addEventListener('popstate',()=>{const h=location.hash.slice(1);if(h.startsWith('join='))return login();if(me){const pid=h.match(/^project=([a-zA-Z0-9_-]{1,64})$/);if(pid){if(project(pid[1])&&me.role!=='guest')return openProject(pid[1],false);return go(allowed('projects')?'projects':'home',false)}if(S.peek&&h===page)return closePeek();go(PAGES[h]&&h!=='project'?h:'home',false)}})
 
 /* ========== اجزای مشترک ========== */
 const head=(t,sub='',acts='')=>`<div class="head"><div><h1>${t}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="line">${acts}</div></div>`
@@ -323,7 +347,7 @@ const check=t=>`<button type="button" class="check s${t.state} ${S.just===t.id?'
 const dueTag=t=>t.due?`<span class="${late(t)?'late':diff(t.due,today())<2&&t.state!==2?'soon':''}">${near(t.due)}</span>`:''
 function meta(t,who=true){
  const c=steps(t),pr=project(t.project),tags=(t.tags||'').split(/[,،]/).map(x=>x.trim()).filter(Boolean)
- return `<span class="meta">${pr&&page!=='projects'&&S.project!==String(pr.id)?`<span class="tagp">${esc(pr.title)}</span>`:''}${tags.slice(0,2).map(x=>`<span class="pill" style="--h:${hue(x)}">${esc(x)}</span>`).join('')}${t.level?`<span class="pri${t.level}">${LEVELS[t.level]}</span>`:''}${dueTag(t)}${c.length?`<span class="prog">${icon('check')}${num(c.filter(x=>x.d).length)}/${num(c.length)}</span>`:''}${t.doc?icon('doc'):''}${t.sheet?icon('table'):''}${who&&ownerOf(t)?avatar(ownerOf(t),t.uid):''}</span>`
+ return `<span class="meta">${pr&&page!=='projects'&&page!=='project'&&S.project!==String(pr.id)?`<span class="tagp">${esc(pr.title)}</span>`:''}${tags.slice(0,2).map(x=>`<span class="pill" style="--h:${hue(x)}">${esc(x)}</span>`).join('')}${t.level?`<span class="pri${t.level}">${LEVELS[t.level]}</span>`:''}${dueTag(t)}${c.length?`<span class="prog">${icon('check')}${num(c.filter(x=>x.d).length)}/${num(c.length)}</span>`:''}${t.doc?icon('doc'):''}${t.sheet?icon('table'):''}${who&&ownerOf(t)?avatar(ownerOf(t),t.uid):''}</span>`
 }
 const drag=t=>write?`data-drag="${t.id}"`:''
 const row=t=>`<div class="trow ${t.state===2?'done':''}" data-flip="${t.id}" data-act="task:${t.id}" ${drag(t)}>${check(t)}<button type="button" class="ttl" data-act="task:${t.id}">${esc(t.title)}</button>${meta(t)}</div>`
@@ -375,6 +399,20 @@ projects(){
  const ps=[...projects,{id:'',title:'بدون پروژه'}]
  return head('پروژه‌ها','نمای کلی کارها، اسناد و تقسیم کار',btn('report','گزارش سفارشی','','line-btn')+(del?btn('newproject','پروژهٔ جدید','plus','primary'):''))+`<div class="project-cards">${ps.map(line).join('')}</div>`+analytics+(group('مهلت‌های گذشته',over)||'<p class="muted">هیچ کاری عقب نیست.</p>')
 },
+project(){
+ const p=project(S.hubId);if(!p||me.role==='guest')return head('پروژه')+empty('این پروژه در دسترس نیست.',btn('go:projects','بازگشت','right','line-btn'))
+ const id=String(p.id),all=db.tasks.filter(t=>projectMatch(t,id)),docs=db.docs.filter(x=>projectMatch(x,id)),sheets=db.sheets.filter(x=>projectMatch(x,id)),mine=all.filter(t=>t.uid===me.id)
+ const tasks=(S.hubMine?mine:all).slice().sort((a,b)=>(a.uid===me.id?0:1)-(b.uid===me.id?0:1)||byDue(a,b))
+ const taskList=STATES.map((name,i)=>{const a=tasks.filter(t=>t.state===i);return group(name,a.slice(0,20),a.length>20?` <small>از ${num(a.length)}</small>`:'')}).join('')||'<p class="muted">کاری برای نمایش نیست.</p>'
+ const status=hubReminderState(id),rem=status?.rows||[],repeat={1:'هر روز',7:'هر هفته'}
+ const reminderList=status?.loading&&!rem.length?'<p class="muted" role="status">در حال بارگذاری یادآوری‌های شما…</p>':status?.error?`<div class="row"><small class="danger">${esc(status.error)}</small>${btn('refreshhubreminders','تلاش دوباره','refresh','line-btn')}</div>`:rem.length?rem.map(x=>`<div class="note"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${repeat[x.period]||'یک‌بار'}</small></div><div class="line">${x.task&&task(x.task)?btn('task:'+x.task,'باز کردن کار','','line-btn'):!x.task?btn('projectremindercancel:'+x.id,'لغو','','line-btn'):''}</div></div>`).join(''):'<p class="muted">یادآوری فعالی برای شما در این پروژه نیست.</p>'
+ const resources=(items,act,ic)=>items.length?items.slice(0,12).map(x=>btn(act+':'+x.id,esc(x.title),ic,'project-hub-resource line-btn','title="'+esc(x.title)+'"')).join('')+(items.length>12?`<small>${num(items.length-12)} مورد دیگر در فهرست کامل</small>`:''):'<p class="muted">هنوز موردی ثبت نشده است.</p>'
+ return `<div class="project-hub">${head(esc(p.title),num(all.length)+' کار · '+num(docs.length)+' سند · '+num(sheets.length)+' کاربرگ',btn('go:projects','پروژه‌ها','right','line-btn')+(write?btn('new','کار جدید','plus','primary'):'')+(manage||del&&p.created_by===me.id?ibtn('rules:'+id,'قواعد و اعضای پروژه','settings'):''))}
+ <section class="project-hub-section project-hub-tasks" aria-labelledby="hub-task-title"><div class="row project-hub-heading"><h2 id="hub-task-title">کارها <small>${num(all.length)}</small></h2><div class="line">${seg('دامنه کارهای پروژه',[['hubmine:all','همه',!S.hubMine],['hubmine:mine','کارهای من · '+num(mine.length),S.hubMine]])}${btn('hubtasks','نمای کامل','list','line-btn')}</div></div><div class="project-hub-tasklist">${taskList}</div></section>
+ <section class="project-hub-section project-hub-reminders" aria-labelledby="hub-rem-title"><div class="row project-hub-heading"><h2 id="hub-rem-title">یادآوری‌های من <small>${status&&!status.loading?num(rem.length):''}</small></h2><div class="line">${btn('projectreminder','یادآوری جدید','plus','line-btn')}${ibtn('refreshhubreminders','تازه‌سازی یادآوری‌ها','refresh')}</div></div><div class="project-hub-reminder-list" aria-live="polite">${reminderList}</div></section>
+ <div class="project-hub-resources"><section class="project-hub-section project-hub-docs" aria-labelledby="hub-doc-title"><div class="row project-hub-heading"><h2 id="hub-doc-title">اسناد <small>${num(docs.length)}</small></h2><div class="line">${write?btn('docnew','سند جدید','plus','line-btn'):''}${btn('hubdocs','همه','','line-btn')}</div></div><div class="project-hub-resource-list">${resources(docs,'hubdoc','doc')}</div></section>
+ <section class="project-hub-section project-hub-sheets" aria-labelledby="hub-sheet-title"><div class="row project-hub-heading"><h2 id="hub-sheet-title">کاربرگ‌ها <small>${num(sheets.length)}</small></h2><div class="line">${write?btn('sheetnew','کاربرگ جدید','plus','line-btn'):''}${btn('hubsheets','همه','','line-btn')}</div></div><div class="project-hub-resource-list">${resources(sheets,'hubsheet','table')}</div></section></div></div>`
+},
 calendar(){
  const start=shift(S.day,1-jd(S.day)),mark=d=>feed.pending.filter(r=>r.personal&&tehranDay(r.ts)===d);let d=start,cells='<div></div>'.repeat(wk(start))
  do{const a=db.tasks.filter(t=>t.due===d).sort((x,y)=>x.state-y.state||y.level-x.level),r=mark(d)
@@ -385,15 +423,16 @@ calendar(){
  `<div class="calwrap"><div class="cal">${WD.map(x=>`<small>${innerWidth<820?x[0]:x}</small>`).join('')}${cells}</div><section><div class="row"><h2>${longDay(S.day)}</h2></div><div class="line" style="margin:.6rem 0">${write?btn('new::'+S.day,'کار در این روز','plus','line-btn'):''}${btn('reminder:'+S.day,'یادآوری','bell','line-btn')}</div>${a.map(row).join('')}${r.map(x=>`<div class="note"><i class="dot"></i><div><p>${esc(x.text)}</p><small>${clock(x.ts)}</small></div>${btn('cancel:'+x.id,'لغو')}</div>`).join('')}${a.length||r.length?'':'<p class="muted">برای این روز چیزی ثبت نشده است.</p>'}</section></div>`
 },
 sheets(){
- const s=sheet(),projectLabel=x=>x.project?(project(x.project)?.title?'پروژه: '+project(x.project).title:'پروژه: در دسترس نیست'):'بدون پروژه',tabs=`<div class="tabs" role="tablist" aria-label="کاربرگ‌ها">${db.sheets.map(x=>tab8('sheet:'+x.id,esc(x.title)+'<small class="sheet-tab-project">'+esc(projectLabel(x))+'</small>',x===s,'sheet-tab-'+x.id,'workbook-holder',projectLabel(x))).join('')}</div>`
- if(!s)return head('کاربرگ')+empty('هنوز کاربرگی ندارید.',write?btn('sheetnew','کاربرگ جدید','plus','primary'):'')
- return head(esc(s.title),esc(projectLabel(s)),write?ibtn('sheetedit','تنظیمات کاربرگ','settings')+ibtn('sheetnew','کاربرگ جدید','plus'):'')+tabs+'<div id="workbook-holder" aria-live="polite"></div>'+linked('sheet',s.id)
+ const visible=db.sheets.filter(x=>projectMatch(x,S.sheetProject)),s=visible.find(x=>x.id===S.sheet)||visible[0],projectLabel=x=>x.project?(project(x.project)?.title?'پروژه: '+project(x.project).title:'پروژه: در دسترس نیست'):'بدون پروژه';S.sheet=s?.id||''
+ const filter=projectContentFilter('sheet-project-filter',S.sheetProject),bar=filter?'<div class="bar project-content-bar">'+filter+'</div>':'',tabs=`<div class="tabs" role="tablist" aria-label="کاربرگ‌ها">${visible.map(x=>tab8('sheet:'+x.id,esc(x.title)+'<small class="sheet-tab-project">'+esc(projectLabel(x))+'</small>',x===s,'sheet-tab-'+x.id,'workbook-holder',projectLabel(x))).join('')}</div>`
+ if(!s)return head('کاربرگ','',write?btn('sheetnew','کاربرگ جدید','plus','primary'):'')+bar+empty(db.sheets.length?'کاربرگی با این فیلتر پیدا نشد.':'هنوز کاربرگی ندارید.')
+ return head(esc(s.title),esc(projectLabel(s)),write?ibtn('sheetedit','تنظیمات کاربرگ','settings')+ibtn('sheetnew','کاربرگ جدید','plus'):'')+bar+tabs+'<div id="workbook-holder" aria-live="polite"></div>'+linked('sheet',s.id)
 
 },
 docs(){
- const a=db.docs.filter(d=>has(d.title)||has(d.body)),d=find(db,'docs',S.doc)||a[0];S.doc=d?.id||''
- const list=`<nav aria-label="فهرست اسناد">${search('جست‌وجو در اسناد')}${a.map(x=>btn('doc:'+x.id,esc(x.title),'doc','',x===d?'aria-current="true"':'')).join('')}${a.length?'':'<small>سندی پیدا نشد.</small>'}</nav>`
- if(!d)return head('اسناد')+empty('هنوز سندی نیست. از یک صورت‌جلسه یا راهنمای کوتاه شروع کنید.',write?btn('docnew','سند جدید','plus','primary'):'')
+ const a=db.docs.filter(d=>projectMatch(d,S.docProject)&&(has(d.title)||has(d.body))),d=a.find(x=>x.id===S.doc)||a[0];S.doc=d?.id||''
+ const list=`<nav aria-label="فهرست اسناد">${search('جست‌وجو در اسناد')}${projectContentFilter('doc-project-filter',S.docProject)}${a.map(x=>btn('doc:'+x.id,esc(x.title),'doc','',x===d?'aria-current="true"':'')).join('')}${a.length?'':'<small>سندی پیدا نشد.</small>'}</nav>`
+ if(!d)return head('اسناد','',write?btn('docnew','سند جدید','plus','primary'):'')+'<div class="bar project-content-bar">'+search('جست‌وجو در اسناد')+projectContentFilter('doc-project-filter',S.docProject)+'</div>'+empty(db.docs.length?'سندی با این فیلترها پیدا نشد.':'هنوز سندی نیست. از یک صورت‌جلسه یا راهنمای کوتاه شروع کنید.')
  return head('اسناد','',write?btn('docnew','سند جدید','plus','primary'):'')+`<div class="library">${list}<article class="doc native-document"><div class="row doc-native-head">${S.edit?`<input class="title" id="native-doc-title" aria-label="عنوان سند" maxlength="300" value="${esc(d.title)}">`:`<h1>${esc(d.title)}</h1>`}<span class="line">${write?btn('docedit',S.edit?'پایان ویرایش':'ویرایش',S.edit?'check':'pencil','primary'):''}${manage&&!S.edit?btn('dochistory:'+d.id,'تاریخچه','','line-btn'):''}${del&&!S.edit?ibtn('del:docs:'+d.id,'حذف سند','trash'):''}</span></div>${write&&projects.length?`<label class="line doc-native-project"><small>پروژه</small><select id="docproject" style="width:auto">${opts(projectList(),d.project)}</select></label>`:''}<div id="native-doc-holder" class="native-doc-holder" aria-live="off"><p class="muted">در حال بارگذاری سند…</p></div><div class="native-doc-status" role="status" aria-live="polite"></div>${linked('doc',d.id)}</article></div>`
 },
 alerts(){
@@ -639,7 +678,7 @@ function parseQuick(raw){
 }
 
 function newTask(state=0,due=''){
- S.ctx={state:+state||0,project:page==='tasks'&&project(S.project)?S.project:'',due:due||(page==='calendar'?S.day:/^\d/.test(S.quick)&&page==='tasks'?S.quick:'')}
+ S.ctx={state:+state||0,project:preferredProject('tasks'),due:due||(page==='calendar'?S.day:/^\d/.test(S.quick)&&page==='tasks'?S.quick:'')}
  S.quickOverrides={}
  pop('کار جدید',form('quick',`<div class="quick-raw"><label>درخواستت را بگو یا بنویس<textarea name="text" autofocus rows="2" maxlength="800" aria-label="درخواست کار" placeholder="مثلاً: بررسی گزارش خطاها فردا @${esc(me.name.split(' ')[0])} فوری"></textarea></label><div class="quick-voice-row">${btn('quickvoice','ضبط یا انتخاب ویس','mic','line-btn')}<small>عنوان و جزئیات به‌صورت پیشنهادی استخراج می‌شوند.</small></div><p class="quick-confidence" role="status"></p><div class="quick-voice-row">${btn('quickassist','بررسی دقیق‌تر توسط دستیار','chat','line-btn')}<small>فقط با انتخاب شما، متن و نام اعضا و پروژه‌های مجاز به GPT فرستاده می‌شود.</small></div><p class="quick-assist-state" role="status"></p></div><div class="quick-part"><b>پیش‌نمایش قابل ویرایش</b><small>پیش از ثبت بررسی کن</small></div><div class="parsed"></div>`,'ثبت کار'))
  modal.classList.add('quick-task');showParsed()
@@ -700,7 +739,16 @@ const A={
  invite9(k){A.person();const role=modal.querySelector('[name=role]');role.value=k;role.dispatchEvent(new Event('change',{bubbles:true}))},
  go,new:newTask,palette,close:()=>modal.close(),
  boardorder(v){if(['due','manual'].includes(v)){boardOrder=v;render(true)}},closepeek:closePeek,task(id){if(modal.open)modal.close();openPeek(id)},
- scope(id){go('tasks');S.project=id;S.quick='all';S.owner='';render(true)},
+ scope(id){if(id==='-'){S.project='-';S.quick='all';S.owner='';go('tasks');return}openProject(id)},
+ hubmine(v){S.hubMine=v==='mine';render(true)},
+ hubtasks(){if(!project(S.hubId))return;S.project=S.hubId;S.quick=S.hubMine?'mine':'all';S.owner='';go('tasks')},
+ hubdocs(){if(!project(S.hubId))return;S.docProject=S.hubId;S.doc='';go('docs')},
+ hubsheets(){if(!project(S.hubId))return;S.sheetProject=S.hubId;S.sheet='';go('sheets')},
+ hubdoc(id){const x=find(db,'docs',id);if(!project(S.hubId)||!x||!projectMatch(x,S.hubId))return;S.docProject=S.hubId;S.doc=id;go('docs')},
+ hubsheet(id){const x=find(db,'sheets',id);if(!project(S.hubId)||!x||!projectMatch(x,S.hubId))return;S.sheetProject=S.hubId;S.sheet=id;go('sheets')},
+ refreshhubreminders(){return loadProjectReminders(S.hubId,true)},
+ projectreminder(){const p=project(S.hubId);if(!p||me.role==='guest')return;S.rday=shift(today(),1);pop('یادآوری شخصی در '+esc(p.title),form('projectreminder',`<input type="hidden" name="project" value="${esc(p.id)}">${field('عنوان یادآوری','title','','required maxlength="500" autofocus')}<div class="two"><label>روز${btn('rday',longDay(S.rday),'calendar','line-btn')}</label><label>ساعت به وقت تهران${clockField('time','09:00')}</label></div><label>تکرار<select name="period">${opts([[0,'یک‌بار'],[1,'هر روز'],[7,'هر هفته']],0)}</select></label><small>این یادآوری فقط برای حساب شما و همین پروژه ثبت می‌شود.</small>`,'ثبت یادآوری'))},
+ async projectremindercancel(id){const pid=S.hubId,r=hubReminderState(pid)?.rows.find(x=>String(x.id)===String(id));if(!project(pid)||!r||r.task)return;if(!await ask('این یادآوری شخصی لغو شود؟','لغو یادآوری'))return;const result=await api('/project-reminders',{project:pid,action:'cancel',id:r.id});if(result.error)throw Error(result.error);await loadProjectReminders(pid,true);toast('یادآوری لغو شد')},
  newproject(){pop('پروژهٔ جدید',form('projectform',field('نام پروژه','title','','required maxlength="100" autofocus')+picks('privacy','دسترسی',[['shared','همهٔ اعضای داخلی'],['private','فقط اعضای منتخب و مدیران']],'shared')+memberPicks('اعضای پروژهٔ خصوصی')+picks('notify','وقتی کاری تمام شد',[['no','اعلان معمول'],['yes','به من هم خبر بده']],'no')+picks('promote','وقتی کار عادی شروع شد',[['no','اولویت را عوض نکن'],['yes','اولویت را «مهم» کن']],'no'),'ساخت پروژه'))},
  async removepm(pair){
   const [project,uid]=pair.split('_')
@@ -762,7 +810,7 @@ const A={
  due(id){pickDate(this,task(id).due,v=>patch(id,{due:v},v?'مهلت: '+near(v):'مهلت برداشته شد'))},
  uncheck(i){patch(S.peek,{steps:packSteps(steps(task(S.peek)).filter((_,n)=>n!=i))},'مورد حذف شد')},
  async del(k,id){const n=find(db,k,id)?.title;if(k==='tasks'||await ask('«'+n+'» حذف شود؟','حذف')){if(modal.open)modal.close();remove(k,id)}},
- goto(k,id){k==='doc'?S.doc=id:S.sheet=id;go(k+'s')},
+ goto(k,id){const kind=k==='doc'?'docs':'sheets',x=find(db,kind,id);if(!x)return;if(k==='doc'){S.doc=id;if(S.docProject&&!projectMatch(x,S.docProject))S.docProject=''}else{S.sheet=id;if(S.sheetProject&&!projectMatch(x,S.sheetProject))S.sheetProject=''}go(kind)},
  week(n){S.week=shift(S.week,+n);if(page==='home')S.homeDay=shift(S.homeDay||today(),+n);render(true)},
  homeday(d){S.homeDay=d;render(true)},
  homeall(v){S.homeAll=v==='all';render(true)},
@@ -775,9 +823,9 @@ const A={
   pop('تاریخچهٔ سند',rows.map(r=>`<details><summary>${stamp(r.ts)} · ${num(r.block_count)} بلوک</summary><p>${esc(r.title)} · نسخهٔ ${num(r.rev)}</p><p dir="auto">${esc(r.preview)}</p></details>`).join('')||'<p>هنوز نسخه‌ای جایگزین نشده است.</p>')
  },
  async doc(id){if(window.SimbaNativeDocs?.active(S.doc)&&!await window.SimbaNativeDocs.finish())return;S.doc=id;S.edit=false;render(true)},async docedit(){if(S.edit&&!await window.SimbaNativeDocs.finish())return;S.edit=!S.edit;render(true)},
- async docnew(){if(window.SimbaNativeDocs?.active(S.doc)&&!await window.SimbaNativeDocs.finish())return;const d={id:crypto.randomUUID(),title:'سند بدون عنوان',body:''};commit(x=>{if(!find(x,'docs',d.id))x.docs.unshift({...d})});S.doc=d.id;S.edit=true;S.q='';render(true)},
+ async docnew(){if(!write)return;if(window.SimbaNativeDocs?.active(S.doc)&&!await window.SimbaNativeDocs.finish())return;const inHub=page==='project',pid=preferredProject('docs'),d={id:crypto.randomUUID(),title:'سند بدون عنوان',body:'',project:pid};commit(x=>{if(!find(x,'docs',d.id))x.docs.unshift({...d})});S.doc=d.id;if(inHub){S.docProject=pid||'-';go('docs')}S.edit=true;S.q='';render(true)},
  sheet(id){S.sheet=id;S.record=null;S.cell=null;S.cq='';S.rows=200;render(true)},morerows(){S.rows+=300;render(true)},
- sheetnew(){pop('کاربرگ جدید',form('sheetform',field('نام کاربرگ','title','','required maxlength="300" autofocus placeholder="مثلاً: بانک باگ‌ها"')+`<label>پروژه<select name="project">${opts(projectList(),'')}</select></label>`,'ساخت کاربرگ'))},
+ sheetnew(){pop('کاربرگ جدید',form('sheetform',field('نام کاربرگ','title','','required maxlength="300" autofocus placeholder="مثلاً: بانک باگ‌ها"')+`<label>پروژه<select name="project">${opts(projectList(),preferredProject('sheets'))}</select></label>`,'ساخت کاربرگ'))},
  sheetedit(){const s=sheet();pop('تنظیمات کاربرگ',form('sheetform',`<input type="hidden" name="id" value="${s.id}">`+field('نام کاربرگ','title',s.title,'required maxlength="300"')+`<label>پروژه<select name="project">${opts(projectList(),s.project)}</select></label>`,'ذخیره')+(del?btn('del:sheets:'+s.id,'حذف کاربرگ','trash','danger'):''))},
  addrow(){const id=S.sheet,rid=crypto.randomUUID();S.cq='';commit(d=>{const s=find(d,'sheets',id);if(!s)return false;s.rowIds.push(rid);s.rows.push(s.cols.map(()=>''))});S.rows=Math.max(S.rows,sheet().rows.length);render(true);selectCell(sheet().rows.length-1,0)},
  async rowmenu(r){const row=[...sheet().rows[r]],id=S.sheet,rid=sheet().rowIds[r],cols=JSON.stringify(sheet().colIds),snapshot=JSON.stringify(sheet());if(await ask('این ردیف حذف شود؟','حذف ردیف')&&id===S.sheet&&snapshot===JSON.stringify(sheet()))rowEdit(+r,(s,i)=>{s.rowIds.splice(i,1);s.rows.splice(i,1)},'ردیف حذف شد',()=>commit(d=>{const s=find(d,'sheets',id);if(!s||cols!==JSON.stringify(s.colIds)||s.rowIds.includes(rid))return false;s.rowIds.splice(r,0,rid);s.rows.splice(r,0,[...row])},'برگردانده شد'))},
@@ -824,13 +872,15 @@ const A={
 }
 
 const F={
+ async projectreminder(d){const title=String(d.title||'').trim(),ts=Date.parse(S.rday+'T'+d.time+':00+03:30')/1000,period=Number(d.period);if(me.role==='guest'||!project(d.project)||!title||title.length>500||!Number.isFinite(ts)||ts<=Date.now()/1000||![0,1,7].includes(period))throw Error('عنوان، پروژه و زمان آینده معتبر را انتخاب کنید.');const result=await api('/project-reminders',{project:d.project,action:'create',title,ts,period});if(result.error)throw Error(result.error);modal.close();await loadProjectReminders(d.project,true);toast('یادآوری شخصی ثبت شد')},
+
  taskfilters(d){const scopes=['all','mine','late',S.quick];if(!scopes.includes(d.scope)||!['board','list'].includes(d.view)||!['due','manual'].includes(d.boardorder))throw Error('مقدار فیلتر معتبر نیست.');S.quick=d.scope;S.project=d.project==='-'||project(d.project)?d.project:'';S.owner=db.tasks.some(t=>ownerOf(t)===d.owner)?d.owner:'';S.view=d.view;boardOrder=d.boardorder;modal.close();render(true)},
 
  homequick(d,f){if(!write)return;const o=parseQuick(d.text);if(!o.title)throw Error('عنوان کار را وارد کنید.');f.reset();create({uid:me.id,...o,due:o.due||S.homeDay||today()})},
  async auth(d){const join=location.hash.startsWith('#join='),r=await api(join?'/accept':'/login',{...d,key:location.hash.slice(6)});if(join)history.replaceState(null,'','/');await load();if(join)pop('به سیمبا خوش آمدید','<p>نام کاربری شما برای ورودهای بعدی: <b dir="ltr">'+esc(r.username)+'</b></p>')},
  quick(d){if(!write)return;const title=d.tasktitle.trim();if(!title)throw Error('عنوان کار را هم بنویسید.');const uid=d.taskuid?+d.taskuid:null,due=d.taskdue||'',remind=d.taskremind||'';if(remind&&(!uid||!due))throw Error('برای یادآوری، مسئول و تاریخ مهلت را انتخاب کنید.');if(remind&&Date.parse(due+'T'+remind+':00+03:30')<=Date.now())throw Error('زمان یادآوری باید در آینده باشد.');const o={title,uid,due,remind,project:d.taskproject||'',level:+d.tasklevel,state:+d.taskstate};modal.close();create(o)},
  addcheck(d,f){const v=d.t.trim();if(!v)return;const next=packSteps([...steps(task(S.peek)),{t:v,d:false}]);if(next.length>5000)throw Error('چک‌لیست بیش از حد بلند شده است.');f.reset();document.activeElement.blur();patch(S.peek,{steps:next});drawPeek(true);$('#addcheck input')?.focus()},
- sheetform(d){const t=d.title.trim();if(!t)throw Error('نام کاربرگ لازم است.');modal.close();if(d.id)commit(x=>{const s=find(x,'sheets',d.id);if(!s)return false;s.title=t;s.project=d.project||''},'تنظیمات کاربرگ ذخیره شد');else{const s={id:crypto.randomUUID(),title:t,project:d.project||'',cols:['عنوان','وضعیت','مسئول','مهلت'],formats:['text','text','text','text'],rowIds:[crypto.randomUUID()],colIds:Array.from({length:4},()=>crypto.randomUUID()),rows:[['','','','']]};commit(x=>{if(!find(x,'sheets',s.id))x.sheets.unshift(structuredClone(s))},'کاربرگ ساخته شد');A.sheet(s.id)}},
+ sheetform(d){const t=d.title.trim();if(!t)throw Error('نام کاربرگ لازم است.');const inHub=page==='project';modal.close();if(d.id)commit(x=>{const s=find(x,'sheets',d.id);if(!s)return false;s.title=t;s.project=d.project||''},'تنظیمات کاربرگ ذخیره شد');else{const s={id:crypto.randomUUID(),title:t,project:d.project||'',cols:['عنوان','وضعیت','مسئول','مهلت'],formats:['text','text','text','text'],rowIds:[crypto.randomUUID()],colIds:Array.from({length:4},()=>crypto.randomUUID()),rows:[['','','','']]};commit(x=>{if(!find(x,'sheets',s.id))x.sheets.unshift(structuredClone(s))},'کاربرگ ساخته شد');if(inHub||S.sheetProject&&!projectMatch(s,S.sheetProject))S.sheetProject=s.project||'-';S.sheet=s.id;if(inHub)go('sheets');else A.sheet(s.id)}},
  colform(d){const id=S.sheet,n=d.name.trim();if(!n)throw Error('نام ستون لازم است.');const old=d.i===''?null:sheet().cols[d.i],cid=old===null?crypto.randomUUID():sheet().colIds[d.i]
   if(old!==null&&sheet().rows.some(r=>badCell({formats:{[d.i]:d.type}},d.i,r[d.i])))throw Error('بعضی مقدارهای این ستون با نوع انتخاب‌شده سازگار نیستند. اول آن‌ها را اصلاح کنید.')
   modal.close();commit(x=>{const s=find(x,'sheets',id);if(!s)return false;s.formats=s.cols.map((_,i)=>s.formats?.[i]||'text');if(old===null){s.colIds.push(cid);s.cols.push(n);s.formats.push(d.type);s.rows.forEach(r=>r.push(''))}else{const i=s.colIds.indexOf(cid);if(i<0||s.cols[i]!==old)return false;s.cols[i]=n;s.formats[i]=d.type}})},
@@ -900,6 +950,8 @@ document.addEventListener('change',e=>{
  const t=e.target,f=t.dataset.f
  if(t.id==='owner'){S.owner=t.value;t.blur();render(true)}
  if(t.id==='project'){S.project=t.value;t.blur();render(true)}
+ if(t.id==='sheet-project-filter'){if(window.SimbaWorkbook?.active()){t.value=S.sheetProject;if(t.nextElementSibling?.classList.contains('choose8'))choiceButton8(t.nextElementSibling,t);toast('پس از پایان ویرایش یا ذخیره کاربرگ، فیلتر را تغییر دهید.',null,true);return}S.sheetProject=t.value;S.sheet='';S.record=null;t.blur();render(true);return}
+ if(t.id==='doc-project-filter'){const next=t.value,apply=()=>{S.docProject=next;S.doc='';S.edit=false;t.blur();render(true)};if(window.SimbaNativeDocs?.active(S.doc)){window.SimbaNativeDocs.finish().then(ok=>{if(ok)apply();else if(t.isConnected){t.value=S.docProject;if(t.nextElementSibling?.classList.contains('choose8'))choiceButton8(t.nextElementSibling,t)}}).catch(fail)}else apply();return}
  if(t.id==='docproject'){const id=S.doc,v=t.value;t.blur();commit(d=>{const x=find(d,'docs',id);if(!x)return false;x.project=v},'پروژهٔ سند عوض شد')}
  if(t.id==='font')pref('font',t.value)
  if(t.name==='role')$('#rights').textContent=RIGHTS[t.value]
