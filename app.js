@@ -1219,6 +1219,7 @@ const A={
   catch(e){if(e.status===409)toast('ابتدا مسئول کارهای این عضو را تغییر دهید.',null,true);else fail(e)}
  },
  rules(id){const p=project(id);pop(esc(p.title),form('rulesform',`<input type="hidden" name="pid" value="${p.id}">`+picks('notify','وقتی کاری تمام شد',[['no','اعلان معمول'],['yes','به سازندهٔ پروژه خبر بده']],p.notify_done?'yes':'no')+picks('promote','وقتی کار عادی شروع شد',[['no','اولویت را عوض نکن'],['yes','اولویت را «مهم» کن']],p.promote?'yes':'no')+(p.members||[]).filter(uid=>uid!=p.created_by&&!['owner','admin'].includes(people.find(x=>x.id==uid)?.role)).map(uid=>btn('removepm:'+p.id+'_'+uid,'قطع عضویت '+esc(people.find(x=>x.id==uid)?.name||uid),'','line-btn')).join('')+(p.restricted?memberPicks('افزودن عضو به پروژه'):''),'ذخیرهٔ قواعد')+'<details id="rule-runs"><summary>تاریخچهٔ قواعد · ۳۰ رویداد اخیر</summary><div>در حال دریافت…</div></details>')
+ if(['owner','admin','manager'].includes(me.role)&&window.SimbaAutomation){const aut=document.createElement('button');aut.type='button';aut.className='line-btn';aut.textContent='موتور اتوماسیون';aut.onclick=()=>{modal.close();window.SimbaAutomation.open(p.id,db.tasks.filter(x=>String(x.project)===String(p.id)),people.filter(x=>x.active),db.sheets.filter(x=>String(x.project)===String(p.id)),db.docs.filter(x=>String(x.project)===String(p.id)),me.id)};$('#rule-runs').before(aut)}
  const box=$('#rule-runs div')
  api('/rule-history',{pid:p.id}).then(({runs})=>{
   if(!box.isConnected)return

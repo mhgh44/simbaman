@@ -13,6 +13,7 @@ import project_hub,calendar_module
 import task_runtime,task_routes,task_core,task_planning,task_filter
 import relation_engine,relation_routes,relation_lifecycle
 import user_access,user_routes
+import automation_engine,automation_routes
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -43,6 +44,8 @@ with connect() as db:
     user_access.ensure(db)
     pwa_device.ensure(db)
     ntf_engine.ensure(db)
+    automation_engine.ensure(db)
+    automation_engine.install_capture(db)
     db.execute('CREATE TABLE IF NOT EXISTS simba_doc_imports(doc text NOT NULL,project text NOT NULL,version_id bigint,digest text NOT NULL,envelope jsonb NOT NULL,actor bigint NOT NULL,ts bigint NOT NULL,PRIMARY KEY(doc,digest))')
     workbook.optimize_projection(db)
     workbook.optimize_cell_patch(db)
@@ -111,7 +114,7 @@ class App(BaseHTTPRequestHandler):
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/calendar-ui.js','/calendar-ui.css','/app.js','/task-filter.js','/task-filter.css','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/file-preview.js','/file-preview.css','/assets/preview-pdf-6.5.438.mjs','/assets/preview-pdf-worker-6.5.438.mjs','/assets/preview-mammoth-1.13.1.js','/assets/preview-marked-18.4.5.js','/assets/preview-purify-3.5.2.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/calendar-ui.js','/calendar-ui.css','/app.js','/task-filter.js','/task-filter.css','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/automation-ui.js','/automation-ui.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/file-preview.js','/file-preview.css','/assets/preview-pdf-6.5.438.mjs','/assets/preview-pdf-worker-6.5.438.mjs','/assets/preview-mammoth-1.13.1.js','/assets/preview-marked-18.4.5.js','/assets/preview-purify-3.5.2.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
@@ -149,6 +152,7 @@ class App(BaseHTTPRequestHandler):
         role=u['role']
         user_access.session_seen(db,u,token,self.headers.get('User-Agent',''))
         if self.command!='GET':store.actor(db,u['id'])
+        if path in automation_routes.ROUTES:return automation_routes.handle(self,db,u,path,d)
         if path in user_routes.ROUTES:return user_routes.handle(self,db,u,path,d,token)
         if path.startswith('/api/v1/'):return arc_api.route(self,db,u,path,d)
         if path in task_routes.ROUTES:return task_routes.handle(self,db,u,path,d)
@@ -627,4 +631,6 @@ if not os.getenv('SIMBA_DB'):threading.Thread(target=sync.worker,args=(connect,)
 if not os.getenv('SIMBA_DB'):threading.Thread(target=phone.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=task_runtime.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=store.relay,args=(connect,),daemon=True).start()
+# Explicit deployment flag; leave worker disabled until integrated acceptance tests.
+if not os.getenv('SIMBA_DB') and os.getenv('SIMBA_AUTOMATION_WORKER')=='1':threading.Thread(target=automation_engine.worker,args=(connect,),daemon=True).start()
 ThreadingHTTPServer(('127.0.0.1',PORT),App).serve_forever()

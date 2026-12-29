@@ -1,0 +1,101 @@
+(()=>{'use strict';
+const E=(tag,text,cls)=>{let n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
+const B=(text,fn,cls='line-btn')=>{let b=E('button',text,cls);b.type='button';b.onclick=fn;return b};
+const T={'task.created':'ایجاد وظیفه','task.status':'تغییر وضعیت','task.complete':'تکمیل وظیفه','task.completed':'تکمیل وظیفه','task.assignee':'تغییر مسئول','task.priority':'تغییر اولویت',manual:'اجرای دستی',schedule:'زمان‌بندی','task.comment':'ثبت نظر','task.mention':'منشن','task.due':'نزدیک موعد','task.late':'تأخیر','document.changed':'تغییر سند','record.created':'ایجاد رکورد','record.changed':'تغییر رکورد','field.changed':'تغییر فیلد','relation.created':'ایجاد ارتباط','meeting.created':'ثبت جلسه'};
+const A={'task.create':'ایجاد وظیفه','task.patch':'تغییر وضعیت، مسئول یا اولویت',approval:'درخواست تأیید',wait:'انتظار',branch:'شاخه شرطی','task.subtask':'ایجاد زیرکار',notification:'ارسال اعلان طبق تنظیمات کاربر',reminder:'یادآوری',comment:'ثبت نظر','record.create':'ایجاد رکورد','document.create':'ایجاد سند از قالب','relation.create':'ایجاد ارتباط'};
+const S={queued:'در صف',retry:'در انتظار تلاش مجدد',approval:'نیازمند تأیید',succeeded:'موفق',failed:'ناموفق',skipped:'شرط برقرار نبود',cancelled:'لغو شده'};
+async function api(d){let r=await fetch('/automation',d?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}:{cache:'no-store'});if(!r.ok)throw Error(r.status===403?'مجوز کافی ندارید.':'درخواست انجام نشد.');return r.json()}
+function select(map,v){let x=E('select');for(const [id,t] of Object.entries(map)){let o=E('option',t);o.value=id;x.append(o)}if(v!=null)x.value=v;return x}
+function input(v='',type='text'){let n=E('input');n.type=type;n.value=v;return n}
+function field(name,x){let l=E('label',null,'aut-field');l.append(E('span',name),x);return l}
+function open(pid,taskList=[],userList=[],sheetList=[],docList=[],meId=0){
+ let d=E('dialog',null,'aut-dialog');d.dir='rtl';d.lang='fa';let close=B('بستن',()=>d.close()),head=E('header',null,'aut-head'),main=E('main'),status=E('p',null,'aut-status');status.setAttribute('role','status');
+ head.append(E('h2','اتوماسیون پروژه'),close);d.append(head,status,main);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();
+ const taskOptions={'':'بدون وظیفه',...Object.fromEntries(taskList.map(x=>[x.id,x.title]))};
+ const userOptions={'':'بدون مسئول',...Object.fromEntries(userList.map(x=>[x.id,x.name]))};
+ const sheetOptions=Object.fromEntries(sheetList.map(x=>[x.id,x.title]));
+ const refs=[{kind:'project',id:String(pid),title:'پروژه فعلی'},...taskList.map(x=>({kind:'task',id:x.id,title:x.title})),...sheetList.map(x=>({kind:'sheet',id:x.id,title:x.title})),...docList.map(x=>({kind:'document',id:x.id,title:x.title}))];
+ const refOptions=Object.fromEntries(refs.map((x,i)=>[i,x.title]));
+ let current=[];
+ async function perform(p,confirmText){if(confirmText&&!window.confirm(confirmText))return;try{status.textContent='در حال پردازش…';await api(p);await load();status.textContent='انجام شد.'}catch(e){status.textContent=e.message}}
+ async function load(){try{current=(await api()).rules.filter(r=>r.project===Number(pid));draw()}catch(e){status.textContent=e.message}}
+ function draw(){main.replaceChildren();let top=E('div',null,'aut-row');top.append(E('p','قواعد قبلی پروژه (اعلان و اولویت) مستقل هستند.'),B('قانون جدید',()=>edit(), 'primary'));main.append(top);
+ const templates=select({'':'انتخاب قالب','urgent':'هشدار اولویت فوری','test':'ایجاد کار تست بعد از تکمیل','late':'هشدار تأخیر','meeting':'کار پیگیری جلسه','pre_due':'یادآوری پیش از موعد','nodoc':'پیگیری بدون مستند'});
+ const preset={urgent:{trigger:'task.priority',condition:{and:[{field:'level',op:'eq',value:2}]},actions:[{type:'notification',uid:meId,text:'یک وظیفه فوری شد.'}]},test:{trigger:'task.completed',condition:{and:[{field:'has_doc',op:'eq',value:true}]},actions:[{type:'task.create',title:'تست و ارزیابی'}]},late:{trigger:'task.late',condition:{},actions:[{type:'notification',uid:meId,text:'موعد یک وظیفه گذشته است.'}]},meeting:{trigger:'meeting.created',condition:{},actions:[{type:'task.create',title:'پیگیری مصوبات جلسه'}]},pre_due:{trigger:'task.due',days_before:2,condition:{},actions:[{type:'notification',uid:meId,text:'موعد یک وظیفه نزدیک است.'}]},nodoc:{trigger:'task.created',condition:{and:[{field:'has_doc',op:'eq',value:false}]},actions:[{type:'task.create',title:'تکمیل مستندات'}]}};
+ let tb=E('div',null,'aut-row');tb.append(templates,B('استفاده از قالب',()=>{if(templates.value)edit({name:templates.options[templates.selectedIndex].text,definition:preset[templates.value]})}));main.append(tb);
+ if(!current.length)main.append(E('p','هنوز قانون قابل مدیریت ثبت نشده است.'));
+ for(const r of current){let card=E('section',null,'aut-card'),title=E('div',null,'aut-row');title.append(E('strong',r.name),E('span',r.archived?'آرشیو':r.active?'فعال':'غیرفعال','aut-pill'));card.append(title,E('p',T[r.definition.trigger]+' · نسخه '+r.version+' · '+r.definition.actions.map(a=>A[a.type]).join(' ← ')));
+ let actions=E('div',null,'aut-actions');const op=(name,op,confirmText)=>B(name,()=>perform({op,id:r.id},confirmText));
+ if(!r.archived)actions.append(B('ویرایش',()=>edit(r)),op(r.active?'توقف':'فعال‌سازی',r.active?'disable':'activate',r.active?'قانون و اجرای در صف متوقف شود؟':'این قانون بعد از رخدادهای جدید طبق تنظیمات اجرا می‌شود. فعال شود؟'),op('آرشیو','archive','قانون آرشیو شود؟'));
+ actions.append(op('کپی','copy'));
+ let task=select(taskOptions);
+ actions.append(task,B('اجرای آزمایشی',async()=>{try{let x=await api({op:'dry',id:r.id,task:task.value||null});status.textContent=(x.matches?'شرط برقرار است: ':'شرط برقرار نیست. ')+x.steps.map(s=>A[s]).join('، ')+'؛ هیچ داده‌ای تغییر نکرد.';if(x.preview){const preview=E('section',null,'aut-preview');for(const item of x.preview){let line=E('div',null,'aut-row');line.append(E('strong',A[item.action]),E('span',item.permitted?'مجاز':'نامجاز'),E('span',item.recipient?'گیرنده: '+(userOptions[item.recipient]||'کاربر مجاز'):''));preview.append(line)}card.querySelector('.aut-preview')?.remove();card.append(preview)}}catch(e){status.textContent=e.message}}));
+ if(r.active&&r.definition.trigger==='manual')actions.append(B('اجرا',()=>perform({op:'manual',id:r.id,task:task.value||null,key:crypto.randomUUID()},'قانون اجرا شود؟')));
+ card.append(actions);
+ if(r.runs.length){let det=E('details');det.append(E('summary','اجرای اخیر'));for(const run of r.runs){let row=E('div',null,'aut-row');row.append(E('span',S[run.status]+' · مرحله '+run.cursor+(run.error?' · '+(run.error==='permission_revoked'?'دسترسی لغو شد':'خطای عملیات'):'')));if(run.status==='approval')row.append(B('تأیید',()=>perform({op:'approve',id:r.id,run:run.id},'مرحله بعدی اجرا شود؟')),B('رد',()=>perform({op:'reject',id:r.id,run:run.id},'اجرا لغو شود؟')));if(run.status==='failed')row.append(B('تلاش مجدد',()=>perform({op:'retry',id:r.id,run:run.id},'از مرحله ناموفق دوباره تلاش شود؟')));det.append(row)}card.append(det)}main.append(card)}
+ }
+ function edit(r=null){
+  let def=r?.definition||{trigger:'task.completed',condition:{},actions:[{type:'task.create',title:''}]};
+  if(def.actions.some(a=>a.type==='branch'||a.type==='task.patch'&&Object.keys(a.patch).length>1||a.type==='record.create'&&Object.keys(a.values).length>1||a.type==='notification'&&a.urgent||a.type==='document.create'&&!a.template.startsWith('builtin-')||a.type==='relation.create'&&(!refs.some(x=>x.kind===a.source.kind&&x.id===a.source.id)||!refs.some(x=>x.kind===a.target.kind&&x.id===a.target.id)))||Object.keys(def.condition||{}).some(k=>!['and','or'].includes(k))&&Object.keys(def.condition||{}).length){status.textContent='این قانون پیشرفته در سازنده ساده قابل ویرایش نیست.';return}
+  main.replaceChildren();let frm=E('form',null,'aut-form'),name=input(r?.name||''),desc=input(r?.description||''),trigger=select(Object.fromEntries(Object.entries(T).filter(([k])=>k!=='task.complete')),def.trigger),conds=E('section'),acts=E('section');
+  name.required=true;name.maxLength=120;desc.maxLength=500;
+  let trigSettings=E('section'),readTrigger=()=>({});
+function triggerExtra(v={}){
+ trigSettings.replaceChildren();readTrigger=()=>({});
+ if(trigger.value==='schedule'){
+ let hour=input(v.schedule?.hour??9,'number'),minute=input(v.schedule?.minute??0,'number'),kind=select({daily:'هر روز',week:'روزهای انتخابی',monthly:'پایان ماه شمسی',workday:'روز کاری'},v.schedule?.monthly_end?'monthly':v.schedule?.workday?'workday':v.schedule?.days?.length===7?'daily':'week'),days=E('div'),checked=[];hour.min=0;hour.max=23;minute.min=0;minute.max=59;
+ for(const [i,t] of ['دوشنبه','سه شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه','یکشنبه'].entries()){let x=input('','checkbox');x.checked=(v.schedule?.days||[0,1,2,3,4,5,6]).includes(i);days.append(field(t,x));checked.push(x)}
+ trigSettings.append(field('تکرار',kind),field('ساعت تهران',hour),field('دقیقه',minute),days);
+ readTrigger=()=>({schedule:{hour:Number(hour.value),minute:Number(minute.value),days:kind.value==='week'?checked.flatMap((x,i)=>x.checked?[i]:[]):[0,1,2,3,4,5,6],monthly_end:kind.value==='monthly',workday:kind.value==='workday'}})
+ }else if(trigger.value==='task.due'){
+ let days=input(v.days_before??2,'number');days.min=0;days.max=30;trigSettings.append(field('روز پیش از موعد',days));readTrigger=()=>({days_before:Number(days.value)})
+ }else if(trigger.value==='field.changed'){
+ let sheet=select(sheetOptions,v.sheet),slot=E('span'),fid;
+ function update(){const sh=sheetList.find(x=>x.id===sheet.value);fid=select(Object.fromEntries((sh?.colIds||[]).map((id,i)=>[id,sh.cols[i]])),v.field);slot.replaceChildren(fid)}
+ update();sheet.onchange=update;trigSettings.append(field('کاربرگ',sheet),field('فیلد',slot));readTrigger=()=>({sheet:sheet.value,field:fid.value})
+ }}
+ trigger.onchange=()=>triggerExtra();triggerExtra(def);
+ let logic=select({and:'همه شروط (AND)',or:'حداقل یک شرط (OR)'},def.condition?.or?'or':'and');
+ frm.append(field('نام قانون',name),field('توضیح',desc),field('وقتی…',trigger),trigSettings,field('نوع شرط',logic),conds);
+  let rows=[],arows=[];
+  function addCond(p={}){
+   let row=E('div',null,'aut-form-row'),f=select({state:'وضعیت',level:'اولویت',has_doc:'سند دارد',uid:'مسئول'},p.field||'state'),op=select({eq:'برابر',ne:'نابرابر'},p.op||'eq'),val=E('span');
+   const values=()=>({state:{0:'برای انجام',1:'در حال انجام',2:'انجام شده'},level:{0:'عادی',1:'مهم',2:'فوری'},has_doc:{true:'بله',false:'خیر'},uid:Object.fromEntries(userList.map(x=>[x.id,x.name]))})[f.value];
+   let v;function refresh(initial){v=select(values(),initial);val.replaceChildren(v)}refresh(p.value);f.onchange=()=>refresh();
+   let data=()=>({field:f.value,op:op.value,value:f.value==='has_doc'?v.value==='true':Number(v.value)});rows.push(data);row.append(f,op,val,B('حذف',()=>{rows=rows.filter(x=>x!==data);row.remove()}));conds.append(row)
+  }
+  if(def.condition?.and||def.condition?.or)for(const p of (def.condition.and||def.condition.or)){if(p.and||p.or||!['eq','ne'].includes(p.op)){status.textContent='شرط پیشرفته قابل ویرایش نیست.';draw();return}addCond(p)}
+  frm.append(B('افزودن شرط',()=>addCond()),E('h3','سپس مراحل زیر اجرا شوند'),acts);
+  function addAction(a={}){
+   let row=E('div',null,'aut-form-row'),ty=select(Object.fromEntries(Object.entries(A).filter(([k])=>k!=='branch')),a.type||'task.create'),fields=E('div'),read;
+   function refresh(initial={}){fields.replaceChildren();
+    if(['task.create','task.subtask'].includes(ty.value)){let title=input(initial.title||''),uid=select(userOptions,initial.uid);title.placeholder='عنوان وظیفه جدید';title.required=true;fields.append(title,uid);read=()=>({type:ty.value,title:title.value,uid:uid.value?Number(uid.value):null})}
+    else if(ty.value==='task.patch'){let patch=select({state:'وضعیت',level:'اولویت',uid:'مسئول'},Object.keys(initial.patch||{})[0]),v=E('span'),val;let update=(x)=>{val=select(patch.value==='uid'?userOptions:patch.value==='state'?{0:'برای انجام',1:'در حال انجام',2:'انجام شده'}:{0:'عادی',1:'مهم',2:'فوری'},x);v.replaceChildren(val)};update(initial.patch?.[patch.value]);patch.onchange=()=>update();fields.append(patch,v);read=()=>({type:ty.value,patch:{[patch.value]:val.value===''?null:Number(val.value)}})}
+    else if(['notification','reminder','comment'].includes(ty.value)){
+     let tx=input(initial.text||''),uid=select(userOptions,initial.uid||meId),mins=input(initial.minutes||60,'number');tx.required=true;tx.placeholder='متن';fields.append(tx);if(ty.value!=='comment')fields.append(uid);if(ty.value==='reminder'){mins.min=1;mins.max=525600;fields.append(field('دقیقه دیگر',mins))}
+     read=()=>ty.value==='comment'?{type:ty.value,text:tx.value}:ty.value==='reminder'?{type:ty.value,uid:Number(uid.value),text:tx.value,minutes:Number(mins.value)}:{type:ty.value,uid:Number(uid.value),text:tx.value}
+    }else if(ty.value==='record.create'){
+     let sheet=select(sheetOptions,initial.sheet),slot=E('span'),fid,tx=input('');tx.placeholder='مقدار';
+     function update(){let sh=sheetList.find(x=>x.id===sheet.value);fid=select(Object.fromEntries((sh?.colIds||[]).map((id,i)=>[id,sh.cols[i]])),Object.keys(initial.values||{})[0]);tx.value=initial.values?.[fid.value]||'';slot.replaceChildren(fid)}
+     update();sheet.onchange=update;fields.append(sheet,slot,tx);read=()=>({type:ty.value,sheet:sheet.value,values:fid.value?{[fid.value]:tx.value}:{}})
+    }else if(ty.value==='document.create'){
+     let templates=select({'builtin-requirement':'نیازمندی','builtin-meeting':'صورت جلسه','builtin-progress':'گزارش وضعیت','builtin-test':'سناریوی آزمون','builtin-bug':'باگ'},initial.template),title=input(initial.title||'');title.required=true;title.placeholder='عنوان سند';fields.append(templates,title);read=()=>({type:ty.value,template:templates.value,title:title.value})
+    }else if(ty.value==='relation.create'){
+     let relation=select({requires:'وابستگی',covered_by:'پوشش داده شده توسط',created_from:'ایجاد شده از',released_in:'منتشر شده در'},initial.relation_type),source=select(refOptions,refs.findIndex(x=>x.kind===initial.source?.kind&&x.id===initial.source?.id)),target=select(refOptions,refs.findIndex(x=>x.kind===initial.target?.kind&&x.id===initial.target?.id));
+     if(source.selectedIndex<0)source.selectedIndex=0;if(target.selectedIndex<0)target.selectedIndex=Math.min(1,refs.length-1);
+     let ref=x=>{const r=refs[Number(x.value)];return {kind:r.kind,id:r.id}};fields.append(relation,source,target);read=()=>({type:ty.value,relation_type:relation.value,source:ref(source),target:ref(target)})
+    }
+    else if(ty.value==='wait'){let sec=input(initial.seconds||60,'number');sec.min=1;sec.max=604800;fields.append(field('مدت انتظار (ثانیه)',sec));read=()=>({type:ty.value,seconds:Number(sec.value)})}
+    else{fields.append(E('span','منتظر تأیید مالک قانون'));read=()=>({type:ty.value})}
+   }
+   refresh(a);ty.onchange=()=>refresh();const val=()=>read();arows.push(val);row.append(ty,fields,B('حذف',()=>{arows=arows.filter(x=>x!==val);row.remove()}));acts.append(row)
+  }
+  def.actions.forEach(addAction);frm.append(B('افزودن مرحله',()=>addAction()),B('انصراف',draw));
+  let submit=E('button','ذخیره پیش‌نویس','primary');submit.type='submit';frm.append(submit);
+  frm.onsubmit=async e=>{e.preventDefault();await perform({op:'save',id:r?.id,version:r?.version,project:Number(pid),name:name.value,description:desc.value,definition:{trigger:trigger.value,...readTrigger(),condition:rows.length?{[logic.value]:rows.map(f=>f())}:{},actions:arows.map(f=>f())}})};
+  main.append(frm)
+ }
+ load();
+}
+window.SimbaAutomation={open};
+})();
