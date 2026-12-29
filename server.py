@@ -2,7 +2,7 @@ import bridge
 import profile_avatar
 import flow
 import threading,phone
-import sync
+import sync,local_llm
 import web_voice
 import native_docs
 import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports
@@ -23,6 +23,7 @@ def connect():
 with connect() as db:
     assert db.execute("SELECT id FROM users WHERE role='owner'").fetchone()
     web_voice.ensure(db)
+    local_llm.ensure(db)
     native_docs.ensure(db)
     team_ai.ensure(db)
     workbook.ensure(db)
@@ -550,6 +551,7 @@ class App(BaseHTTPRequestHandler):
             out={'key':key}
         db.commit()
         self.send(out)
+if not os.getenv('SIMBA_DB'):threading.Thread(target=local_llm.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=sync.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=phone.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=task_runtime.worker,args=(connect,),daemon=True).start()

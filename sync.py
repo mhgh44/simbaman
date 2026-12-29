@@ -132,7 +132,10 @@ def message(c,uid,text,side,local=False,record=True):
     if side=='bale' and cmd in ('منو','نمایش منو','شروع مجدد','/start','شروع'):
         emit(c,uid,'منوی سیمبا • دستورات سریع در کیبورد پایین هستند.','bot')
         return
-    if cmd=='انصراف':team_ai.cancel(c,uid)
+    if cmd=='انصراف':
+        import local_llm
+        local_llm.cancel(c,uid)
+        team_ai.cancel(c,uid)
     local_menu=side in ('bale','web') and cmd in {assistant.norm(x) for row in assistant.KEYS for x in row}
     intent=assistant.local_intent(text)
     if intent and not security_control:
@@ -153,7 +156,8 @@ def message(c,uid,text,side,local=False,record=True):
     if cmd=='ثبت یادآوری':
         emit(c,uid,'مثلاً «یادم بنداز فردا ساعت ۹ جلسه».','bot');return
     if not local_menu and not security_control and not re.fullmatch(r'(?:جزئیات |شماره )?(اولی|دومی|سومی|[0-9]{1,3})(?: چی)?|تاریخچه|/history|حافظه|آخرین پیام|پیام قبلی',cmd):
-        emit(c,uid,'🤖 پاسخ دستیار\nاین درخواست را با اطمینان تشخیص ندادم. بخش هوشمند آفلاین در حال آماده‌سازی است؛ فعلاً از گزینه‌های سریع یا فرم کار جدید استفاده کنید.','bot');return
+        import local_llm
+        emit(c,uid,local_llm.enqueue(c,uid,text,side),'bot');return
     today=dt.datetime.now(TZ).date().isoformat()
     tasks=[x for x in [r['payload'] for r in c.execute("SELECT payload FROM entities e JOIN task_index t ON t.id=e.id WHERE kind='tasks' AND assignee=%s AND status<>2 ORDER BY position",(uid,))] if x.get('uid')==uid and x['state']!=2]
     cmd=assistant.norm(text)

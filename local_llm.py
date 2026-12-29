@@ -1,0 +1,134 @@
+"""Durable user-scoped local model requests. No direct mutation."""
+import datetime as dt,json,logging,re,secrets,time,urllib.request
+from pathlib import Path
+from zoneinfo import ZoneInfo
+import assistant,command_core,flow,project_hub
+TZ=ZoneInfo("Asia/Tehran")
+FALLBACK="درخواست را با اطمینان تشخیص ندادم. لطفاً دقیق‌تر بنویسید."
+DOWN="دستیار هوشمند فعلاً در دسترس نیست؛ دوباره تلاش کنید."
+PROMPT=Path(__file__).with_name("local_llm_prompt.txt")
+def ensure(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS simba_local_llm_queue(
+      id bigserial PRIMARY KEY, uid bigint NOT NULL, channel text NOT NULL CHECK(channel IN ('web','bale')),
+      body text NOT NULL, state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','running','done','failed','cancelled')),
+      created bigint NOT NULL, started bigint, finished bigint, lease text, attempts integer NOT NULL DEFAULT 0)""")
+    c.execute("CREATE INDEX IF NOT EXISTS local_llm_pending_idx ON simba_local_llm_queue(state,id)")
+def enqueue(c,uid,text,side):
+    if side not in ('web','bale') or not c.execute("SELECT id FROM users WHERE id=%s AND active=1 FOR UPDATE",(uid,)).fetchone():
+        return FALLBACK
+    if len(text)>1500:return "لطفاً درخواست را در پیام کوتاه‌تری بفرستید."
+    if c.execute("SELECT count(*) AS n FROM simba_local_llm_queue WHERE uid=%s AND state IN ('pending','running')",(uid,)).fetchone()['n']>=3:
+        return "سه درخواست شما در صف است؛ لطفاً منتظر پاسخ بمانید."
+    busy=c.execute("SELECT 1 FROM simba_local_llm_queue WHERE state IN ('pending','running') LIMIT 1").fetchone()
+    c.execute("INSERT INTO simba_local_llm_queue(uid,channel,body,created) VALUES(%s,%s,%s,%s)",(uid,side,text,int(time.time())))
+    return "در صف بررسی…" if busy else "⏳ در حال بررسی…"
+def cancel(c,uid):
+    c.execute("UPDATE simba_local_llm_queue SET state='cancelled',body='',finished=%s,lease=NULL WHERE uid=%s AND state IN ('pending','running')",(int(time.time()),uid))
+def claim(connect):
+    with connect() as c:
+        now=int(time.time())
+        c.execute("UPDATE simba_local_llm_queue SET state='pending',lease=NULL WHERE state='running' AND started<%s AND attempts<2",(now-150,))
+        r=c.execute("SELECT * FROM simba_local_llm_queue WHERE state='pending' OR (state='running' AND started<%s AND attempts>=2) ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1",(now-150,)).fetchone()
+        if not r:return None
+        lease=secrets.token_hex(16)
+        c.execute("UPDATE simba_local_llm_queue SET state='running',started=%s,lease=%s,attempts=attempts+1 WHERE id=%s",(now,lease,r['id']))
+        return dict(r,lease=lease)
+def predict(text):
+    prompt=PROMPT.read_text().replace('{now}',dt.datetime.now(TZ).isoformat(timespec='seconds'))
+    data=dict(messages=[dict(role='system',content=prompt),dict(role='user',content=json.dumps(dict(protocol='simba.dialogue.v1',message=text,context=[]),ensure_ascii=False))],temperature=0,max_tokens=256,chat_template_kwargs=dict(enable_thinking=False))
+    req=urllib.request.Request('http://127.0.0.1:8899/v1/chat/completions',json.dumps(data,ensure_ascii=False).encode(),{'Content-Type':'application/json'})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=100) as r:
+        obj=json.loads(r.read(65536))
+    def unique(pairs):
+        out={}
+        for k,v in pairs:
+            if k in out:raise ValueError('duplicate key')
+            out[k]=v
+        return out
+    return json.loads(obj['choices'][0]['message']['content'],object_pairs_hook=unique)
+def scope(c,uid,user):
+    import sync
+    return {str(p['id']) for p in sync.project_list(c,dict(user,id=uid))}|{''}
+def own_tasks(c,uid,allowed):
+    return [r['payload'] for r in c.execute("SELECT e.payload FROM entities e JOIN task_index t ON t.id=e.id WHERE e.kind='tasks' AND t.assignee=%s AND t.status<>2 ORDER BY e.position",(uid,)) if str(r['payload'].get('project') or '') in allowed]
+def answer(c,uid,text,result):
+    user=flow.person(c,uid)
+    if not user:return None
+    if not isinstance(result,dict) or set(result)!={'command','arguments'} or not isinstance(result['command'],str):return FALLBACK
+    cmd,args=result['command'],result['arguments']
+    try:
+        if not command_core.validate(cmd,args) or cmd=='form.draft':return FALLBACK
+    except (TypeError,ValueError,KeyError):return FALLBACK
+    q=assistant.norm(text)
+    allowed=scope(c,uid,user) if user['role']!='guest' else {''}
+    if command_core.COMMANDS[cmd][2]:
+        if user['role'] not in ('owner','admin','manager','member'):return "مجوز تغییر ندارید."
+        if re.search(r'نکن|نمی ?خوا|نده|نساز|لغو|فقط بگو|مثال|چطور|چگونه|بدون اجرای',q):return FALLBACK
+        ops=args['operations'] if cmd=='batch.propose' else [result]
+        words={'task.create':r'ثبت|ایجاد|بساز|اضافه کن|کار جدید|وظیفه جدید','task.start':r'شروع|در حال انجام','task.done':r'تمام|اتمام|انجام شد|تکمیل|ببند','reminder.create':r'یادآوری|یادم بنداز|یادم بینداز|یاداوری|یادآور'}
+        for op in ops:
+            name,a=op['command'],op['arguments']
+            if not re.search(words[name],q) or assistant.norm(a['title']) not in q:return FALLBACK
+            if name in ('task.start','task.done') and len([t for t in own_tasks(c,uid,allowed) if assistant.norm(t['title'])==assistant.norm(a['title'])])!=1:return "وظیفه باز و مجاز با عنوان دقیق پیدا نشد."
+            if name=='task.create':
+                due=a['due'];today=dt.datetime.now(TZ).date()
+                if due:
+                    relative={'امروز':today,'فردا':today+dt.timedelta(days=1),'پس فردا':today+dt.timedelta(days=2)}
+                    actual=next((v.isoformat() for k,v in sorted(relative.items(),key=lambda i:-len(i[0])) if k in q),None)
+                    if due not in q and due!=actual:return "لطفاً تاریخ سررسید را دقیق‌تر مشخص کنید."
+                elif re.search(r'فردا|امروز|ساعت|هفته|ماه|شنبه|جمعه|\d{4}[-/]',q):return "لطفاً سررسید و ساعت را دقیق‌تر مشخص کنید."
+            if name=='reminder.create':
+                local=assistant.local_intent(text)
+                if local is None or local[0]!=name or local[1]!=a:return "لطفاً زمان یادآوری را دقیق و همراه ساعت مشخص کنید."
+        return flow.plan_batch(c,uid,ops)
+    if cmd=='task.list':
+        return assistant.answer(c,uid,{'all':'کارهای من','today':'امروز','next':'فردا','late':'عقب افتاده','hot':'فوری ها','doing':'در حال انجام'}[args['filter']],own_tasks(c,uid,allowed))
+    if cmd=='project.summary':
+        if user['role']=='guest':return "گزارش پروژه برای این نقش در دسترس نیست."
+        rows=c.execute("SELECT p.title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN projects p ON p.id=t.project WHERE t.assignee=%s AND p.id::text=ANY(%s) GROUP BY p.id,p.title ORDER BY p.title LIMIT 25",(uid,list(allowed))).fetchall()
+        return "\n".join(f"{r['title']} • {r['done']} از {r['total']} انجام شده" for r in rows) or "پروژه مرتبط قابل مشاهده‌ای ندارید."
+    if cmd=='reminder.list':
+        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
+        return "\n".join(dt.datetime.fromtimestamp(r['ts'],TZ).strftime('%Y-%m-%d %H:%M')+' • '+r['text'][:150] for r in rows) or "یادآوری فعالی ندارید."
+    if cmd=='chat.reply':
+        reply=args['text'].strip()[:1000]
+        if re.search(r'ثبت شد|حذف شد|انجام شد|ثبت کردم|حذف کردم|تأیید شد|تایید شد|تغییر دادم|تأیید \d{6}|تایید \d{6}',reply):return FALLBACK
+        if re.search(r'سیمبا|سامانه|کاربرگ|پروژه|وظیفه|اسناد|سند|شیت|دیتابیس|کارهای من|یادآوری|کاربر',q):return "من فقط می‌توانم اطلاعات مجاز شما را با ابزارهای سیمبا بررسی کنم. درخواست را دقیق‌تر بیان کنید."
+        return "پاسخ مدل آفلاین (ممکن است نیاز به بررسی داشته باشد):\n"+reply.replace('{{user_name}}',str(user['name'])[:120])
+    return FALLBACK
+def deliver(connect,job,result,error=False):
+    import sync
+    with connect() as c:
+        user=c.execute("SELECT active FROM users WHERE id=%s FOR UPDATE",(job['uid'],)).fetchone()
+        r=c.execute("SELECT * FROM simba_local_llm_queue WHERE id=%s AND state='running' AND lease=%s FOR UPDATE",(job['id'],job['lease'])).fetchone()
+        if not r:return
+        if not user or not user['active']:
+            state='cancelled'
+        else:
+            state='failed' if error else 'done'
+            try:
+                with c.transaction():
+                    msg=DOWN if error else answer(c,r['uid'],r['body'],result)
+                    if msg:sync.emit(c,r['uid'],msg,'bot')
+            except Exception:
+                logging.warning("local model answer rejected")
+                sync.emit(c,r['uid'],FALLBACK,'bot')
+                state='failed'
+        c.execute("UPDATE simba_local_llm_queue SET state=%s,finished=%s,body='',lease=NULL WHERE id=%s",(state,int(time.time()),r['id']))
+def run_once(connect,predictor=predict):
+    job=claim(connect)
+    if job is None:return False
+    try:
+        if job['attempts']>=2:raise TimeoutError()
+        result=predictor(job['body'])
+    except Exception:
+        deliver(connect,job,None,True)
+    else:deliver(connect,job,result)
+    return True
+def worker(connect):
+    while True:
+        try:
+            if not run_once(connect):time.sleep(1)
+        except Exception:
+            logging.warning("local model queue temporarily unavailable")
+            time.sleep(3)
