@@ -5,11 +5,12 @@ from psycopg.types.json import Jsonb
 import user_access as ua
 from arc import tasks,store
 import automation_adapters as adapters
+import automation_webhooks as hooks
 
-TRIGGERS={'task.created','task.status','task.assignee','task.priority','task.completed','manual','schedule'} | adapters.EXTRA_TRIGGERS
+TRIGGERS={'task.created','task.status','task.assignee','task.priority','task.completed','manual','schedule','webhook'} | adapters.EXTRA_TRIGGERS
 FIELDS={'state':int,'level':int,'uid':int,'has_doc':bool,'due':str}
 OPS={'eq','ne','gt','lt','range','empty','present','changed'}
-ACTIONS={'task.create','task.subtask','task.patch','wait','approval','branch'} | adapters.EXTRA_ACTIONS
+ACTIONS={'task.create','task.subtask','task.patch','wait','approval','branch','webhook.send'} | adapters.EXTRA_ACTIONS
 def req(ok):
     if not ok:raise ValueError('invalid automation definition')
 def ensure(c):
@@ -39,6 +40,7 @@ def ensure(c):
     END $$;
     CREATE INDEX IF NOT EXISTS aut_runnable ON aut_runs(due) WHERE status IN ('queued','retry');
     """)
+    hooks.ensure(c)
 def project_ok(c,u,p,action='execute'):
     a=ua.actor(c,u)
     import task_planning
@@ -57,7 +59,7 @@ from automation_conditions import condition,evaluate
 import automation_conditions as condcore
 import automation_schedule as schedulecore
 def validate(d):
-    req(isinstance(d,dict) and set(d)<={'trigger','condition','actions','schedule','field','sheet','days_before'})
+    req(isinstance(d,dict) and set(d)<={'trigger','condition','actions','schedule','field','sheet','days_before','endpoint'})
     req(d.get('trigger') in TRIGGERS)
     condition(d.get('condition',{}))
     allfields=condcore.fields(d.get('condition',{}))
@@ -65,7 +67,9 @@ def validate(d):
     for i,a in enumerate(acts):
         req(isinstance(a,dict) and a.get('type') in ACTIONS)
         t=a['type']
-        if t in adapters.EXTRA_ACTIONS:adapters.validate(a)
+        if t=='webhook.send':
+            hooks.validate_action(a);req(i>0 and acts[i-1].get('type')=='approval')
+        elif t in adapters.EXTRA_ACTIONS:adapters.validate(a)
         elif t in ('task.create','task.subtask'):
             req(set(a)<={'type','title','uid'});text(a.get('title'),300)
             req(a.get('uid') is None or type(a['uid']) is int)
@@ -86,6 +90,8 @@ def validate(d):
     else:req('schedule' not in d)
     if d['trigger']=='field.changed':adapters.ident(d.get('field'));adapters.ident(d.get('sheet'))
     else:req('field' not in d and 'sheet' not in d)
+    if d['trigger']=='webhook':hooks.slug(d.get('endpoint'))
+    else:req('endpoint' not in d)
     if d['trigger']=='task.due':req(type(d.get('days_before')) is int and 0<=d['days_before']<=30)
     else:req('days_before' not in d)
     req(len(json.dumps(d,ensure_ascii=False))<=12000)
@@ -104,7 +110,9 @@ def save(c,u,d,rid=None):
         rid=uuid.uuid4().hex;version=1
         c.execute('INSERT INTO aut_rules(id,owner,project,name,description) VALUES(%s,%s,%s,%s,%s)',(rid,u['id'],d['project'],name,description))
     c.execute('INSERT INTO aut_versions(rule,version,definition,created_at,created_by) VALUES(%s,%s,%s,clock_timestamp(),%s)',(rid,version,Jsonb(v),u['id']))
-    if version>1:c.execute("UPDATE aut_runs SET status='cancelled',finished_at=clock_timestamp(),error='version_changed' WHERE rule=%s AND version<>%s AND status IN ('queued','retry','approval')",(rid,version))
+    if version>1:
+        c.execute("UPDATE aut_runs SET status='cancelled',finished_at=clock_timestamp(),error='version_changed' WHERE rule=%s AND version<>%s AND status IN ('queued','retry','approval','delivery_wait')",(rid,version))
+        hooks.cancel_pending(c,rid)
     return {'id':rid,'version':version}
 def snapshot(t):
     return {'state':t.get('state'),'level':t.get('level'),'uid':t.get('uid'),'has_doc':bool(t.get('doc')),'due':t.get('due') or None}
@@ -121,7 +129,9 @@ def define(c,r):return c.execute('SELECT definition FROM aut_versions WHERE rule
 def set_active(c,u,rid,active,archive=False):
     r=getrule(c,u,rid);req(type(active) is bool and type(archive) is bool)
     c.execute('UPDATE aut_rules SET active=%s,archived=%s,changed_at=clock_timestamp() WHERE id=%s',(active and not archive,archive,rid))
-    if not active or archive:c.execute("UPDATE aut_runs SET status='cancelled',finished_at=clock_timestamp() WHERE rule=%s AND status IN ('queued','retry','approval')",(rid,))
+    if not active or archive:
+        c.execute("UPDATE aut_runs SET status='cancelled',finished_at=clock_timestamp() WHERE rule=%s AND status IN ('queued','retry','approval','delivery_wait')",(rid,))
+        hooks.cancel_pending(c,rid)
 def dry(c,u,rid,t=None):
     r=getrule(c,u,rid);d=define(c,r)
     if t:
@@ -216,6 +226,11 @@ def step(c):
             store.actor(c,u['id'])
             c.execute("SELECT set_config('simba.aut_chain',%s,true)",(json.dumps(r['chain']),))
             c.execute("SELECT set_config('simba.aut_origin',%s,true)",(r['origin'] or r['id'],))
+            if typ=='webhook.send':
+                hooks.queue(c,u,r,act)
+                step_record(c,r,typ,'queued')
+                c.execute("UPDATE aut_runs SET status='delivery_wait' WHERE id=%s",(r['id'],))
+                return True
             if typ in adapters.EXTRA_ACTIONS:
                 if typ in ('notification','reminder') and r['subject_kind']:
                     # Generic source ACL must be retained for queued delivery; do not
@@ -265,6 +280,7 @@ def control(c,u,rid,op,body):
         req(r['archived']);set_active(c,u,rid,False,False)
     elif op=='activate':
         if r['archived']:raise ValueError()
+        hooks.activation(r,define(c,r))
         set_active(c,u,rid,True)
     elif op=='disable':set_active(c,u,rid,False)
     elif op=='archive':set_active(c,u,rid,False,True)
@@ -283,13 +299,15 @@ def control(c,u,rid,op,body):
             if str(x.get('project'))!=str(r['project']):raise PermissionError()
             data=snapshot(x)
         return {'queued':enqueue(c,r,'manual:'+token,t,after=data)}
-    elif op in ('approve','reject','retry'):
+    elif op in ('approve','reject','retry','retry_delivery'):
         run=c.execute('SELECT * FROM aut_runs WHERE rule=%s AND id=%s FOR UPDATE',(rid,body.get('run'))).fetchone()
         req(run and r['active'] and run['version']==r['version'])
         adapters.subject_allowed(c,u,r['project'],run['subject_kind'],run['subject_id'],run['subject_scope'],run['field'])
         if run['task'] and not task_ok(c,u,run['task'],r['project'],'view'):raise PermissionError()
-        if op=='retry':
-            req(run['status']=='failed');c.execute("UPDATE aut_runs SET status='queued',attempt=0,due=clock_timestamp(),error=NULL,finished_at=NULL WHERE id=%s",(run['id'],))
+        if op=='retry_delivery':
+            hooks.retry_delivery(c,u,r,run)
+        elif op=='retry':
+            req(run['status']=='failed' and not c.execute('SELECT 1 FROM aut_hook_outbox WHERE run=%s AND step=%s',(run['id'],run['cursor'])).fetchone());c.execute("UPDATE aut_runs SET status='queued',attempt=0,due=clock_timestamp(),error=NULL,finished_at=NULL WHERE id=%s",(run['id'],))
         else:
             req(run['status']=='approval')
             if op=='reject':run_record(c,run,'cancelled')
@@ -326,11 +344,12 @@ def overview(c,u):
             for k in ('task','subject_kind','subject_id','subject_scope','field'):x.pop(k)
             x.update(created_at=x['created_at'].isoformat(),finished_at=x['finished_at'] and x['finished_at'].isoformat())
             x['steps']=[dict(s,at=s['at'].isoformat()) for s in c.execute('SELECT idx,action,status,at FROM aut_steps WHERE run=%s ORDER BY idx',(x['id'],))]
+            x['deliveries']=[dict(y) for y in c.execute('SELECT step,target,status,attempt,error FROM aut_hook_outbox WHERE run=%s ORDER BY step',(x['id'],))]
             runs.append(x)
         data=dict(r);data['changed_at']=r['changed_at'].isoformat();data['definition']=define(c,r);data['runs']=runs
         data['versions']=[v['version'] for v in c.execute('SELECT version FROM aut_versions WHERE rule=%s ORDER BY version DESC LIMIT 100',(r['id'],))]
         result.append(data)
-    return {'rules':result}
+    return {'rules':result,'webhooks':hooks.metadata(c,u)}
 def due_late(c,now):
     day=now.date()
     for r in c.execute("""SELECT a.* FROM aut_rules a JOIN aut_versions b ON b.rule=a.id AND b.version=a.version WHERE a.active AND NOT a.archived AND b.definition->>'trigger' IN ('task.due','task.late')"""):
@@ -366,7 +385,8 @@ def detailed_dry(c,u,rid,t=None,record=None):
     while i<len(d['actions']) and match:
         act=d['actions'][i];typ=act['type'];item={'action':typ,'index':i}
         try:
-            if typ in adapters.EXTRA_ACTIONS:item.update(adapters.preflight(c,u,r['project'],act,current))
+            if typ=='webhook.send':item.update(hooks.preflight(c,u,r['project'],act))
+            elif typ in adapters.EXTRA_ACTIONS:item.update(adapters.preflight(c,u,r['project'],act,current))
             elif typ in ('task.create','task.subtask'):
                 if not assignment.allows(c,ua.actor(c,u),act.get('uid'),str(r['project']),create=True):raise PermissionError()
                 adapters.project_permission(c,u,r['project']);item.update(title=act['title'],recipient=act.get('uid'))

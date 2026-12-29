@@ -14,6 +14,7 @@ import task_runtime,task_routes,task_core,task_planning,task_filter
 import relation_engine,relation_routes,relation_lifecycle
 import user_access,user_routes
 import automation_engine,automation_routes
+import automation_webhooks
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -72,6 +73,8 @@ class App(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
     def log_request(self,code='-',size='-'):
+        if urlsplit(self.path).path.startswith('/automation-webhook/'):
+            print('automation webhook http=%s'%code,flush=True);return
         if urlsplit(self.path).path=='/mcp':
             print('MCP rpc=%s mode=%s http=%s result=%s target=%s'%(getattr(self,'rpc_method','invalid'),getattr(self,'rpc_mode','unknown'),code,getattr(self,'rpc_result','-'),getattr(self,'rpc_target','unknown')),flush=True)
         else:super().log_request(code,size)
@@ -81,6 +84,7 @@ class App(BaseHTTPRequestHandler):
             host=self.headers.get('Host')
             check(host in ('127.0.0.1:'+str(PORT),'localhost:'+str(PORT)),403)
             path=urlsplit(self.path).path
+            if path.startswith('/automation-webhook/'):return automation_webhooks.route_http(self,connect,path)
             if path in ('/register','/authorize','/token','/mcp','/connection-status','/disconnect','/ai-key','/quick-assist','/quick-assist-result','/correlation-lab','/correlation-lab-member','/correlation-lab-mode') or path.startswith('/.well-known/'):
                 return self.send(None,404)
             data={}
@@ -634,4 +638,5 @@ if not os.getenv('SIMBA_DB'):threading.Thread(target=task_runtime.worker,args=(c
 if not os.getenv('SIMBA_DB'):threading.Thread(target=store.relay,args=(connect,),daemon=True).start()
 # Explicit deployment flag; leave worker disabled until integrated acceptance tests.
 if not os.getenv('SIMBA_DB') and os.getenv('SIMBA_AUTOMATION_WORKER')=='1':threading.Thread(target=automation_engine.worker,args=(connect,),daemon=True).start()
+if not os.getenv('SIMBA_DB') and os.getenv('SIMBA_AUTOMATION_WORKER')=='1' and os.getenv('SIMBA_AUT_WEBHOOK_IO')=='1':threading.Thread(target=automation_webhooks.worker,args=(connect,),daemon=True).start()
 ThreadingHTTPServer(('127.0.0.1',PORT),App).serve_forever()
