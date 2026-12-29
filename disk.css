@@ -30,3 +30,6 @@
 .ds-policy-form p,.ds-policy-form button,.ds-policy-form label:first-child{grid-column:1/-1;margin:0}
 .ds-managed-list,.ds-quota{min-width:0}.ds-managed-list button{white-space:nowrap}
 @media(max-width:420px){.ds-policy-form{grid-template-columns:minmax(0,1fr)}}
+.ds-notify-form fieldset{grid-column:1/-1;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:8px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:8px}
+.ds-notify-form .ds-check{display:flex;align-items:center;gap:8px;min-height:44px}.ds-notify-form .ds-check input{width:auto;min-height:0;flex-shrink:0}
+@media(max-width:420px){.ds-notify-form fieldset{grid-template-columns:minmax(0,1fr)}}

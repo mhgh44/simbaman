@@ -171,3 +171,29 @@ def field_impact(c,u,sid,fid):
         refs.add((spec.get('period') or {}).get('field'));refs.add((spec.get('sort') or {}).get('field'))
         count+=fid in refs
     return {'count':count}
+
+def dashboard_template(c,u,d):
+    import rpt_templates as tpl
+    req(set(d)<={'op','template','title','project','tag','sheet','field'})
+    key=d.get('template');req(key in tpl.DASH_NAMES)
+    s=src.Scope(c,u);p=d.get('project') or '';s.require_project(p)
+    title=name(d.get('title') or tpl.DASH_NAMES[key][0])
+    tag=d.get('tag');sheet=d.get('sheet');field=d.get('field')
+    if key=='bugs':
+        req(bool(sheet)==bool(field))
+        if sheet:
+            sheet_project,fields,_=src.sheet_fields(s,sheet)
+            req(field!='id' and field in fields)
+            req(not p or p==sheet_project)
+    else:req(not sheet and not field)
+    pack=tpl.dashboard_pack(key,tag,sheet,field)
+    widgets=[]
+    # Atomic group: no orphan reports if quota, schema or permission check fails.
+    with c.transaction():
+        for i,(label,spec) in enumerate(pack):
+            if p:spec=dict(spec,project=p)
+            r=report_save(c,u,{'title':(title+' · '+label)[:120],'spec':spec})
+            widgets.append({'id':uuid.uuid4().hex,'report':r['id'],'x':(i%2)*6,'y':(i//2)*4,'w':6 if i+1<len(pack) or i%2 else 12,'h':4})
+        result=dashboard_save(c,u,{'title':title,'project':p,'widgets':widgets,'common':{'project':p} if p else {}})
+    result.update(template=key,widgets=len(widgets),needs_sheet=key=='bugs' and not sheet)
+    return result

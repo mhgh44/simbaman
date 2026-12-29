@@ -6,8 +6,8 @@ from psycopg.types.json import Jsonb
 import rpt_delivery as rptd
 TZ=ZoneInfo('Asia/Tehran')
 CHANNELS=('app','bale','push','desktop')
-EVENTS=('assignment','status','mention','comment','due','late','meeting','completed','document','sheet','report','reminder','generic','test')
-KINDS=('personal','task','project','doc','sheet','meeting')
+EVENTS=('assignment','status','mention','comment','due','late','meeting','completed','document','sheet','report','reminder','generic','test','storage')
+KINDS=('personal','task','project','doc','sheet','meeting','storage')
 MAX_ATTEMPTS=5
 REPORTS=('morning','unassigned','overdue','end_day','weekly','management')
 STATES=('pending','sending','accepted','delivered','read','retry','failed','uncertain','cancelled','disabled')
@@ -58,6 +58,9 @@ def ensure(c):
         verified bigint,created bigint NOT NULL);
     """)
 def channels(c,uid,event):
+    if event=='storage':
+        import disk_notify
+        return disk_notify.channels(c,uid)
     r=c.execute('SELECT channels FROM simba_ntf_pref WHERE uid=%s AND event_type=%s',(uid,event)).fetchone()
     # Existing behavior: in-app, linked Bale, subscribed phones. Desktop defaults
     # to push too once classified. New explicit preference overrides per event.
@@ -68,7 +71,7 @@ def validate_channels(v):
 def prefs(c,uid):
     check(actor(c,uid))
     q=c.execute('SELECT enabled,start_min,end_min,days,zone,urgent FROM simba_ntf_quiet WHERE uid=%s',(uid,)).fetchone()
-    return dict(events={e:channels(c,uid,e) for e in EVENTS if e!='test'},quiet=dict(q) if q else dict(enabled=False,start_min=1320,end_min=420,days=list(range(7)),zone='Asia/Tehran',urgent=True),
+    return dict(events={e:channels(c,uid,e) for e in EVENTS if e not in ('test','storage')},quiet=dict(q) if q else dict(enabled=False,start_min=1320,end_min=420,days=list(range(7)),zone='Asia/Tehran',urgent=True),
         reports=[dict(r) for r in c.execute('SELECT kind,minute,days,zone,channels,enabled FROM simba_ntf_report WHERE uid=%s ORDER BY kind',(uid,))])
 def zone(v):
     check(isinstance(v,str) and 1<=len(v)<=64)
@@ -83,6 +86,7 @@ def set_prefs(c,uid,d):
     check(actor(c,uid))
     check(isinstance(d,dict) and set(d)<= {'events','quiet','reports'})
     if 'events' in d:
+        check(isinstance(d['events'],dict) and 'storage' not in d['events'])
         check(isinstance(d['events'],dict) and set(d['events'])<=set(EVENTS)-{'test'})
         for e,v in d['events'].items():
             c.execute('INSERT INTO simba_ntf_pref(uid,event_type,channels) VALUES(%s,%s,%s) ON CONFLICT(uid,event_type) DO UPDATE SET channels=excluded.channels',(uid,e,Jsonb(validate_channels(v))))
@@ -131,6 +135,7 @@ def policy(c,u,kind,eid,project=None):
 def authorized(c,uid,kind,eid,source_project=None):
     u=actor(c,uid)
     if not u:return False
+    if kind=='storage':return u['role']=='owner' and eid==''
     import user_enforce as ue
     protected=ue.engaged(c,u)
     if kind=='personal':return eid=='' and not protected
@@ -169,6 +174,7 @@ def entity_project(c,kind,eid):
     return ''
 def url(kind,eid,event=None):
     base='https://simba.example.invalid/#'
+    if kind=='storage':return base+'disk'
     if kind in ('task','project','doc','sheet','meeting'):
         k={'doc':'document','task':'task','project':'project','sheet':'workbook','meeting':'meeting'}[kind]
         if re.fullmatch(r'[A-Za-z0-9_:-]{1,128}',str(eid)):return base+k+'='+str(eid)
@@ -177,7 +183,9 @@ def publish(c,uid,event_type,entity_kind,entity_id,text,dedupe_key,urgent=False,
     # This API is server-internal. No arbitrary text/entity request from UI.
     if not actor(c,uid):return None
     check(event_type in EVENTS and entity_kind in KINDS and isinstance(entity_id,str) and len(entity_id)<=128 and isinstance(text,str) and 0<len(text)<=1500 and isinstance(dedupe_key,str) and 0<len(dedupe_key)<=250 and type(urgent) is bool)
-    check(entity_kind=='personal' and entity_id=='' or entity_kind!='personal' and re.fullmatch(r'[A-Za-z0-9_:-]{1,128}',entity_id))
+    check((event_type=='storage')==(entity_kind=='storage'))
+    check(entity_kind in ('personal','storage') and entity_id=='' or entity_kind not in ('personal','storage') and re.fullmatch(r'[A-Za-z0-9_:-]{1,128}',entity_id))
+    if entity_kind=='storage' and (not authorized(c,uid,'storage','') or not channels(c,uid,'storage')):return None
     if source_project is None:source_project=entity_project(c,entity_kind,entity_id)
     if not defer and not authorized(c,uid,entity_kind,entity_id,source_project):return None
     # Explicit test request only: exact verified endpoint owned by caller.
@@ -238,7 +246,11 @@ def prepare(c,event_id,ts=None):
         enabled=list(r['channels']) if r and r['enabled'] else []
     if e['target_only']:enabled=['push','desktop']
     due=quiet_until(c,e['uid'],ts,e['urgent']) if not e['target_only'] else ts
-    if 'app' in enabled:
+    if 'app' in enabled and e['entity_kind']=='storage':
+        insert_delivery(c,e,'app',state='delivered',due=ts)
+        c.execute("UPDATE simba_ntf_outbox SET delivered=%s WHERE event=%s AND channel='app'",(ts,event_id))
+        c.execute('NOTIFY simba_delivery')
+    elif 'app' in enabled:
         # Legacy feed remains available; status local prevents old channel worker
         # and no phone_jobs inserted, so new outbox is the sole channel path.
         row=c.execute("""INSERT INTO events(uid,text,ts,side,status,task,ephemeral) VALUES(%s,%s,%s,'note','local',%s,false) RETURNING id""",(e['uid'],e['text'],e['created'],e['entity_id'] if e['entity_kind']=='task' else None)).fetchone()
@@ -355,6 +367,9 @@ def deliver_once(connect,channel,provider):
             u=c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(job['uid'],)).fetchone()
             fresh=c.execute("SELECT 1 FROM simba_ntf_outbox WHERE id=%s AND state='sending' AND lease=%s",(job['id'],job['lease'])).fetchone()
             send_job=(rptd.refresh_job(c,job) if scheduled else job if authorized(c,job['uid'],job['entity_kind'],job['entity_id'],job['source_project']) else None) if u and fresh else None
+            if send_job and job['entity_kind']=='storage':
+                import disk_notify
+                if not disk_notify.delivery_allowed(c,job):send_job=None
             if not send_job:status,mid='cancelled',None
             else:
                 status=provider(c,send_job)

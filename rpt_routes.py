@@ -8,11 +8,12 @@ def handle(h,c,u,path,d):
         result=rpt_delivery.handle(c,u,d if h.command!='GET' else {'op':'list'})
         c.commit();return h.send(result)
     if h.command=='GET':
-        out=dash.list_all(c,u);out['templates']=presets.templates();return h.send(out)
+        out=dash.list_all(c,u);out['templates']=presets.templates();out['dashboard_templates']=presets.dashboard_templates();return h.send(out)
     if h.command!='POST':return h.send(None,405)
     op=d.get('op')
     if op=='field_impact':return h.send(dash.field_impact(c,u,d['sheet'],d['field']))
-    if op=='report_save':result=dash.report_save(c,u,d)
+    if op=='dashboard_template':result=dash.dashboard_template(c,u,d)
+    elif op=='report_save':result=dash.report_save(c,u,d)
     elif op=='dashboard_save':result=dash.dashboard_save(c,u,d)
     elif op in ('archive','restore','clone','share'):result=dash.control(c,u,d)
     elif op in ('run','drill','export'):

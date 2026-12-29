@@ -1,5 +1,6 @@
 """Owner-only fixed metadata metrics. No arbitrary paths, command execution or content reads."""
 import os,time,json,math,threading
+import disk_notify
 from pathlib import Path
 from psycopg.types.json import Jsonb
 INTERVAL=900
@@ -15,6 +16,7 @@ def ensure(db):
       CREATE TABLE IF NOT EXISTS simba_disk_operation(
       id bigserial PRIMARY KEY,actor bigint NOT NULL,ts bigint NOT NULL,action text NOT NULL,target text NOT NULL,result text NOT NULL);
     """)
+    disk_notify.ensure(db)
 def filesystem(path='/opt/simba'):
     f=os.statvfs(path)
     unit=f.f_frsize
@@ -39,10 +41,10 @@ def sampler_metadata(now,fs):
         d=json.loads(p.read_text())
         if d['total']!=fs['total'] or not 0<=now-int(d['ts'])<=2*INTERVAL+200:
             return dict(inventory_available=False,inventory_reason='stale_or_different_filesystem')
-        return dict(inventory_available=True,inventory_ts=d.get('inventory_ts',d['ts']),app=d.get('app'),tools=d.get('tools'),backup=d.get('backup'),copies=[{k:x.get(k) for k in ('time','bytes','kind','validated')} for x in d.get('copies',[])[:30]],count=d.get('count',0),diagnostics=d.get('diagnostics',[]),stage_bytes=d.get('stage_bytes'))
+        return dict(inventory_available=True,inventory_ts=d.get('inventory_ts',d['ts']),app=d.get('app'),tools=d.get('tools'),backup=d.get('backup'),copies=[{k:x.get(k) for k in ('time','bytes','kind','validated','validation','checked_at','restore_status','restored_at','payload_bytes')} for x in d.get('copies',[])[:30]],count=d.get('count',0),diagnostics=d.get('diagnostics',[]),stage_bytes=d.get('stage_bytes'),backup_service={k:d.get('backup_service',{}).get(k) for k in ('status','checked_at','completed_at')})
     except (OSError,ValueError,TypeError,KeyError):
         return dict(inventory_available=False,inventory_reason='collector_unavailable')
-def forecast(samples,now,days):
+def forecast(samples,now,days,critical=90):
     """Net average rate; requires at least 75% of requested window and 3 distinct days."""
     eligible=[s for s in samples if s['ts']>=now-days*86400-INTERVAL]
     if len(eligible)<3 or len({s['ts']//86400 for s in eligible})<3:
@@ -53,11 +55,12 @@ def forecast(samples,now,days):
         return dict(days=days,daily=None,remaining=None,reason='insufficient')
     daily=(a['available']-b['available'])*86400/span
     usable=b['used']+b['available']
-    gap=b['available']-.1*usable
+    gap=b['available']-(1-critical/100)*usable
     return dict(days=days,daily=round(daily),remaining=max(0,math.ceil(gap/daily)) if daily>0 else None,reason='estimate' if daily>0 else 'no_growth')
-def severity(fs):
-    ratio=fs['used']/max(1,fs['used']+fs['available'])
-    return 'emergency' if ratio>=.95 else 'critical' if ratio>=.9 else 'warning' if ratio>=.8 else 'notice' if ratio>=.7 else 'normal'
+def severity(fs,limits=None):
+    limits=limits or disk_notify.DEFAULT
+    pct=100*fs['used']/max(1,fs['used']+fs['available'])
+    return next((k for k in ('emergency','critical','warning','notice') if pct>=limits[k]),'normal')
 def alert(db,code,level,now):
     row=db.execute('SELECT * FROM simba_disk_alert WHERE code=%s FOR UPDATE',(code,)).fetchone()
     active=level!='normal'
@@ -65,6 +68,7 @@ def alert(db,code,level,now):
     db.execute("""INSERT INTO simba_disk_alert(code,severity,active,changed) VALUES(%s,%s,%s,%s)
       ON CONFLICT(code) DO UPDATE SET severity=excluded.severity,active=excluded.active,
       changed=excluded.changed,acknowledged=NULL,snooze=NULL""",(code,level,active,now))
+    disk_notify.emit(db,code,row['severity'] if row else None,level,now)
     return True
 def sample(db,now=None):
     now=int(time.time() if now is None else now)
@@ -74,10 +78,24 @@ def sample(db,now=None):
     fs=filesystem()
     d=dict(ts=now,**fs,database=database(db),**sampler_metadata(now,fs))
     db.execute('INSERT INTO simba_disk_samples VALUES(%s,%s,%s)',(now//INTERVAL,now,Jsonb(d)))
-    alert(db,'disk',severity(fs),now)
-    alert(db,'inode','critical' if fs['inodes'] and fs['ifree']/fs['inodes']<=.1 else 'normal',now)
+    limits,_=disk_notify.thresholds(db)
+    alert(db,'disk',severity(fs,limits),now)
+    alert(db,'inode','critical' if limits['inode_free'] and fs['inodes'] and 100*fs['ifree']/fs['inodes']<=limits['inode_free'] else 'normal',now)
     alert(db,'inventory','normal' if d['inventory_available'] else 'warning',now)
-    alert(db,'free','critical' if fs['available']<1024**3 else 'normal',now)
+    alert(db,'free','critical' if limits['min_free'] and fs['available']<limits['min_free'] else 'normal',now)
+    prev=db.execute('SELECT data FROM simba_disk_samples WHERE ts<%s AND ts>=%s ORDER BY ts DESC LIMIT 1',(now,now-INTERVAL*2)).fetchone()
+    if prev and prev['data']['total']==fs['total']:
+        alert(db,'spike','warning' if limits['spike_bytes'] and fs['used']-prev['data']['used']>=limits['spike_bytes'] else 'normal',now)
+    history=[r['data'] for r in db.execute('SELECT data FROM simba_disk_samples WHERE ts>=%s ORDER BY ts',(now-8*86400,)).fetchall()]
+    estimate=forecast(history,now,7,limits['critical'])
+    if estimate['remaining'] is not None:
+        alert(db,'forecast','warning' if limits['forecast_days'] and estimate['remaining']<=limits['forecast_days'] else 'normal',now)
+    elif estimate['reason']=='no_growth' or not limits['forecast_days']:alert(db,'forecast','normal',now)
+    if d.get('backup_service',{}).get('status') in ('success','failed'):
+        alert(db,'backup','critical' if d['backup_service']['status']=='failed' else 'normal',now)
+    verdicts=[x.get('validation') for x in d.get('copies',[])]
+    if 'mismatch' in verdicts:alert(db,'backup_integrity','critical',now)
+    elif 'verified' in verdicts:alert(db,'backup_integrity','normal',now)
     return True
 def worker(connect):
     while True:
@@ -154,9 +172,13 @@ def read(db):
     samples=[r['data'] for r in rows if r['data']['total']==fs['total']]
     d=dict(ts=now,**fs,database=database(db),**sampler_metadata(now,fs))
     d['sample_ts']=samples[-1]['ts'] if samples else None
+    recent=[x['payload_bytes'] for x in d.get('copies',[]) if x.get('validation')=='verified' and isinstance(x.get('payload_bytes'),int)][:3]
+    d['backup_estimate']=max(recent) if recent else None
     d['stale']=not samples or now-samples[-1]['ts']>INTERVAL*2
     d['trend']=list({x['ts']//86400:x for x in samples}.values())
-    d['forecasts']=[forecast(samples,now,n) for n in (7,30,90)]
+    limits,_=disk_notify.thresholds(db)
+    d['forecasts']=[forecast(samples,now,n,limits['critical']) for n in (7,30,90)]
+    d['thresholds']=limits
     d['growth']=[]
     for n in (1,7,30):
         eligible=[x for x in samples if abs(x['ts']-(now-n*86400))<=INTERVAL*2]
@@ -174,14 +196,14 @@ def read(db):
     d['logical']=old['logical']
     d['alerts']=db.execute('SELECT * FROM simba_disk_alert ORDER BY active DESC,code').fetchall()
     d['operations']=db.execute('SELECT actor,ts,action,target,result FROM simba_disk_operation ORDER BY id DESC LIMIT 100').fetchall()
-    d['health']=severity(fs)
+    d['health']=severity(fs,limits)
     return d
 def alert_action(db,u,data):
     if u['role']!='owner': raise PermissionError()
     code=str(data.get('code',''))
     op=data.get('op')
     now=int(time.time())
-    if code not in ('disk','inode','inventory','free') or op not in ('ack','snooze'): raise ValueError()
+    if code not in tuple(disk_notify.LABELS) or op not in ('ack','snooze'): raise ValueError()
     row=db.execute('SELECT * FROM simba_disk_alert WHERE code=%s AND active FOR UPDATE',(code,)).fetchone()
     if not row:raise ValueError()
     if op=='ack': db.execute('UPDATE simba_disk_alert SET acknowledged=%s WHERE code=%s',(now,code))

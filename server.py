@@ -16,7 +16,7 @@ import user_access,user_routes,user_enforce,protected_assistant
 import automation_engine,automation_routes
 import rpt_dashboards,rpt_routes,rpt_delivery
 import automation_webhooks
-import disk_metrics,disk_quota,disk_cleanup
+import disk_metrics,disk_quota,disk_cleanup,disk_notify
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -120,6 +120,7 @@ class App(BaseHTTPRequestHandler):
         except task_core.TaskError as e:self.send({'error':e.message},e.status)
         except task_planning.ConflictError:self.send({'error':'پروژه آرشیو است یا داده تغییر کرده است.'},409)
         except PermissionError:self.send({'error':'دسترسی ندارید یا جابه‌جایی پروژه مجاز نیست.'},403)
+        except disk_notify.Conflict:self.send({'error':'تنظیمات هشدار تغییر کرده؛ دوباره بارگذاری کنید.'},409)
         except disk_quota.Conflict:self.send({'error':'سهمیه تغییر کرده؛ دوباره بارگذاری کنید.'},409)
         except disk_cleanup.Conflict:self.send({'error':'وضعیت یا وابستگی فایل آزمایشی تغییر کرده است.'},409)
         except psycopg.errors.RaiseException as e:
@@ -258,6 +259,13 @@ class App(BaseHTTPRequestHandler):
             if cutoff:local_llm.local_memory.reset(db,u['id'])
             db.commit()
             return self.send(dict(ok=True))
+        if path=='/disk-notify':
+            check(role=='owner',403)
+            if self.command=='GET':return self.send(disk_notify.read(db,u))
+            check(self.command=='POST',405)
+            out=disk_notify.configure(db,u,d)
+            db.commit()
+            return self.send(out)
         if path=='/disk-cleanup':
             check(role=='owner',403)
             if self.command=='GET':return self.send(disk_cleanup.read(db,u))
