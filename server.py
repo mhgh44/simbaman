@@ -8,6 +8,7 @@ import web_voice
 import native_docs
 import quick_assist
 import team_ai
+import workbook
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -22,6 +23,9 @@ with connect() as db:
     web_voice.ensure(db)
     native_docs.ensure(db)
     team_ai.ensure(db)
+    workbook.ensure(db)
+    workbook.optimize_projection(db)
+    workbook.optimize_cell_patch(db)
 def sha(t):return hashlib.sha256(t.encode()).hexdigest()
 def derive(p,s):return hashlib.pbkdf2_hmac('sha256',p.encode(),s,600000)
 class Bad(Exception):pass
@@ -94,7 +98,7 @@ class App(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store' if not self.path.startswith('/assets/') else 'private,max-age=86400')
         callback=getattr(self,'oauth_callback','')
         allowed=' '+callback if callback and connector.redirect_ok(callback) else ''
-        self.send_header('Content-Security-Policy',Path('editor_policy.txt').read_text() if urlsplit(self.path).path=='/editor.html' else "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
+        self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
         self.send_header('Content-Length',str(len(raw)))
         if extra_headers:
             for k,v in extra_headers.items():self.send_header(k,v)
@@ -116,14 +120,15 @@ class App(BaseHTTPRequestHandler):
             data={}
             if self.command!='GET':
                 check(self.headers.get('Origin')==('https://simba.example.invalid' if self.external else 'http://'+host),403)
-                if path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state'):
+                if path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state','/workbook-action'):
                     check(self.command==('PUT' if path=='/state' else 'POST'),404)
                     jar=SimpleCookie(self.headers.get('Cookie',''))
                     token=sha(jar['simba'].value if 'simba' in jar else '')
                     with connect() as db:
                         check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
+                    if path=='/editor-state':return self.send(None,409)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(50 * 1024 * 1024 if path in ('/editor-state','/native-doc') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
+                check(0<=n<=(50 * 1024 * 1024 if path in ('/editor-state','/native-doc') else 24*1024*1024 if path=='/workbook-action' else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
@@ -136,7 +141,7 @@ class App(BaseHTTPRequestHandler):
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/app.js','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/app.js','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
@@ -169,15 +174,20 @@ class App(BaseHTTPRequestHandler):
         u=db.execute('SELECT users.* FROM users JOIN sessions ON uid=id WHERE token=%s AND sessions.expires>%s AND active=1',(token,now)).fetchone()
         check(u,401)
         role=u['role']
+        if path in ('/workbook','/workbook-action','/workbook-record','/workbook-export','/workbook-file'):
+            return workbook.handle(self,db,u,path,d)
         if path=='/doc-find':
             check(self.command=='POST' and role!='guest',403)
             q=d.get('q');check(validstr(q,120))
             allowed={str(p['id']) for p in sync.project_list(db,u)}|{''}
             db.execute("SET LOCAL statement_timeout='2s'")
-            rows=db.execute('''SELECT s.doc FROM document_search s JOIN entities e ON e.id=s.doc AND e.kind='docs'
-               LEFT JOIN native_doc_blocks n ON n.doc=s.doc LEFT JOIN editor_documents l ON l.doc=s.doc
-               WHERE coalesce(e.payload->>'project','')=ANY(%s) AND ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
-               AND strpos(lower(translate(s.content,'يك','یک')),lower(translate(%s,'يك','یک')))>0 LIMIT 15''',(list(allowed),q.strip())).fetchall()
+            rows=db.execute('''SELECT e.id AS doc FROM entities e
+               LEFT JOIN document_search s ON s.doc=e.id
+               LEFT JOIN native_doc_blocks n ON n.doc=e.id LEFT JOIN editor_documents l ON l.doc=e.id
+               WHERE e.kind='docs' AND coalesce(e.payload->>'project','')=ANY(%s)
+               AND strpos(lower(translate(CASE WHEN ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
+                   AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE coalesce(e.payload->>'body','') END,'يك','یک')),
+                   lower(translate(%s,'يك','یک')))>0 ORDER BY e.position LIMIT 15''',(list(allowed),q.strip())).fetchall()
             return self.send(dict(ids=[x['doc'] for x in rows]))
         if path=='/rule-history':
             check(self.command=='POST' and role in ('owner','admin','manager'),403)
@@ -292,27 +302,13 @@ class App(BaseHTTPRequestHandler):
                 db.commit();return self.send(out)
             if path=='/editor.html':
                 check(self.command=='GET' and role in ('member','manager','owner','admin'),403)
-                if db.execute('SELECT 1 FROM native_doc_blocks WHERE doc=%s',(doc_id,)).fetchone():
-                    return self.send(b'',303,'text/plain',extra_headers={'Location':'/#document='+doc_id})
-                return self.send(Path('editor.html').read_bytes(),200,'text/html; charset=utf-8')
-            check(not db.execute('SELECT 1 FROM native_doc_blocks WHERE doc=%s',(doc_id,)).fetchone(),409)
+                return self.send(b'',303,'text/plain',extra_headers={'Location':'/#document='+doc_id})
+            # The legacy blocks remain available to native migration, but no old tab
+            # can overwrite the canonical document after the one-editor switch.
+            check(self.command=='GET',409)
             current=db.execute('SELECT rev,blocks FROM editor_documents WHERE doc=%s',(doc_id,)).fetchone()
             rev=current['rev'] if current else 0
-            if self.command=='GET':
-                return self.send(dict(appearance={k:u[k] for k in ('font','size','accent','theme')},rev=rev,blocks=current['blocks'] if current else None,title=doc['title'],body=doc['body']))
-            check(self.command=='POST' and role in ('member','manager','owner','admin'),403)
-            check(d.get('rev')==rev,409)
-            check(isinstance(d.get('blocks'),list) and len(d['blocks'])<=5000 and isinstance(d.get('plain'),str))
-            check(all(isinstance(x,dict) and x.get('type') in ('title','paragraph','list','code','table','image','file','divider','powered') for x in d['blocks']))
-            native_docs.archive(db,doc,u['id'])
-            db.execute('INSERT INTO editor_documents VALUES(%s,%s,%s::jsonb) ON CONFLICT(doc) DO UPDATE SET rev=excluded.rev,blocks=excluded.blocks',(doc_id,rev+1,json.dumps(d['blocks'],ensure_ascii=False)))
-            db.execute("INSERT INTO document_search VALUES(%s,'legacy',%s,%s) ON CONFLICT(doc) DO UPDATE SET source=excluded.source,rev=excluded.rev,content=excluded.content",(doc_id,rev+1,d['plain']))
-            ws=db.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
-            obj=json.loads(ws['body'])
-            next(x for x in obj['docs'] if x['id']==doc_id)['body']=d['plain'][:50000]
-            db.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
-            db.commit()
-            return self.send(dict(rev=rev+1))
+            return self.send(dict(appearance={k:u[k] for k in ('font','size','accent','theme')},rev=rev,blocks=current['blocks'] if current else None,title=doc['title'],body=doc['body'],readOnly=True))
 
         if (path=='/push-key' and self.command=='GET') or (self.command=='POST' and path in ('/push-enable','/push-disable','/offline-create')):
             out=phone.handle(db,u,path,d,check)
@@ -334,12 +330,14 @@ class App(BaseHTTPRequestHandler):
             db.commit()
             return self.send(out)
         if self.command=='GET' and path=='/state':
-            rev,body=db.execute('SELECT rev,value::text AS body FROM workspace CROSS JOIN normalized_workspace WHERE id=1').fetchone().values()
+            compact_mode=urlsplit(self.path).query=='compact=1'
+            if compact_mode:rev=db.execute('SELECT rev FROM workspace WHERE id=1').fetchone()['rev']
+            else:rev,body=db.execute('SELECT rev,value::text AS body FROM workspace CROSS JOIN normalized_workspace WHERE id=1').fetchone().values()
             projects=sync.project_list(db,u)
             for project in projects:
                 if project['restricted'] and (manage or project['created_by']==u['id']):
                     project['members']=[row['uid'] for row in db.execute('SELECT uid FROM project_members WHERE project=%s',(project['id'],))]
-            obj=with_keys(sync.visible(json.loads(body),projects))
+            obj=workbook.compact_workspace(db,u,projects) if compact_mode else workbook.filter_visible_records(db,u,with_keys(sync.visible(json.loads(body),projects)))
             if role=='guest':
                 obj=dict(tasks=[dict(t,sheet='',doc='',project='') for t in obj['tasks'] if t.get('uid')==u['id']],docs=[],sheets=[])
             people=[public(x,manage) for x in db.execute('SELECT * FROM users ORDER BY id') if manage or (x['active'] and role!='guest') or x['id']==u['id']]
@@ -350,6 +348,7 @@ class App(BaseHTTPRequestHandler):
             check(role in ('owner','admin','manager','member'),403)
             rev,old=db.execute('SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE').fetchone().values()
             check(rev==int(self.headers['If-Match']),409)
+            if d.pop('compact',False):d=workbook.hydrate(with_keys(json.loads(old)),d)
             if set(d)=={'changes'}:
                 current=with_keys(sync.visible(json.loads(old),sync.project_list(db,u)))
                 check(isinstance(d['changes'],list) and 1<=len(d['changes'])<=500)
@@ -368,8 +367,10 @@ class App(BaseHTTPRequestHandler):
                         row.clear();row.update(item['value'])
                 d=current
             check(sync.merge_visible(db,u,json.loads(old),d),403)
+            workbook.guard_legacy(db,u,json.loads(old),d)
             checkstate(d,json.loads(old),role,db)
             sync.changed(db,json.loads(old),d,u['id'])
+            workbook.legacy_record_meta(db,u,json.loads(old),d)
             db.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(d,ensure_ascii=False),))
             db.commit()
             return self.send(dict(rev=rev+1))

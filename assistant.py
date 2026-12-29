@@ -81,3 +81,50 @@ def answer(c,uid,t,tasks):
     for i,x in enumerate(tasks[:15],1):lines.append(f"{i}. {x['title'][:140]}  {x['due'] or ''}")
     if len(tasks)>15:lines.append('۱۵ مورد اول • ادامه در سیمبا')
     return '\n'.join(lines+['برای جزئیات، شمارهٔ کار را بفرستید.'])
+
+def local_intent(text,now=None):
+    raw=' '.join(str(text).strip().split())
+    # Strip only the displayed transcript label, never a claimed sender identity.
+    raw=re.sub(r'^(?:🎙️? *)?متن ویس شما *: *','',raw)
+    q=re.sub(r'^سلام(?: و وقت بخیر)? ','',norm(raw))
+    now=now or dt.datetime.now(TZ)
+    def reply(t):return ('chat.reply',{'text':t})
+    if q in ('سلام','درود','سلام خوبی','وقت بخیر'):return reply('سلام {{user_name}}! درباره کارها، پروژه‌ها و یادآوری‌ها از من بپرسید.')
+    if re.fullmatch(r'چه (?:چیز(?:هایی| هایی)?|امکاناتی|قابلیت هایی)(?: (?:تو|توی|داخل|در) (?:سامانه|سیمبا))? (?:داری|داریم|هست|وجود دارد|وجود داره)|(?:امکانات|قابلیت های) (?:سامانه|سیمبا)(?: چیه| چیست)?|راهنما',q):
+        return reply('در سیمبا می‌توانید کارها، پروژه‌ها، تقویم، یادآوری‌ها، کاربرگ و سند داشته باشید. برای تغییر کار، ابتدا پیشنهاد و تأیید نمایش داده می‌شود.')
+    if re.fullmatch(r'(?:امروز )?(?:چندمه|چندم است|تاریخ چنده|تاریخ امروز چیه|تاریخ امروز چیست|چه روزیه|چه روزی است)',q):
+        import flow
+        return reply('امروز '+flow.display_date(now.date().isoformat())+' است.')
+    if re.fullmatch(r'(?:الان )?ساعت (?:چنده|چند است|چند شده|چیست)',q):return reply('ساعت '+now.strftime('%H:%M')+' به وقت تهران است.')
+    if re.fullmatch(r'(?:چه|کدام) (?:جدول(?:ها| هایی|هایی)?|جداول|شیت(?: ها| هایی)?|کاربرگ(?: ها| هایی)?)(?: (?:تو|توی|داخل|در) (?:سامانه|سیمبا))? (?:داری|داریم|دارم|هست|وجود دارد|وجود داره)|(?:فهرست|لیست) (?:کاربرگ ها|شیت ها|جداول)',q):return ('workbook.list',{})
+    if q in ('گزارش پروژه ها','گزارش پروژه','پروژه های من','وضعیت پروژه هام','وضعیت پروژه های من'):return ('project.summary',{})
+    if q in ('یادآوری ها','یادآوری های من','/reminders','چه یادآوری هایی دارم','یادآوری هام چیه'):return ('reminder.list',{})
+    if q in ('کارهای من','وظایف من','کارام','امروز','فردا','عقب افتاده','فوری ها','در حال انجام','کارام چیه','چه کارهایی دارم','/tasks','/today') or (re.search(r'(?:چه|کدام|چند|چیه|دارم)',q) and re.search(r'(?:کار|وظیف)',q) and not re.search(r'(?:ثبت|بساز|ایجاد|تعریف|ویرایش|حذف|تنظیم|بده|بگذار|بذار|اضافه|شروع کن|تمام کن)',q)):
+        k=query(q)
+        if k in ('all','today','next','late','hot','doing'):return ('task.list',{'filter':k})
+    if re.match(r'^(?:لطفا )?(?:یادم (?:بنداز|بینداز)|یادآوری(?: کن)?|ثبت یادآوری|یاد آوری کن)\b',q):
+        z=re.sub(r'^(?:لطفاً? )?(?:یادم (?:بنداز|بینداز)|یادآوری(?: کن)?|ثبت یادآوری|یاد آوری کن) *','',raw)
+        t=norm(z);words={'یک':'1','دو':'2','سه':'3','چهار':'4','پنج':'5','شش':'6','هفت':'7','هشت':'8','نه':'9','ده':'10','یازده':'11','دوازده':'12'}
+        t=re.sub(r'(?<=ساعت )\b(?:'+'|'.join(words)+r')\b',lambda m:words[m[0]],t)
+        t=re.sub(r'^('+'|'.join(words)+r')(?= (?:دقیقه|ساعت|روز))',lambda m:words[m[0]],t)
+        m=re.fullmatch(r'(?:(?:تا|بعد از) )?(\d{1,5}) (دقیقه|ساعت|روز)(?: (?:بعد|دیگه|دیگر))? (.+)',t)
+        clock=re.fullmatch(r'(امروز|فردا|پس فردا) ساعت (\d{1,2})(?::(\d{2}))?(?: (صبح|شب|عصر))? (.+)',t)
+        if m and int(m[1])>0:
+            when=now+dt.timedelta(minutes=int(m[1])*{'دقیقه':1,'ساعت':60,'روز':1440}[m[2]])
+            title=' '.join(z.split()[-len(m[3].split()):])
+        elif clock:
+            day,h,minute,ap,desc=clock.groups();h=int(h);minute=int(minute or 0)
+            if h>23 or minute>59 or (ap and not 1<=h<=12):return reply('زمان نامعتبر است؛ ساعت را مثل ۱۸:۳۰ بنویسید.')
+            if ap:h=h%12+(12 if ap!='صبح' else 0)
+            when=now.replace(hour=h,minute=minute,second=0,microsecond=0)+dt.timedelta(days=['امروز','فردا','پس فردا'].index(day))
+            title=' '.join(z.split()[-len(desc.split()):])
+        else:return None
+        if not now<when<=now+dt.timedelta(days=366):return reply('زمان یادآوری باید در آینده باشد.')
+        return ('reminder.create',dict(title=title,when=when.isoformat()))
+    m=re.fullmatch(r'(?:لطفاً? )?(?:کار جدید(?:ی)?|وظیفه(?: جدید)?) با عنوان (.+?)(?: برای (امروز|فردا|پس‌فردا|پس فردا))?(?: (?:بساز|ثبت کن|ایجاد کن|تعریف کن))?',raw)
+    if m and not re.search(r'(?:ساعت|مسئول|پروژه|ارجاع|برای (?!امروز|فردا|پس.?فردا))',m[1]):
+        due=(now.date()+dt.timedelta(days={'امروز':0,'فردا':1,'پس‌فردا':2,'پس فردا':2}[m[2]])).isoformat() if m[2] else ''
+        return ('task.create',dict(title=m[1].strip(),due=due))
+    m=re.fullmatch(r'(?:کار|وظیفه) (.+?) را (شروع کن|تمام کن|انجام شده کن|تکمیل کن)',raw)
+    if m:return ('task.start' if m[2]=='شروع کن' else 'task.done',dict(title=m[1].strip()))
+    return None

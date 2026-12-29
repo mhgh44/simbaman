@@ -1,0 +1,500 @@
+/* Simba workbook; stable key server API, no dependencies. */
+(function(){
+'use strict';
+const $=(s,el=document)=>el.querySelector(s), $$=(s,el=document)=>Array.from(el.querySelectorAll(s));
+const el=(tag,html,cl)=>{const a=document.createElement(tag);if(cl)a.className=cl;if(html!==undefined)a.innerHTML=html;return a};
+const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fa=x=>new Intl.NumberFormat('fa-IR').format(Number(x)||0);
+const J=x=>{try{return JSON.parse(x)}catch{return null}};
+const TYPE={text:'متن',long_text:'متن طولانی',rich_text:'متن غنی',number:'عدد',currency:'مبلغ',percentage:'درصد',date:'تاریخ',datetime:'تاریخ و ساعت',duration:'مدت زمان',checkbox:'تأیید / عدم تأیید',single_select:'تک‌انتخابی',multiple_select:'چندانتخابی',user:'عضو تیم',attachment:'پیوست',image:'تصویر',url:'پیوند',email:'ایمیل',phone:'تلفن',formula:'فرمول',relation:'رابطه',lookup:'نمایش مقدار مرتبط',rollup:'تجمیع',auto_number:'شماره خودکار',created_by:'ایجادکننده',created_at:'زمان ایجاد',updated_by:'ویرایش‌کننده',updated_at:'زمان ویرایش'};
+const READONLY=new Set(['formula','lookup','rollup','auto_number','created_by','created_at','updated_by','updated_at']);
+const ARRAY=new Set(['multiple_select','relation','attachment','image']);
+const FILES=new Set(['attachment','image']);
+const LTR=new Set(['number','currency','percentage','datetime','date','url','email','phone','duration','auto_number','created_at','updated_at']);
+const OPS={eq:'برابر',ne:'نابرابر',contains:'شامل',not_contains:'فاقد',starts_with:'شروع با',ends_with:'پایان با',gt:'بزرگ‌تر / بعد از',gte:'بزرگ‌تر یا برابر',lt:'کوچک‌تر / قبل از',lte:'کوچک‌تر یا برابر',empty:'خالی',not_empty:'غیرخالی'};
+const VIEWS={grid:'جدول',form:'فرم ثبت',kanban:'کانبان',calendar:'تقویم',gallery:'گالری'};
+const ICONS={plus:'M12 5v14M5 12h14',search:'M21 21l-4.4-4.4M10.7 18a7.3 7.3 0 1 1 0-14.6 7.3 7.3 0 0 1 0 14.6',filter:'M4 5h16M7 12h10M10 19h4',sort:'M7 4v16m-3-3 3 3 3-3M17 20V4m-3 3 3-3 3 3',group:'M4 4h16v6H4zM7 14h13M7 19h13',more:'M5 12h.01M12 12h.01M19 12h.01',download:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',upload:'M12 16V4m-5 5 5-5 5 5M4 17v4h16v-4',chevron:'m9 6 6 6-6 6',back:'m15 6-6 6 6 6',undo:'M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v2',redo:'m15 5 5 5-5 5M20 10H10a6 6 0 0 0-6 6v2',x:'m6 6 12 12M18 6 6 18',edit:'m4 20 4-1L20 7l-4-4L4 15z',columns:'M3 4h18v16H3zM10 4v16M15 4v16',check:'m5 12 4 4L19 6',expand:'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6',refresh:'M20 8V3m0 5h-5M20 8a9 9 0 1 0 1 8',table:'M3 4h18v16H3zM3 9h18M9 4v16',form:'M5 3h14v18H5zM8 8h8M8 12h8M8 16h6'};
+const ic=k=>'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(ICONS[k]||ICONS.more)+'"/></svg>';
+const btn=(a,t,i,extra='')=>'<button type="button" class="wb-btn'+(extra.includes('class="wb-primary"')?' wb-primary':'')+'" data-wb="'+a+'" '+extra.replace('class="wb-primary"','')+'>'+ (i?ic(i):'')+'<span>'+e(t)+'</span></button>';
+const icon=(a,t,i,extra='')=>'<button type="button" class="wb-btn wb-icon" data-wb="'+a+'" title="'+e(t)+'" aria-label="'+e(t)+'" '+extra+'>'+ic(i)+'</button>';
+const opt=(items,value)=>items.map(([id,label])=>'<option value="'+e(id)+'" '+(String(id)===String(value)?'selected':'')+'>'+e(label)+'</option>').join('');
+const states=new Map();
+let active=null;
+function state(opts,holder){
+ let s=states.get(opts.sheetId);
+ if(!s){s={id:opts.sheetId,offset:0,limit:100,q:'',filters:{op:'and',conditions:[]},sort:[],groups:[],data:null,view:'',config:{},undo:[],redo:[],anchor:null,focus:null,collapsed:new Set(),serial:0,saving:false};states.set(s.id,s)}
+ s.opts=opts;s.h=holder;return s;
+}
+function message(s,t,bad=false){if(!s.h?.isConnected)return;const x=$('.wb-status',s.h);if(x){x.textContent=t||'';x.classList.toggle('wb-error',bad)} if(bad&&s.opts.toast)s.opts.toast(t,null,true)}
+const current=s=>s.h?.isConnected&&active===s;
+const writable=s=>s.opts.write&&s.data?.canWrite!==false;
+const deletable=s=>s.opts.del&&s.data?.canDelete!==false;
+const canEdit=(s,f)=>writable(s)&&!READONLY.has(f.type)&&!f.settings?.readonly;
+function query(s,offset=s.offset,limit=s.limit){
+ let x=new URLSearchParams({id:s.id,offset:String(offset),limit:String(limit),q:s.q,filters:JSON.stringify(s.filters),sort:JSON.stringify(s.sort),groups:JSON.stringify(s.groups)});
+ if(s.view)x.set('view',s.view);return '/workbook?'+x;
+}
+const fields=s=>s.data?.fields||[];
+const rows=s=>s.data?.rows||[];
+const fieldBy=(s,id)=>fields(s).find(f=>String(f.id)===String(id));
+const position=(s,id)=>fields(s).findIndex(f=>String(f.id)===String(id));
+const val=(s,r,f)=>{const i=position(s,f.id);return String(r?.values?.[i]??'')};
+function visibleFields(s){
+ let f=fields(s).filter(x=>!(s.config.hidden||[]).includes(x.id));
+ if(Array.isArray(s.config.order)){const order=new Map(s.config.order.map((id,i)=>[id,i]));f.sort((a,b)=>(order.get(a.id)??10000)-(order.get(b.id)??10000))}
+ const pinned=new Set(s.config.freeze||[]);return f.filter(x=>pinned.has(x.id)).concat(f.filter(x=>!pinned.has(x.id)));
+}
+async function load(s,{preserve=false}={}){
+ const serial=++s.serial;if(!preserve&&!s.data)render(s);
+ message(s,'در حال بارگذاری…');
+ try{
+  let d=await s.opts.api(query(s));
+  if(!current(s)||serial!==s.serial)return;
+  const key=query(s);if(key!==s.lastQuery){s.lastQuery=key;s.windowStart=0;s.resetScroll=true}
+  s.data={...d,fields:[...(d.fields||[])].sort((a,b)=>(a.ordinal??0)-(b.ordinal??0)),rows:d.rows||[],views:d.views||[],total:Number(d.total)||0};
+  if(s.offset&&s.offset>=s.data.total){s.offset=Math.max(0,Math.floor(Math.max(0,s.data.total-1)/s.limit)*s.limit);return load(s)}
+  s.loadedAt=Date.now();render(s);message(s,'');
+ }catch(err){if(!current(s)||serial!==s.serial)return;s.error=err?.message||'بارگذاری ناموفق بود.';render(s);message(s,s.error,true)}
+}
+async function action(s,a,body={},reload=true){
+ if(!current(s)||s.saving)throw Error('لطفاً تا پایان عملیات قبلی صبر کنید.');
+ s.saving=true;message(s,'در حال ذخیره…');
+ try{
+  const d=await s.opts.api('/workbook-action',{sheet:s.id,action:a,...body},'POST');
+  if(d?.error)throw Error(String(d.error));
+  if(reload){await load(s,{preserve:true});if(s.opts.refresh)try{await s.opts.refresh()}catch{}}
+  message(s,reload?'ذخیره شد.':'');return d||{};
+ }catch(err){message(s,err?.message||'عملیات انجام نشد.',true);throw err}
+ finally{s.saving=false}
+}
+function rawArray(x){const a=J(x);return Array.isArray(a)?a: x?String(x).split(',').map(y=>y.trim()).filter(Boolean):[]}
+function fileObjects(value){return rawArray(value).map(x=>typeof x==='object'&&x!==null?{id:String(x.id||''),name:String(x.name||x.id||''),mime:String(x.mime||'application/octet-stream')}:{id:String(x),name:String(x),mime:'application/octet-stream'}).filter(x=>x.id)}
+function fileLink(s,file,image=false){const href='/workbook-file?id='+encodeURIComponent(s.id)+'&file='+encodeURIComponent(file.id);return '<a href="'+e(href)+'" target="_blank" rel="noopener noreferrer" class="wb-tag" title="'+e(file.name)+'" dir="auto">'+(image&&/^image\//.test(file.mime)?'<img src="'+e(href)+'" alt="" loading="lazy" width="24" height="24" style="object-fit:cover;vertical-align:middle;border-radius:4px;margin-inline-end:4px">':'')+e(file.name||file.id)+'</a>'}
+async function uploadFile(s,file){if(!file||file.size>5*1024*1024)throw Error('حداکثر حجم هر فایل ۵ مگابایت است.');const data=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]);reader.onerror=no;reader.readAsDataURL(file)});const result=await action(s,'upload',{data,name:file.name,mime:file.type||'application/octet-stream'},false);if(!result.file?.id)throw Error('پاسخ بارگذاری معتبر نبود.');return result.file}
+async function valueForInput(s,f,input){if(!FILES.has(f.type))return inputVal(f,input);const pending=Array.from(input.files||[]);if(!pending.length)return input.dataset.existing||'';const existing=fileObjects(input.dataset.existing||'');for(const file of pending)existing.push(await uploadFile(s,file));return JSON.stringify(existing)}
+async function filePicker(s,r,f,prev){
+ const chosen=fileObjects(prev),pending=[];
+ const d=dialog(s,f.type==='image'?'مدیریت تصاویر':'مدیریت پیوست‌ها','<div class="wb-file-list" style="display:grid;gap:7px"></div><label>افزودن فایل<input type="file" name="files" multiple '+(f.type==='image'?'accept="image/*"':'')+'></label><p class="muted">حداکثر ۵ مگابایت برای هر فایل. حذف از این فهرست، پیوند فایل را از سلول جدا می‌کند.</p>'+foot('ثبت پیوست'),async()=>{while(pending.length){const file=pending[0];const uploaded=await uploadFile(s,file);chosen.push(uploaded);pending.shift();draw()}const value=JSON.stringify(chosen);if(value!==prev)await saveChanges(s,[{row:r.id,field:f.id,value,expected:prev}])});
+ function draw(){const box=$('.wb-file-list',d);box.innerHTML=chosen.map((file,i)=>'<div class="wb-inline">'+fileLink(s,file,f.type==='image')+'<button type="button" class="wb-btn wb-icon" data-remove-file="'+i+'" title="جدا کردن فایل" aria-label="جدا کردن فایل">'+ic('x')+'</button></div>').join('')+pending.map((file,i)=>'<div class="wb-inline"><span class="wb-tag">'+e(file.name)+' · در انتظار بارگذاری</span><button type="button" class="wb-btn wb-icon" data-remove-pending="'+i+'" aria-label="لغو فایل">'+ic('x')+'</button></div>').join('')+(!chosen.length&&!pending.length?'<p class="muted">فایلی انتخاب نشده است.</p>':'')}
+ $('[name=files]',d).addEventListener('change',ev=>{for(const file of Array.from(ev.target.files||[]))pending.push(file);ev.target.value='';draw()});
+ d.addEventListener('click',ev=>{const a=ev.target.closest('[data-remove-file]'),b=ev.target.closest('[data-remove-pending]');if(a){chosen.splice(+a.dataset.removeFile,1);draw()}if(b){pending.splice(+b.dataset.removePending,1);draw()}});draw();
+}
+function options(f){let a=f.settings?.options||[];if(typeof a==='string')a=a.split('\n');return (Array.isArray(a)?a:[]).map(x=>typeof x==='object'?[String(x.id??x.value??x.label),String(x.label??x.name??x.value??x.id)]:[String(x),String(x)])}
+function persianNumeric(raw){
+ const m=/^([+-]?)([0-9]+)(?:\.([0-9]+))?$/.exec(raw);if(!m)return null;
+ const digits=x=>x.replace(/[0-9]/g,k=>'۰۱۲۳۴۵۶۷۸۹'[+k]);
+ const grouped=m[2].replace(/\B(?=(\d{3})+(?!\d))/g,'٬');
+ return (m[1]==='-'?'−':m[1])+digits(grouped)+(m[3]?'٫'+digits(m[3]):'');
+}
+function display(s,f,value){
+ let v=String(value??'');if(v==='')return '<span class="wb-placeholder"></span>';
+ if(v[0]==='#'&&READONLY.has(f.type))return '<span class="wb-error">'+e(v)+'</span>';
+ if(f.type==='checkbox'){const yes=['true','1','yes','بله'].includes(v.toLowerCase());return '<span class="wb-check '+(yes?'wb-checked':'')+'" aria-label="'+(yes?'تأییدشده':'تأیید نشده')+'">'+(yes?ic('check'):'')+'</span>'}
+ if(FILES.has(f.type)){const files=fileObjects(v);return '<span class="wb-tags">'+files.slice(0,5).map(file=>fileLink(s,file,f.type==='image')).join('')+(files.length>5?'<small>+'+fa(files.length-5)+'</small>':'')+'</span>'}
+ if(f.type==='single_select'||f.type==='multiple_select'||f.type==='relation'){
+  const ary=f.type==='single_select'?[v]:rawArray(v),labels=new Map(options(f));return '<span class="wb-tags">'+ary.slice(0,8).map(x=>'<span class="wb-tag" dir="auto">'+e(labels.get(String(x))??(typeof x==='object'?x.label??x.name??x.id:String(x)))+'</span>').join('')+(ary.length>8?'<small>+'+fa(ary.length-8)+'</small>':'')+'</span>';
+ }
+ if(['user','created_by','updated_by'].includes(f.type)){let user=(s.opts.people||[]).find(p=>String(p.id)===v);return '<span class="wb-person"><i>'+e((user?.name||v).slice(0,1))+'</i>'+e(user?.name||v)+'</span>'}
+ if(f.type==='lookup'){const x=J(v);if(Array.isArray(x))return '<bdi dir="auto">'+e(x.map(i=>typeof i==='object'?i.label||i.name||i.id:String(i)).join('، '))+'</bdi>'}
+ if(f.type==='url'&&/^https?:\/\//i.test(v))return '<a href="'+e(v)+'" target="_blank" rel="noopener noreferrer" dir="ltr">'+e(v)+'</a>';
+ if(f.type==='date'||['datetime','created_at','updated_at'].includes(f.type)){
+  const dt=new Date(v.length===10?v+'T12:00:00Z':v);if(!Number.isNaN(+dt))try{return '<bdi title="'+e(v)+'">'+e(new Intl.DateTimeFormat(f.settings?.calendar==='gregorian'?'fa-IR-u-ca-gregory':'fa-IR',{dateStyle:'medium',...(f.type==='date'?{timeZone:'UTC'}:{timeZone:'Asia/Tehran',timeStyle:'short'})}).format(dt))+'</bdi>'}catch{}
+ }
+ if(['number','currency','percentage','auto_number','rollup'].includes(f.type)){
+  const n=persianNumeric(v);if(n!==null)return '<bdi class="wb-number" dir="ltr" title="'+e(v)+'">'+e(n)+(f.type==='percentage'?'٪':'')+'</bdi>'+(f.type==='currency'?' <span class="wb-numunit">'+e(f.settings?.currency||f.settings?.unit||'ریال')+'</span>':'');
+ }
+ return '<bdi dir="'+(LTR.has(f.type)?'ltr':'auto')+'">'+e(v)+'</bdi>';
+}
+const cfg=s=>s.config||{};
+function getView(s){return s.data?.views?.find(x=>String(x.id)===String(s.view))}
+function selectedConfig(s){return {...s.config,filters:s.filters,sort:s.sort,groups:s.groups}}
+function setView(s,id){
+ s.view=id;s.offset=0;s.focus=s.anchor=null;
+ const v=getView(s);s.config=structuredClone(v?.config||{});s.filters=s.config.filters||{op:'and',conditions:[]};s.sort=s.config.sort||[];s.groups=s.config.groups||[];s.q=s.config.q||'';s.collapsed.clear();load(s);
+}
+function toolbar(s){
+ const views=s.data?.views||[],v=getView(s),filterCnt=s.filters.conditions?.length||0;
+ return '<div class="wb-tool"><div class="wb-viewbox">'+ic(v?.kind==='form'?'form':'table')+'<select data-change="view" aria-label="نمای کاربرگ">'+opt([['','نمای جدول'],...views.map(x=>[x.id,x.name+(x.shared?' · مشترک':'')])],s.view)+'</select>'+ (writable(s)?icon('viewmenu','تنظیمات نما','more'):'')+'</div><div class="wb-search">'+ic('search')+'<input type="search" value="'+e(s.q)+'" aria-label="جست‌وجو در کاربرگ" placeholder="جست‌وجو…" data-change="search"></div><div class="wb-toolgroup">'+btn('filter','فیلتر'+(filterCnt?' '+fa(filterCnt):''),'filter',filterCnt?'data-active="true"':'')+btn('sort','ترتیب','sort',s.sort.length?'data-active="true"':'')+btn('groups','گروه‌بندی','group',s.groups.length?'data-active="true"':'')+btn('columns','ستون‌ها','columns')+'</div><div class="wb-toolgroup wb-tool-end">'+(writable(s)?icon('undo','واگرد','undo',s.undo.length?'':'disabled')+icon('redo','انجام دوباره','redo',s.redo.length?'':'disabled'):'')+icon('actions','ورود و خروج و تنظیمات','more')+(writable(s)?btn('addrow','رکورد جدید','plus','class="wb-primary"'):'')+'</div></div>';
+}
+function shown(s,r,f){if(FILES.has(f.type))return val(s,r,f);const d=r?.display?.[f.id];return d===undefined||d===null?val(s,r,f):typeof d==='object'?JSON.stringify(d):String(d)}
+function conditionStyle(s,r,f){
+ for(const rule of (s.config.colors||[])){
+  if(rule.target&&rule.target!==f.id)continue;const rf=fieldBy(s,rule.field);if(!rf)continue;
+  const x=val(s,r,rf),y=String(rule.value??'');if(rule.op==='eq'?x===y:rule.op==='contains'?x.includes(y):rule.op==='empty'?!x:rule.op==='gt'?Number(x)>Number(y):rule.op==='lt'?Number(x)<Number(y):false){const c=['red','green','amber','accent'].includes(rule.color)?rule.color:'accent';return 'wb-color-'+c}
+ }
+ return '';
+}
+const width=(s,f)=>Math.max(100,Math.min(600,Number(s.config.widths?.[f.id]||f.settings?.width||190)));
+function renderTable(s){
+ const ff=visibleFields(s),rr=rows(s),fixed=new Set(s.config.freeze||[]),dense=s.config.density==='compact',groupFields=s.groups.map(id=>fieldBy(s,id)).filter(Boolean);
+ let sticky=58;
+ const h=ff.map(f=>{let w=width(s,f),st=fixed.has(f.id)?'--wb-sticky:'+sticky+'px;':'';if(fixed.has(f.id))sticky+=w;
+  const dir=s.sort.find(x=>x.field===f.id)?.direction;
+  return '<th scope="col" data-field="'+e(f.id)+'" draggable="'+String(writable(s))+'" style="width:'+w+'px;min-width:'+w+'px;'+st+'" class="'+(st?'wb-fixed':'')+'"><button type="button" data-wb="field" data-f="'+e(f.id)+'" aria-label="تنظیم ستون '+e(f.label)+'"><span class="wb-field-type" title="'+e(TYPE[f.type]||f.type)+'">'+(READONLY.has(f.type)?'ƒ':f.type==='number'?'#':f.type==='checkbox'?'✓':ARRAY.has(f.type)?'≋':'ᵀ')+'</span><span class="wb-hname">'+e(f.label)+'</span>'+(dir?'<span class="wb-sort-arrow">'+(dir==='asc'?'↑':'↓')+'</span>':'')+ic('more')+'</button><span class="wb-resize" data-resize="'+e(f.id)+'" role="separator" aria-label="تغییر عرض '+e(f.label)+'"></span></th>';
+ }).join('');
+ const groupCounts=new Map((s.data.groups||[]).map(g=>[JSON.stringify(g.values),g.count]));
+ let lastKey='',body='';const virtual=!groupFields.length&&rr.length>60,step=dense?30:38;
+ const vStart=virtual?Math.min(Math.max(0,s.windowStart||0),Math.max(0,rr.length-35)):0,vEnd=virtual?Math.min(rr.length,vStart+55):rr.length;
+ const space=n=>'<tr aria-hidden="true" class="wb-virtual"><td style="--wb-space:'+n*step+'px" colspan="'+(ff.length+2)+'"></td></tr>';
+ if(vStart)body+=space(vStart);
+ rr.slice(vStart,vEnd).forEach((r,local)=>{const ri=local+vStart;
+  let key=groupFields.length?JSON.stringify(groupFields.map(f=>val(s,r,f))):'';
+  if(key&&key!==lastKey){const vals=J(key)||[],g=groupFields.map((f,i)=>e(f.label)+': '+e(vals[i]||'خالی')).join(' · ');
+   body+='<tr class="wb-grouprow"><td colspan="'+(ff.length+2)+'"><button type="button" data-wb="collapse" data-group="'+e(key)+'" aria-expanded="'+String(!s.collapsed.has(key))+'"><span>'+ (s.collapsed.has(key)?'▸':'▾')+'</span>'+g+' <small>'+fa(groupCounts.get(key)||rr.filter(q=>JSON.stringify(groupFields.map(f=>val(s,q,f)))===key).length)+' رکورد</small></button></td></tr>';lastKey=key}
+  if(key&&s.collapsed.has(key))return;
+  let sk=58;
+  body+='<tr data-row="'+e(r.id)+'"><th scope="row" class="wb-rownum"><button type="button" data-wb="record" data-r="'+e(r.id)+'" title="باز کردن جزئیات رکورد" aria-label="جزئیات رکورد '+fa(s.offset+ri+1)+'">'+fa(s.offset+ri+1)+'<span>'+ic('expand')+'</span></button></th>'+ff.map((f,ci)=>{
+   let st=fixed.has(f.id)?'--wb-sticky:'+sk+'px;':'';if(st)sk+=width(s,f);
+   return '<td role="gridcell" tabindex="-1" data-r="'+ri+'" data-c="'+ci+'" data-row-id="'+e(r.id)+'" data-field-id="'+e(f.id)+'" class="'+(st?'wb-fixed ':'')+(canEdit(s,f)?'':'wb-readonly ') +(LTR.has(f.type)?'wb-ltr ':'')+conditionStyle(s,r,f)+'" style="'+st+'" aria-label="'+e(f.label)+'، ردیف '+fa(s.offset+ri+1)+'">'+display(s,f,shown(s,r,f))+'</td>';
+  }).join('')+'<td class="wb-spacer"></td></tr>';
+ });
+ if(vEnd<rr.length)body+=space(rr.length-vEnd);
+ if(!rr.length)body='<tr><td class="wb-empty" colspan="'+(ff.length+2)+'"><strong>رکوردی برای نمایش نیست.</strong><p>'+(s.q||s.filters.conditions?.length?'جست‌وجو یا فیلترها را تغییر دهید.':'برای شروع یک رکورد جدید اضافه کنید.')+'</p>'+(writable(s)?btn('addrow','رکورد جدید','plus'):'')+'</td></tr>';
+ return '<div class="wb-gridwrap '+(dense?'wb-compact':'')+'" role="region" aria-label="جدول کاربرگ"><table class="wb-grid" role="grid" aria-rowcount="'+s.data.total+'" aria-colcount="'+ff.length+'"><thead><tr><th class="wb-rownum" scope="col">#</th>'+h+'<th class="wb-addcol">'+(writable(s)?icon('newfield','افزودن ستون','plus'):'')+'</th></tr></thead><tbody>'+body+'</tbody></table></div>';
+}
+function fieldInput(s,f,v='',attr=''){
+ const key=' name="'+e(f.id)+'" '+attr,settings=f.settings||{};
+ if(f.type==='checkbox')return '<select'+key+'>'+opt([['','—'],['true','تأیید'],['false','عدم تأیید']],v)+'</select>';
+ if(f.type==='long_text'||f.type==='rich_text')return '<textarea'+key+' rows="3" dir="auto">'+e(v)+'</textarea>';
+ if(f.type==='multiple_select'){let values=rawArray(v).map(String);return '<select multiple'+key+'>'+options(f).map(([id,label])=>'<option value="'+e(id)+'" '+(values.includes(id)?'selected':'')+'>'+e(label)+'</option>').join('')+'</select>'}
+ if(f.type==='single_select')return '<select'+key+'>'+opt([['','—'],...options(f)],v)+'</select>';
+ if(f.type==='user')return '<select'+key+'>'+opt([['','—'],...(s.opts.people||[]).filter(p=>p.active!==false).map(p=>[p.id,p.name])],v)+'</select>';
+ if(f.type==='relation')return '<input'+key+' value="'+e(rawArray(v).join(','))+'" dir="ltr" placeholder="شناسه رکوردهای مرتبط (با ویرگول)" autocomplete="off">';
+ if(FILES.has(f.type))return '<span class="wb-tags">'+fileObjects(v).map(file=>fileLink(s,file,f.type==='image')).join('')+'</span><input'+key+' type="file" multiple data-existing="'+e(v)+'" '+(f.type==='image'?'accept="image/*"':'')+'>';
+ let type=f.type==='date'?'date':f.type==='datetime'?'datetime-local':['url','email'].includes(f.type)?f.type:'text';
+ if(type==='datetime-local'&&v)v=v.slice(0,16);
+ return '<input'+key+' type="'+type+'" dir="'+(LTR.has(f.type)?'ltr':'auto')+'" value="'+e(v)+'" '+(['number','currency','percentage'].includes(f.type)?'inputmode="decimal"':'')+(settings.required?' required':'')+' autocomplete="off">';
+}
+function inputVal(f,input){
+ let v=input.value;
+ if(input.multiple)return JSON.stringify(Array.from(input.selectedOptions).map(x=>x.value));
+ if(ARRAY.has(f.type))return JSON.stringify(v.split(/[,،\n]/).map(x=>x.trim()).filter(Boolean));
+ if(f.type==='datetime'&&v&&!/[Zz]|[+-]\d\d:\d\d$/.test(v))return v+':00+03:30';
+ return v;
+}
+function formHTML(s){
+ const ff=visibleFields(s).filter(f=>!READONLY.has(f.type));
+ return '<section class="wb-formview"><h3>'+e(getView(s)?.name||'افزودن رکورد')+'</h3><p class="muted">'+e(s.config.description||'فیلدهای مورد نیاز را تکمیل و رکورد را ثبت کنید.')+'</p><form data-wb-form="addrow">'+ff.map(f=>'<label class="wb-formlabel" data-form-field="'+e(f.id)+'">'+e(f.label)+(f.settings?.required?' <span class="wb-error">*</span>':'')+(f.settings?.description?'<small>'+e(f.settings.description)+'</small>':'')+fieldInput(s,f,String(f.settings?.default??''))+'</label>').join('')+'<button type="submit" class="wb-btn wb-primary" '+(!writable(s)?'disabled':'')+'>'+ic('plus')+' ثبت رکورد</button></form></section>';
+}
+function applyFormRules(s){
+ const form=$('[data-wb-form=addrow]',s.h);if(!form)return;const rules=s.config.formRules||[],cache=new Map(),resolving=new Set();
+ const value=(id)=>{const inp=form.elements[id],f=fieldBy(s,id);return inp&&f?(FILES.has(f.type)?(inp.files?.length?'file':''):inputVal(f,inp)):''};
+ function visible(id){
+  if(cache.has(id))return cache.get(id);const f=fieldBy(s,id);if(!f||f.settings?.required||resolving.has(id))return true;
+  resolving.add(id);const list=rules.filter(x=>x.target===id);
+  const show=list.every(rule=>{const x=visible(rule.field)?String(value(rule.field)??''):'',y=String(rule.value??'');return rule.op==='eq'?x===y:rule.op==='ne'?x!==y:rule.op==='contains'?x.includes(y):rule.op==='empty'?!x:rule.op==='not_empty'?!!x:true});
+  resolving.delete(id);cache.set(id,show);return show;
+ }
+ $$('[data-form-field]',form).forEach(label=>{const show=visible(label.dataset.formField);label.hidden=!show;$$('input,textarea,select',label).forEach(x=>x.disabled=!show)});
+}
+function renderCards(s,kind){
+ const ff=visibleFields(s),rr=rows(s);if(!rr.length)return '<p class="wb-empty">رکوردی برای نمایش وجود ندارد.</p>';
+ function card(r){return '<button class="wb-card" data-wb="record" data-r="'+e(r.id)+'"><strong dir="auto">'+e(val(s,r,ff[0])||'رکورد بدون عنوان')+'</strong>'+ff.slice(1,5).map(f=>'<span><small>'+e(f.label)+'</small>'+display(s,f,shown(s,r,f))+'</span>').join('')+'</button>'}
+ if(kind==='kanban'||kind==='calendar'){
+  const g=fieldBy(s,s.config.groupField)||(kind==='calendar'?ff.find(f=>f.type==='date'||f.type==='datetime'):ff.find(f=>f.type==='single_select'));
+  if(!g)return '<p class="wb-empty">برای این نما، یک ستون مناسب در تنظیمات نما انتخاب کنید.</p>';
+  const all=new Map();rr.forEach(r=>{let k=val(s,r,g)||'بدون مقدار';if(kind==='calendar')k=k.slice(0,10);if(!all.has(k))all.set(k,[]);all.get(k).push(r)});
+  return '<div class="wb-lanes">'+[...all.entries()].sort((a,b)=>a[0].localeCompare(b[0],'fa')).map(([name,recs])=>'<section><h3>'+e(name)+' <small>'+fa(recs.length)+'</small></h3>'+recs.map(card).join('')+'</section>').join('')+'</div>';
+ }
+ return '<div class="wb-gallery">'+rr.map(card).join('')+'</div>';
+}
+function render(s){
+ if(!current(s))return;const h=s.h,wasGrid=!!document.activeElement?.closest?.('td[data-r]')&&h.contains(document.activeElement),grid=$('.wb-gridwrap',h),scroll=grid&&!s.resetScroll?[grid.scrollLeft,grid.scrollTop]:null,input=$('[data-change=search]',h),searching=input===document.activeElement,sel=searching?[input.selectionStart,input.selectionEnd]:null;
+ if(!s.data){h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa"><div class="wb-loading" role="status">'+e(s.error||'در حال بارگذاری کاربرگ…')+(s.error?btn('reload','تلاش دوباره','refresh'):'')+'</div><p class="wb-status" role="status"></p></section>';return}
+ const kind=getView(s)?.kind||'grid',total=s.data.total;
+ h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa">'+toolbar(s)+(kind==='grid'?renderTable(s):kind==='form'?formHTML(s):renderCards(s,kind))+'<footer class="wb-footer"><span class="wb-count">'+fa(total)+' رکورد'+(total&&kind!=='form'?' · '+fa(s.offset+1)+' تا '+fa(Math.min(total,s.offset+rows(s).length)):'')+'</span><span class="wb-status" role="status" aria-live="polite"></span>'+(kind!=='form'?'<div class="wb-pages">'+icon('prev','صفحه قبلی','chevron',s.offset?'':'disabled')+'<select data-change="limit" aria-label="تعداد رکورد در صفحه">'+opt([[50,'۵۰ ردیف'],[100,'۱۰۰ ردیف'],[200,'۲۰۰ ردیف']],s.limit)+'</select>'+icon('next','صفحه بعدی','back',s.offset+s.limit<total?'':'disabled')+'</div>':'')+'</footer></section>';
+ s.resetScroll=false;
+ if(scroll){const g=$('.wb-gridwrap',h);if(g){g.scrollLeft=scroll[0];g.scrollTop=scroll[1]}}
+ if(searching){const inp=$('[data-change=search]',h);inp.focus({preventScroll:true});try{inp.setSelectionRange(...sel)}catch{}}
+ if(kind==='form')applyFormRules(s);
+ mark(s,wasGrid&&!searching);
+}
+function mark(s,focus=true){
+ if(!s.focus)return;const a=s.anchor||s.focus,f=s.focus;
+ $$('.wb-grid td[data-r]',s.h).forEach(td=>{const r=+td.dataset.r,c=+td.dataset.c,selected=r>=Math.min(a[0],f[0])&&r<=Math.max(a[0],f[0])&&c>=Math.min(a[1],f[1])&&c<=Math.max(a[1],f[1]),active=r===f[0]&&c===f[1];td.classList.toggle('wb-selected',selected);td.classList.toggle('wb-active',active);td.tabIndex=active?0:-1;td.setAttribute('aria-selected',String(selected))});
+ const td=$('td[data-r="'+f[0]+'"][data-c="'+f[1]+'"]',s.h);if(td&&focus){td.focus({preventScroll:true});td.scrollIntoView({block:'nearest',inline:'nearest'})}
+}
+function select(s,td,extend=false,focus=true){let p=[+td.dataset.r,+td.dataset.c];s.focus=p;if(!extend||!s.anchor)s.anchor=p;mark(s,focus)}
+function selected(s){const a=s.anchor||s.focus,b=s.focus;if(!a||!b)return null;return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]}
+function navigate(s,dr,dc,extend=false){
+ if(!s.focus)return;
+ let r=Math.max(0,Math.min(rows(s).length-1,s.focus[0]+dr)),c=Math.max(0,Math.min(visibleFields(s).length-1,s.focus[1]+dc));
+ let td=$('td[data-r="'+r+'"][data-c="'+c+'"]',s.h);if(!td&&!s.groups.length&&rows(s).length>60){s.windowStart=Math.max(0,r-10);render(s);td=$('td[data-r="'+r+'"][data-c="'+c+'"]',s.h)}if(td)select(s,td,extend);
+}
+async function saveChanges(s,changes,append=[],record=true){
+ if(!changes.length&&!append.length)return;
+ const only=changes.length===1&&!append.length;
+ if(only)await action(s,'cell',changes[0]);else await action(s,'batch',{changes,append});
+ if(record&&!append.length){s.undo.push(changes.map(x=>({...x})));s.undo=s.undo.slice(-40);s.redo=[];render(s)}
+ if(append.length)message(s,'ذخیره شد. رکوردهای جدید با واگرد سلولی حذف نمی‌شوند.');
+}
+function edit(s,td,initial){
+ if(!td||td.classList.contains('wb-editing')||s.saving)return;const r=rows(s)[+td.dataset.r],f=visibleFields(s)[+td.dataset.c];if(!r||!f||!canEdit(s,f))return;
+ const prev=val(s,r,f);if(FILES.has(f.type)){filePicker(s,r,f,prev);return}if(f.type==='relation'&&f.settings?.target_sheet){relationPicker(s,r,f,prev);return}td.classList.add('wb-editing');td.innerHTML=fieldInput(s,f,initial===undefined?prev:initial,'data-editor');
+ const inp=$('[data-editor]',td);if(!inp)return;
+ inp.focus();if(initial===undefined&&inp.select&&inp.type==='text')inp.select();
+ let done=false;
+ const finish=async(save,dr=0,dc=0)=>{if(done)return;done=true;const v=inputVal(f,inp);td.classList.remove('wb-editing');td.innerHTML=display(s,f,prev);
+  try{if(save&&v!==prev)await saveChanges(s,[{row:r.id,field:f.id,value:v,expected:prev}]);}catch{}
+  if(dr||dc)navigate(s,dr,dc);else mark(s);
+ };
+ inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.isComposing)return;if(ev.key==='Escape'){ev.preventDefault();finish(false)}else if(ev.key==='Tab'){ev.preventDefault();finish(true,0,ev.shiftKey?-1:1)}else if(ev.key==='Enter'&&(inp.tagName!=='TEXTAREA'||ev.ctrlKey)){ev.preventDefault();finish(true,ev.shiftKey?-1:1)}});
+ inp.addEventListener('blur',()=>finish(true));
+}
+async function relationPicker(s,r,f,prev){
+ const chosen=new Set(rawArray(prev).map(String)),target=f.settings.target_sheet,single=['one_to_one','many_to_one'].includes(f.settings.cardinality);
+ const d=dialog(s,'انتخاب رکورد مرتبط','<label>جست‌وجو در کاربرگ مقصد<input type="search" name="rq" placeholder="نام یا مقدار رکورد"></label><p class="wb-relcount"></p><div class="wb-relation-list" aria-live="polite">در حال بارگذاری…</div>'+foot('ثبت رابطه'),async()=>{const v=JSON.stringify([...chosen]);if(v!==prev)await saveChanges(s,[{row:r.id,field:f.id,value:v,expected:prev}])});
+ let seq=0,timer;
+ const count=()=>{$('.wb-relcount',d).textContent=fa(chosen.size)+' رکورد انتخاب شده'};
+ async function findRelated(){
+  const mine=++seq,q=$('[name=rq]',d).value,box=$('.wb-relation-list',d);
+  try{const p=await s.opts.api('/workbook?id='+encodeURIComponent(target)+'&offset=0&limit=100&q='+encodeURIComponent(q));if(mine!==seq||!d.open)return;
+   box.innerHTML=(p.rows||[]).map(row=>'<label><input type="'+(single?'radio':'checkbox')+'" name="related" value="'+e(row.id)+'" '+(chosen.has(String(row.id))?'checked':'')+'> <span dir="auto">'+e(row.values?.find(x=>x)||row.id)+'</span><small dir="ltr">'+e(String(row.id).slice(0,8))+'</small></label>').join('')||'<p class="muted">نتیجه‌ای یافت نشد.</p>';
+   if((p.total||0)>(p.rows||[]).length)box.insertAdjacentHTML('beforeend','<small>برای محدود کردن نتایج جست‌وجو کنید.</small>');
+  }catch(err){box.textContent=err?.message||'دریافت رکوردهای مقصد ممکن نیست.'}
+ }
+ $('[name=rq]',d).addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(findRelated,250)});
+ d.addEventListener('change',ev=>{const x=ev.target;if(x.name==='related'){if(single)chosen.clear();x.checked?chosen.add(x.value):chosen.delete(x.value);count()}});
+ d.querySelector('.wb-relcount').insertAdjacentHTML('afterend','<button class="wb-btn wb-clear-related" type="button">پاک کردن انتخاب</button>');$('.wb-clear-related',d).addEventListener('click',()=>{chosen.clear();count();$$('[name=related]',d).forEach(i=>i.checked=false)});
+ count();findRelated();
+}
+function tsv(s){
+ const p=selected(s);if(!p)return '';const [r1,c1,r2,c2]=p,ff=visibleFields(s),rr=rows(s);
+ const q=x=>/[\t\n\r"]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;
+ return rr.slice(r1,r2+1).map(r=>ff.slice(c1,c2+1).map(f=>q(val(s,r,f))).join('\t')).join('\n');
+}
+function parseTSV(text){
+ let a=[],r=[],v='',quoted=false;
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(quoted){if(c==='"'&&text[i+1]==='"'){v+='"';i++}else if(c==='"')quoted=false;else v+=c}
+  else if(c==='"'&&v==='')quoted=true;
+  else if(c==='\t'){r.push(v);v=''}
+  else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;r.push(v);a.push(r);r=[];v=''}
+  else v+=c;
+ }if(r.length||v||!a.length){r.push(v);a.push(r)}return a;
+}
+async function paste(s,text){
+ if(!writable(s)||!s.focus||!s.data)return;
+ const block=parseTSV(text),range=selected(s),start=range.slice(0,2),ff=visibleFields(s);
+ if(block.length*Math.max(...block.map(r=>r.length))>2000)throw Error('در هر بار حداکثر ۲۰۰۰ سلول بچسبانید.');
+ if(block.some(r=>r.length+start[1]>ff.length))throw Error('ستون کافی نیست؛ ابتدا ستون‌های لازم را اضافه کنید. هیچ داده‌ای تغییر نکرد.');
+ let rr=[...rows(s)],needed=start[0]+block.length;
+ while(rr.length<needed&&s.offset+rr.length<s.data.total){const d=await s.opts.api(query(s,s.offset+rr.length,Math.min(200,needed-rr.length)));if(!d.rows?.length)break;rr.push(...d.rows)}
+ const changes=[],append=[];
+ block.forEach((row,i)=>{
+  const rec=rr[start[0]+i],newvals={};
+  row.forEach((v,j)=>{const f=ff[start[1]+j];if(!canEdit(s,f))throw Error('ستون «'+f.label+'» قابل ویرایش نیست؛ هیچ داده‌ای تغییر نکرد.');if(rec){let prev=val(s,rec,f);if(prev!==v)changes.push({row:rec.id,field:f.id,value:v,expected:prev})}else newvals[f.id]=v});
+  if(!rec)append.push(newvals);
+ });
+ await saveChanges(s,changes,append);
+}
+async function clearRange(s){const p=selected(s);if(!p)return;const ff=visibleFields(s),rr=rows(s),changes=[];for(let r=p[0];r<=p[2];r++)for(let c=p[1];c<=p[3];c++){const f=ff[c],old=val(s,rr[r],f);if(!canEdit(s,f))throw Error('یکی از سلول‌ها فقط خواندنی است.');if(old)changes.push({row:rr[r].id,field:f.id,value:'',expected:old})}await saveChanges(s,changes)}
+async function history(s,redo=false){
+ const from=redo?s.redo:s.undo,to=redo?s.undo:s.redo,b=from.at(-1);if(!b)return;
+ const changes=redo?b:b.map(x=>({...x,value:x.expected,expected:x.value}));await saveChanges(s,changes,[],false);from.pop();to.push(b);render(s);
+}
+function dialog(s,title,body,onSubmit){
+ const d=el('dialog',undefined,'wb-dialog');d.dir='rtl';d.lang='fa';d.innerHTML='<form class="wb-dialog-inner"><header><h2>'+e(title)+'</h2>'+icon('close-dialog','بستن','x')+'</header><div class="wb-dialog-body">'+body+'</div><p class="wb-dialog-error" role="alert"></p></form>';
+ s.h.append(d);d.showModal();const f=$('form',d);d.addEventListener('close',()=>d.remove(),{once:true});
+ d.addEventListener('click',ev=>{if(ev.target===d)d.close();if(ev.target.closest('[data-wb=close-dialog]'))d.close()});
+ f.addEventListener('submit',async ev=>{ev.preventDefault();if(!onSubmit)return;const b=ev.submitter;if(b)b.disabled=true;const er=$('.wb-dialog-error',d);er.textContent='';try{const r=await onSubmit(f,d,ev);if(r!==false&&d.open)d.close()}catch(err){er.textContent=err?.message||'عملیات انجام نشد.'}finally{if(b)b.disabled=false}});
+ return d;
+}
+const foot=(label='ذخیره')=>'<footer><button type="button" class="wb-btn" data-wb="close-dialog">انصراف</button><button type="submit" class="wb-btn wb-primary">'+e(label)+'</button></footer>';
+function menu(s,title,items){const d=dialog(s,title,'<div class="wb-menu">'+items.map(([id,label,i,off])=>btn(id,label,i,off?'disabled':'')).join('')+'</div>');return d}
+function report(s,err){message(s,err?.message||'عملیات انجام نشد.',true)}
+function filterDialog(s){
+ const create=(c={field:fields(s)[0]?.id,op:'contains',value:''})=>'<div class="wb-condition" data-condition><select name="field" aria-label="ستون">'+opt(fields(s).map(f=>[f.id,f.label]),c.field)+'</select><select name="op" aria-label="شرط">'+opt(Object.entries(OPS),c.op)+'</select><input name="value" aria-label="مقدار شرط" value="'+e(c.value??'')+'" dir="auto">'+icon('remove-cond','حذف شرط','x')+'</div>';
+ const makeGroup=(g={op:'and',conditions:[]},depth=0)=>'<fieldset class="wb-filtergroup" data-groupbox><legend><select name="join" aria-label="ترکیب شروط">'+opt([['and','همهٔ شروط (و)'],['or','حداقل یکی (یا)']],g.op)+'</select></legend><div class="wb-conditionlist">'+(g.conditions||[]).map(c=>c.conditions?makeGroup(c,depth+1):create(c)).join('')+'</div><div class="wb-inline">'+btn('add-cond','شرط جدید','plus')+(depth<2?btn('add-group','گروه شرط','plus'):'')+(depth?icon('remove-group','حذف گروه','x'):'')+'</div></fieldset>';
+ const readGroup=g=>({op:$('select[name=join]',g).value,conditions:Array.from($('.wb-conditionlist',g).children).map(x=>x.matches('[data-groupbox]')?readGroup(x):{field:$('[name=field]',x).value,op:$('[name=op]',x).value,value:$('[name=value]',x).value})});
+ const d=dialog(s,'فیلتر رکوردها',makeGroup(s.filters)+foot('اعمال فیلتر'),async f=>{s.filters=readGroup($('[data-groupbox]',f));s.offset=0;await load(s)});
+ d.addEventListener('click',ev=>{const b=ev.target.closest('[data-wb]');if(!b)return;const g=b.closest('[data-groupbox]');if(!g)return;if(b.dataset.wb==='add-cond')$('.wb-conditionlist',g).insertAdjacentHTML('beforeend',create());if(b.dataset.wb==='add-group')$('.wb-conditionlist',g).insertAdjacentHTML('beforeend',makeGroup({op:'and',conditions:[]},2));if(b.dataset.wb==='remove-cond')b.closest('[data-condition]').remove();if(b.dataset.wb==='remove-group')g.remove()});
+}
+function sortDialog(s,group=false){
+ const entries=group?s.groups.map(x=>({field:x})):s.sort;
+ const line=(r={field:fields(s)[0]?.id,direction:'asc'})=>'<div class="wb-condition" data-sortbox><select name="field" aria-label="ستون">'+opt(fields(s).map(f=>[f.id,f.label]),r.field)+'</select>'+(group?'':'<select name="direction" aria-label="ترتیب">'+opt([['asc','صعودی'],['desc','نزولی']],r.direction)+'</select>')+icon('remove-sort','حذف','x')+'</div>';
+ const d=dialog(s,group?'گروه‌بندی':'مرتب‌سازی چندسطحی','<p class="muted">ترتیب از بالا به پایین اعمال می‌شود.</p><div class="wb-sortitems">'+entries.map(line).join('')+'</div>'+btn('add-sort','افزودن ستون','plus')+foot('اعمال'),async f=>{const all=$$('[data-sortbox]',f).map(x=>({field:$('[name=field]',x).value,direction:$('[name=direction]',x)?.value}));if(new Set(all.map(x=>x.field)).size!==all.length)throw Error('ستون تکراری انتخاب شده است.');if(group)s.groups=all.map(x=>x.field);else s.sort=all;s.offset=0;await load(s)});
+ d.addEventListener('click',ev=>{const b=ev.target.closest('[data-wb]');if(b?.dataset.wb==='add-sort')$('.wb-sortitems',d).insertAdjacentHTML('beforeend',line());if(b?.dataset.wb==='remove-sort')b.closest('[data-sortbox]').remove()});
+}
+function columnsDialog(s){
+ const ff=fields(s);
+ dialog(s,'ستون‌های نما','<div class="wb-columns">'+ff.map(f=>'<div><label><input type="checkbox" name="show" value="'+e(f.id)+'" '+(!(s.config.hidden||[]).includes(f.id)?'checked':'')+'> '+e(f.label)+'</label><label><input type="checkbox" name="freeze" value="'+e(f.id)+'" '+((s.config.freeze||[]).includes(f.id)?'checked':'')+'> ثابت</label><input type="number" aria-label="عرض '+e(f.label)+'" name="width:'+e(f.id)+'" min="100" max="600" value="'+width(s,f)+'"></div>').join('')+'</div><label>تراکم<select name="density">'+opt([['normal','معمولی'],['compact','متراکم']],s.config.density)+'</select></label>'+foot('اعمال'),async f=>{const visible=$$('[name=show]:checked',f).map(i=>i.value);if(!visible.length)throw Error('حداقل یک ستون باید نمایش داده شود.');s.config.hidden=ff.filter(x=>!visible.includes(x.id)).map(x=>x.id);s.config.freeze=$$('[name=freeze]:checked',f).map(i=>i.value);s.config.widths=Object.fromEntries(ff.map(x=>[x.id,Number($('input[name="width:'+CSS.escape(x.id)+'"]',f).value)]));s.config.density=$('[name=density]',f).value;render(s)});
+}
+async function fieldDialog(s,f=null,duplicating=false){
+ if(!writable(s))return;const fields0=fields(s),old=f?.settings||{};
+ const d=dialog(s,f&&!duplicating?'تنظیم ستون «'+f.label+'»':duplicating?'کپی ستون':'ستون جدید','<div class="wb-two"><label>نام ستون<input name="label" required maxlength="120" value="'+e(duplicating?f.label+' - کپی':f?.label||'')+'"></label><label>نوع داده<select name="type">'+opt(Object.entries(TYPE),f?.type||'text')+'</select></label></div><label>توضیحات<textarea name="description" rows="2">'+e(old.description||'')+'</textarea></label><div class="wb-type-settings"></div><label>مقدار پیش‌فرض<input name="default" value="'+e(typeof old.default==='object'?JSON.stringify(old.default):old.default??'')+'" dir="auto"></label><div class="wb-inline"><label><input type="checkbox" name="required" '+(old.required?'checked':'')+'> اجباری</label><label><input type="checkbox" name="unique" '+(old.unique?'checked':'')+'> غیرتکراری</label></div><label>موقعیت ستون<select name="position">'+opt(fields0.map((x,i)=>[i+1,'قبل از '+x.label]).concat([[fields0.length+1,'انتهای کاربرگ']]),f&&!duplicating?fields0.indexOf(f)+1:fields0.length+1)+'</select></label><p class="wb-field-preview" role="status"></p>'+foot('بررسی و ذخیره'),async (form,dlg)=>{
+  const fd=new FormData(form),type=fd.get('type'),label=String(fd.get('label')).trim(),settings={...(f?.type===type?old:{}),description:String(fd.get('description')||''),required:fd.has('required'),unique:fd.has('unique')};
+  if(fd.get('default')!=='')settings.default=String(fd.get('default'));else delete settings.default;
+  for(const name of ['precision','currency','calendar','timezone','formula','target_sheet','cardinality','relation_field','target_field','aggregate','delimiter','prefix','start','on_delete','min','max','max_length'])if(fd.has(name)){let v=fd.get(name);settings[name]=['precision','start','max_length'].includes(name)?Number(v):String(v)}
+  if(fd.has('options'))settings.options=String(fd.get('options')).split('\n').map(x=>x.trim()).filter(Boolean).map(label=>{const oldOpt=(old.options||[]).find(x=>(typeof x==='object'?x.label:x)===label);return oldOpt||label});
+  if(type==='formula')settings.formula=String(settings.formula||'').trim();if(type==='rollup')settings.aggregate=String(settings.aggregate||'count').toLowerCase();
+  if(!label)throw Error('نام ستون لازم است.');
+  const id=f&&!duplicating?f.id:undefined,body={...(id?{field:id,expectedType:f.type}:{}),label,type,settings,position:Number(fd.get('position'))-1};if(duplicating)body.copy_from=f.id;
+  const sig=JSON.stringify(body);
+  if(dlg.dataset.preview!==sig){
+   const response=await action(s,'field_preview',{...(id?{field:id}:{}),type,settings},false),errors=response.errors||response.invalid||[];
+   if(Array.isArray(errors)&&errors.length){$('.wb-field-preview',dlg).textContent=fa(errors.length)+' مقدار ناسازگار یافت شد: '+errors.slice(0,3).map(x=>x.message||x.error||String(x)).join('، ');$('.wb-field-preview',dlg).classList.add('wb-error');return false}
+   if(Number(response.invalidCount||0)>0)throw Error(fa(response.invalidCount)+' مقدار ناسازگار وجود دارد.');
+   dlg.dataset.preview=sig;$('.wb-field-preview',dlg).classList.remove('wb-error');$('.wb-field-preview',dlg).textContent='پیش‌نمایش بدون ناسازگاری بود. برای اعمال، دوباره ذخیره را بزنید.';$('button[type=submit]',dlg).textContent='ذخیرهٔ تغییرات';return false
+  }
+  await action(s,'field_save',body);
+ });
+ function typeSettings(){
+  const type=$('[name=type]',d).value,box=$('.wb-type-settings',d);
+  let html='';
+  if(['number','currency','percentage'].includes(type))html='<div class="wb-two"><label>دقت اعشار<input name="precision" type="number" min="0" max="12" value="'+e(old.precision??2)+'"></label>'+(type==='currency'?'<label>واحد پول<input name="currency" value="'+e(old.currency||old.unit||'ریال')+'"></label>':'')+'</div>';
+  if(type==='single_select'||type==='multiple_select')html='<label>گزینه‌ها (هر خط یک گزینه)<textarea name="options" rows="5">'+e(options({settings:old}).map(x=>x[1]).join('\n'))+'</textarea></label>';
+  if(type==='date'||type==='datetime')html='<label>نمایش تاریخ<select name="calendar">'+opt([['jalali','شمسی'],['gregorian','میلادی']],old.calendar||'jalali')+'</select></label>'+(type==='datetime'?'<label>منطقه زمانی<input name="timezone" value="'+e(old.timezone||'Asia/Tehran')+'" dir="ltr"></label>':'');
+  if(type==='formula')html='<label>فرمول امن<textarea name="formula" rows="3" dir="ltr" placeholder="IF({field_id} > 0, 1, 0)">'+e(old.formula||'')+'</textarea></label><details><summary>شناسه‌های پایدار ستون‌ها</summary><ul>'+fields0.map(x=>'<li>'+e(x.label)+' <code dir="ltr">{'+e(x.id)+'}</code></li>').join('')+'</ul></details>';
+  if(type==='relation')html='<label>کاربرگ مقصد<select name="target_sheet" required>'+opt([['','انتخاب'],...(s.opts.sheets||[]).map(x=>[x.id,x.title])],old.target_sheet)+'</select></label><label>نوع رابطه<select name="cardinality">'+opt([['many_to_many','چند به چند'],['one_to_many','یک به چند'],['many_to_one','چند به یک'],['one_to_one','یک به یک']],old.cardinality||'many_to_many')+'</select></label><label>رفتار هنگام حذف رکورد مقصد<select name="on_delete">'+opt([['restrict','جلوگیری از حذف'],['unlink','قطع رابطه']],old.on_delete||'restrict')+'</select></label>';
+  if(type==='lookup'||type==='rollup')html='<label>ستون رابطه<select name="relation_field">'+opt(fields0.filter(x=>x.type==='relation').map(x=>[x.id,x.label]),old.relation_field)+'</select></label><label>شناسه ستون مقصد<input name="target_field" dir="ltr" value="'+e(old.target_field||'')+'" required></label>'+(type==='rollup'?'<label>تابع تجمیع<select name="aggregate">'+opt([['count','تعداد'],['sum','جمع'],['avg','میانگین'],['min','کمینه'],['max','بیشینه']],old.aggregate||'count')+'</select></label>':'');
+  if(type==='auto_number')html='<div class="wb-two"><label>شروع از<input name="start" type="number" min="1" value="'+e(old.start||1)+'"></label><label>پیشوند<input name="prefix" value="'+e(old.prefix||'')+'"></label></div>';
+  box.innerHTML=html;$$('[name=required],[name=unique],[name=default]',d).forEach(x=>{x.disabled=READONLY.has(type)});
+ }
+ $('[name=type]',d).addEventListener('change',typeSettings);typeSettings();
+}
+function viewDialog(s,copy=false){
+ const v=getView(s),c=selectedConfig(s);
+ dialog(s,copy?'کپی نما':v?'تنظیم نما':'ساخت نما','<label>نام نما<input name="name" required value="'+e(copy?(v?.name||'جدول')+' - کپی':v?.name||'')+'" maxlength="100"></label><label>نوع نما<select name="kind">'+opt(Object.entries(VIEWS),v?.kind||'grid')+'</select></label><label>ستون مبنا (کانبان / تقویم)<select name="groupField">'+opt([['','خودکار'],...fields(s).map(f=>[f.id,f.label])],c.groupField)+'</select></label><label>توضیحات فرم<textarea name="description" rows="2">'+e(c.description||'')+'</textarea></label><label class="wb-inline"><input type="checkbox" name="shared" '+(!copy&&v?.shared?'checked':'')+'> نمای مشترک با اعضای دارای دسترسی</label><p class="muted">نماهای جدید به‌صورت پیش‌فرض خصوصی‌اند. فیلتر، ترتیب، گروه‌بندی، ستون‌ها و عرض فعلی ذخیره می‌شوند.</p>'+foot('ذخیره نما'),async f=>{const fd=new FormData(f),config={...c,groupField:String(fd.get('groupField')||''),description:String(fd.get('description')||'')};const d=await action(s,'view_save',{...(v&&!copy?{view:v.id}:{}),name:String(fd.get('name')).trim(),kind:String(fd.get('kind')),shared:fd.has('shared'),config});if(d.id||d.view?.id)setView(s,d.id||d.view.id)});
+}
+function formRulesDialog(s){
+ const v=getView(s);if(!v||v.kind!=='form')return;
+ const ff=visibleFields(s).filter(f=>!READONLY.has(f.type)),optional=ff.filter(f=>!f.settings?.required);
+ if(!optional.length){message(s,'هیچ ستون اختیاری برای نمایش شرطی وجود ندارد.',true);return}
+ const row=(x={target:optional[0].id,field:ff[0].id,op:'eq',value:''})=>'<div class="wb-color-rule"><label>نمایش ستون<select name="target">'+opt(optional.map(f=>[f.id,f.label]),x.target)+'</select></label><label>اگر مقدار ستون<select name="field">'+opt(ff.map(f=>[f.id,f.label]),x.field)+'</select></label><label>شرط<select name="op">'+opt([['eq','برابر'],['ne','نابرابر'],['contains','شامل'],['empty','خالی'],['not_empty','غیرخالی']],x.op)+'</select></label><label>مقدار<input name="value" value="'+e(x.value??'')+'"></label>'+icon('remove-rule','حذف شرط','x')+'</div>';
+ const d=dialog(s,'نمایش شرطی فیلدهای فرم','<p class="muted">ستون اختیاری فقط وقتی نمایش داده می‌شود که همهٔ شروط مربوط به آن برقرار باشند. فیلدهای اجباری همیشه نمایان می‌مانند.</p><div class="wb-form-rules" style="display:grid;gap:8px">'+(s.config.formRules||[]).map(row).join('')+'</div>'+btn('add-rule','شرط جدید','plus')+foot('ذخیره شروط'),async f=>{
+  const rules=$$('.wb-color-rule',f).map(r=>Object.fromEntries($$('input,select',r).map(x=>[x.name,x.value]))),map=new Map();for(const rule of rules){if(rule.field===rule.target)throw Error('ستون نمی‌تواند شرط نمایش خودش باشد.');if(!map.has(rule.target))map.set(rule.target,[]);map.get(rule.target).push(rule.field)}
+  const visiting=new Set(),done=new Set(),visit=id=>{if(visiting.has(id))throw Error('وابستگی حلقوی در شروط مجاز نیست.');if(done.has(id))return;visiting.add(id);for(const x of (map.get(id)||[]))visit(x);visiting.delete(id);done.add(id)};for(const id of map.keys())visit(id);
+  const config={...selectedConfig(s),formRules:rules};await action(s,'view_save',{view:v.id,name:v.name,kind:v.kind,shared:!!v.shared,config});s.config=config;render(s)
+ });
+ d.addEventListener('click',ev=>{const b=ev.target.closest('[data-wb]');if(b?.dataset.wb==='add-rule')$('.wb-form-rules',d).insertAdjacentHTML('beforeend',row());if(b?.dataset.wb==='remove-rule')b.closest('.wb-color-rule').remove()});
+}
+function colorsDialog(s){
+ const row=(x={field:fields(s)[0]?.id,op:'eq',value:'',color:'accent',target:''})=>'<div class="wb-color-rule"><select name="field" aria-label="ستون شرط">'+opt(fields(s).map(f=>[f.id,f.label]),x.field)+'</select><select name="op" aria-label="شرط">'+opt([['eq','برابر'],['contains','شامل'],['empty','خالی'],['gt','بزرگ‌تر'],['lt','کوچک‌تر']],x.op)+'</select><input name="value" value="'+e(x.value)+'" aria-label="مقدار"><select name="color" aria-label="رنگ">'+opt([['accent','رنگ اصلی'],['red','قرمز'],['amber','هشدار'],['green','سبز']],x.color)+'</select><select name="target" aria-label="هدف">'+opt([['','کل ردیف'],...fields(s).map(f=>[f.id,f.label])],x.target)+'</select>'+icon('remove-color','حذف','x')+'</div>';
+ const d=dialog(s,'قالب‌بندی شرطی','<div class="wb-color-rules">'+(s.config.colors||[]).map(row).join('')+'</div>'+btn('add-color','شرط رنگی جدید','plus')+foot('اعمال'),async f=>{s.config.colors=$$('.wb-color-rule',f).map(r=>Object.fromEntries($$('input,select',r).map(x=>[x.name,x.value])));render(s)});
+ d.addEventListener('click',ev=>{const b=ev.target.closest('[data-wb]');if(b?.dataset.wb==='add-color')$('.wb-color-rules',d).insertAdjacentHTML('beforeend',row());if(b?.dataset.wb==='remove-color')b.closest('.wb-color-rule').remove()});
+}
+function duplicateRecord(s,record){
+ if(!writable(s)||!record)return;
+ const ff=fields(s).filter(f=>canEdit(s,f)),fresh=ff.filter(f=>f.settings?.unique||f.type==='relation'||FILES.has(f.type)),excluded=new Set(fresh.map(f=>f.id)),values={};
+ for(const f of ff){if(!excluded.has(f.id))values[f.id]=val(s,record,f)}
+ const freshFields=fresh.map(f=>'<label>'+e(f.label)+fieldInput(s,f,'')+'</label>').join('');
+ dialog(s,'کپی رکورد','<p>با این کار یک رکورد جدید قابل مشاهده برای اعضای دارای دسترسی به کاربرگ ایجاد می‌شود؛ سابقه، نظرات، فیلدهای محاسباتی، روابط و پیوست‌ها به‌صورت خودکار کپی نمی‌شوند. مقادیر یکتا را نیز دوباره وارد کنید.</p><p class="muted">'+fa(Object.keys(values).length)+' سلول قابل کپی</p>'+(freshFields?'<div class="wb-record-fields">'+freshFields+'</div>':'')+foot('ساخت کپی'),async f=>{
+  for(const col of fresh){const inp=f.elements[col.id];if(inp)values[col.id]=await valueForInput(s,col,inp)}
+  await action(s,'addrow',{values});message(s,'کپی رکورد ثبت شد.')
+ });
+}
+async function recordDialog(s,id){
+ let record=rows(s).find(x=>String(x.id)===String(id)),prefetched=null;if(!record){try{prefetched=await s.opts.api('/workbook-record?id='+encodeURIComponent(s.id)+'&row='+encodeURIComponent(id));record=prefetched.row}catch(err){report(s,err);return}}if(!record)return;
+ const f0=fields(s);const d=dialog(s,'جزئیات رکورد','<div class="wb-inline"><input class="wb-record-id" readonly aria-label="شناسه پایدار رکورد" dir="ltr" value="'+e(id)+'" style="flex:1;min-width:0">'+btn('copy-record-id','کپی لینک رکورد','columns')+(writable(s)?btn('row-up','بالا','sort')+btn('row-down','پایین','sort'):'')+'</div><div class="wb-record-fields">'+f0.map(f=>'<label>'+e(f.label)+(canEdit(s,f)?fieldInput(s,f,val(s,record,f)):'<span class="wb-record-value">'+display(s,f,val(s,record,f))+'</span>')+'</label>').join('')+'</div><section class="wb-record-extra"><h3>تاریخچه و نظرات</h3><p>در حال بارگذاری…</p></section>'+(writable(s)?'<label>نظر جدید<textarea name="comment" rows="2"></textarea></label>'+btn('comment','ثبت نظر','plus')+foot('ذخیره رکورد'):'')+(deletable(s)?'<div class="wb-destructive">'+btn('delete-record','حذف رکورد','x')+'</div>':''),async f=>{
+  const changes=[];for(const col of f0){let input=f.elements[col.id];if(input&&canEdit(s,col)){const v=await valueForInput(s,col,input),prev=val(s,record,col);if(v!==prev)changes.push({row:id,field:col.id,value:v,expected:prev})}}await saveChanges(s,changes)
+ });
+ const extra=$('.wb-record-extra',d);try{const details=prefetched||await s.opts.api('/workbook-record?id='+encodeURIComponent(s.id)+'&row='+encodeURIComponent(id));
+  const comments=details.comments||[],history=details.history||[],links=details.related||details.links||details.relations||[],acl=details.acl||{},me=s.opts.me||{};
+  if(writable(s)&&acl.private===false){const top=$('.wb-record-id',d)?.parentElement;if(top)top.insertAdjacentHTML('beforeend',btn('duplicate-record','کپی رکورد','plus'))}
+  const aclMembers=(acl.members||[]).map(x=>String(typeof x==='object'?x.id??x.uid:x)),creator=(s.opts.people||[]).find(p=>String(p.id)===String(acl.created_by));
+  const canManage=writable(s)&&(['owner','admin','manager'].includes(me.role)||String(me.id)===String(acl.created_by)||acl.can_manage===true);
+  const privacy='<h3>دسترسی رکورد</h3><p class="muted">'+(acl.private?'رکورد خصوصی':'رکورد قابل مشاهده برای اعضای دارای دسترسی کاربرگ')+(creator?' · سازنده: '+e(creator.name):'')+'</p>'+(canManage?'<fieldset style="border:1px solid var(--line);border-radius:7px;padding:8px;display:grid;gap:8px;min-width:0"><label class="wb-inline"><input name="row-private" type="checkbox" '+(acl.private?'checked':'')+'> فقط سازنده و اعضای مشخص شده</label><label>اعضای مجاز<select name="row-members" multiple size="4">'+(s.opts.people||[]).filter(p=>p.active!==false).map(p=>'<option value="'+e(p.id)+'" '+(aclMembers.includes(String(p.id))?'selected':'')+'>'+e(p.name)+'</option>').join('')+'</select></label>'+btn('save-privacy','ذخیره دسترسی','check')+'</fieldset>':'');
+  extra.innerHTML=privacy+'<h3>نظرات</h3>'+(comments.length?comments.map(c=>'<div class="wb-comment"><strong>'+e(c.name||c.author||c.user||'عضو تیم')+'</strong><time>'+e(c.ts||c.created_at||c.created||c.changed||'')+'</time><p dir="auto">'+e(c.text||c.comment||c.body||'')+'</p></div>').join(''):'<p class="muted">نظری ثبت نشده است.</p>')+'<h3>تاریخچه</h3>'+(history.length?history.slice(0,30).map(c=>'<div class="wb-hist" dir="auto">'+e(c.label||c.action||c.text||((fields(s).find(f=>f.id===c.field)?.label||'تغییر')+' : '+(c.before_value||'—')+' ← '+(c.after_value||'—')))+' <small>'+e(c.ts||c.created_at||c.created||c.changed||'')+'</small></div>').join(''):'<p class="muted">تاریخچه‌ای موجود نیست.</p>')+'<h3>روابط</h3>'+(links.length?links.map(x=>'<p dir="auto">'+e(x.title||x.label||x.row||'رکورد مرتبط')+'</p>').join(''):'<p class="muted">رابطه‌ای ثبت نشده است.</p>');
+ }catch{extra.innerHTML='<p class="wb-error">دریافت تاریخچه و نظرات ممکن نبود.</p>'}
+ d.addEventListener('click',async ev=>{const b=ev.target.closest('[data-wb]');if(!b)return;try{if(b.dataset.wb==='copy-record-id'){const input=$('.wb-record-id',d);try{await navigator.clipboard.writeText(location.origin+'/#workbook='+encodeURIComponent(s.id)+'&row='+encodeURIComponent(id));message(s,'لینک رکورد کپی شد.')}catch{input.focus();input.select();message(s,'شناسه انتخاب شد؛ آن را کپی کنید.')}}if(b.dataset.wb==='duplicate-record'){d.close();duplicateRecord(s,record)}if(b.dataset.wb==='row-up'||b.dataset.wb==='row-down'){await action(s,'row_move',{row:id,direction:b.dataset.wb==='row-up'?-1:1});d.close()}if(b.dataset.wb==='save-privacy'){const priv=$('[name=row-private]',d).checked,members=Array.from($('[name=row-members]',d).selectedOptions).map(x=>Number(x.value)).filter(Number.isSafeInteger);await action(s,'row_privacy',{row:id,private:priv,members})}if(b.dataset.wb==='comment'){const t=$('[name=comment]',d).value.trim();if(t){await action(s,'comment',{row:id,text:t},false);d.close();await recordDialog(s,id)}}if(b.dataset.wb==='delete-record'){d.close();dialog(s,'حذف رکورد','<p>تمام مقادیر این رکورد حذف می‌شوند. در صورت وجود رابطه، سرور اجازه حذف نخواهد داد.</p>'+foot('حذف'),async()=>{await action(s,'deleterow',{row:id})})}}catch(err){report(s,err)}});
+}
+function importDialog(s){
+ if(!writable(s))return;
+ const d=dialog(s,'ورود اطلاعات از فایل','<p class="muted">فایل Excel یا CSV را انتخاب کنید. پیش از ورود اطلاعات، تطبیق ستون‌ها و خطاها را بررسی کنید.</p><label>فایل<input type="file" name="file" accept=".xlsx,.csv" required></label><div class="wb-import-preview"></div><label>رکوردهای تکراری<select name="duplicate_policy">'+opt([['error','گزارش خطا'],['skip','رد کردن تکراری‌ها'],['allow','ورود همه']], 'error')+'</select></label>'+foot('پیش‌نمایش'),async (f,dlg)=>{
+  const file=$('[name=file]',f).files[0];if(!file)throw Error('ابتدا فایل را انتخاب کنید.');
+  if(file.size>5*1024*1024)throw Error('حداکثر حجم فایل ۵ مگابایت است.');
+  const kind=file.name.toLowerCase().endsWith('.xlsx')?'xlsx':'csv',data=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]);reader.onerror=no;reader.readAsDataURL(file)});
+  const mapping=Object.fromEntries($$('[data-map]',f).filter(x=>x.value).map(x=>[x.dataset.map,x.value])),duplicate_policy=$('[name=duplicate_policy]',f).value,box=$('.wb-import-preview',f);
+  if(!dlg.dataset.headers){const p=await action(s,'import_preview',{data,kind},false),headers=p.headers||p.table?.headers||[];if(!headers.length)throw Error('ستون معتبری در فایل پیدا نشد.');
+   dlg.dataset.headers='1';box.innerHTML='<h3>نگاشت ستون‌های فایل</h3>'+headers.map((h,i)=>'<label>'+e(h)+'<select data-map="'+i+'">'+opt([['','نادیده گرفتن'],...fields(s).filter(col=>canEdit(s,col)).map(col=>[col.id,col.label])],fields(s).find(col=>col.label===h)?.id||'')+'</select></label>').join('');$('button[type=submit]',f).textContent='بررسی نگاشت';return false}
+  if(!Object.keys(mapping).length)throw Error('حداقل یک ستون را نگاشت کنید.');
+  if(new Set(Object.values(mapping)).size!==Object.keys(mapping).length)throw Error('یک ستون مقصد بیش از یک بار انتخاب شده است.');
+  const signature=JSON.stringify([file.name,file.size,file.lastModified,mapping,duplicate_policy]);
+  if(dlg.dataset.validation!==signature){
+   const p=await action(s,'import_preview',{data,kind,mapping,duplicate_policy},false),errors=p.errors||p.issues||[],old=$('.wb-import-errors',box);if(old)old.remove();
+   box.insertAdjacentHTML('beforeend','<div class="wb-import-errors"><p>رکورد قابل ورود: '+fa(p.count??p.rows?.length??p.valid??0)+' · خطا: '+fa(errors.length)+'</p>'+errors.slice(0,10).map(x=>'<p class="wb-error">ردیف '+fa(x.row||0)+'، ستون '+e(x.column||x.field||'—')+': '+e(x.message||x.error||x)+'</p>').join('')+'</div>');
+   if(errors.length){dlg.dataset.validation='';return false}
+   dlg.dataset.validation=signature;$('button[type=submit]',f).textContent='ورود نهایی';return false
+  }
+  await action(s,'import_apply',{data,kind,mapping,duplicate_policy});
+ });
+ $('[name=file]',d).addEventListener('change',()=>{delete d.dataset.headers;delete d.dataset.validation;$('.wb-import-preview',d).innerHTML='';$('button[type=submit]',d).textContent='پیش‌نمایش'});
+}
+function download(s,kind){
+ const p=new URLSearchParams({id:s.id,kind,q:s.q,filters:JSON.stringify(s.filters),sort:JSON.stringify(s.sort),groups:JSON.stringify(s.groups),fields:JSON.stringify(visibleFields(s).map(f=>f.id))});if(s.view)p.set('view',s.view);
+ const a=el('a');a.href='/workbook-export?'+p;a.download='کاربرگ.'+kind;a.hidden=true;document.body.append(a);a.click();a.remove();
+}
+function fieldMenu(s,f){
+ if(!f)return;
+ const d=menu(s,'ستون «'+f.label+'»',[['sort-asc','مرتب‌سازی صعودی','sort'],['sort-desc','مرتب‌سازی نزولی','sort'],['auto-width','عرض خودکار','columns'],['hide-field','پنهان کردن ستون','columns'],['freeze-field',(s.config.freeze||[]).includes(f.id)?'آزاد کردن ستون':'ثابت کردن ستون','columns'],['field-edit','تنظیم نوع و نام','edit',!writable(s)],['field-copy','کپی ساختار ستون','plus',!writable(s)],['field-revert','بازگردانی نوع و داده‌های قبلی','undo',!writable(s)],['field-delete','حذف ستون','x',!deletable(s)||fields(s).length<2]]);
+ d.addEventListener('click',ev=>{const b=ev.target.closest('[data-wb]'),a=b?.dataset.wb;if(!a||a==='close-dialog')return;d.close();
+ if(a==='sort-asc'||a==='sort-desc'){s.sort=[{field:f.id,direction:a==='sort-asc'?'asc':'desc'}];s.offset=0;load(s)}
+ if(a==='auto-width'){s.config.widths={...s.config.widths,[f.id]:Math.min(500,Math.max(130,...rows(s).map(r=>val(s,r,f).length*8+32),f.label.length*9+55))};render(s)}
+ if(a==='hide-field'&&visibleFields(s).length>1){s.config.hidden=[...(s.config.hidden||[]),f.id];render(s)}
+ if(a==='freeze-field'){const fs=new Set(s.config.freeze||[]);fs.has(f.id)?fs.delete(f.id):fs.add(f.id);s.config.freeze=[...fs];render(s)}
+ if(a==='field-edit')fieldDialog(s,f);if(a==='field-copy')fieldDialog(s,f,true);
+ if(a==='field-revert')dialog(s,'بازگردانی ستون','<p>در صورت وجود نسخه پیشین، نوع و مقادیر ستون به آخرین نسخه قبل از تبدیل بازمی‌گردد.</p>'+foot('بازگردانی'),async()=>{await action(s,'field_revert',{field:f.id})});
+ if(a==='field-delete')dialog(s,'حذف ستون','<p>ستون «'+e(f.label)+'» و مقادیر آن حذف می‌شوند. در صورت وجود وابستگی، سرور حذف را متوقف می‌کند.</p>'+foot('حذف ستون'),async()=>{await action(s,'field_delete',{field:f.id})});
+ });
+}
+function bind(s){
+ const h=s.h;if(h.dataset.wbBound)return;h.dataset.wbBound='1';
+ let searchTimer=null,drag=null,rangeDrag=false,scrollFrame=0;
+ h.addEventListener('scroll',ev=>{const box=ev.target;if(!box.matches?.('.wb-gridwrap')||s.groups.length||rows(s).length<=60||$('.wb-editing',h)||$('.wb-dialog[open]',h))return;
+  cancelAnimationFrame(scrollFrame);scrollFrame=requestAnimationFrame(()=>{if(!box.isConnected)return;const step=s.config.density==='compact'?30:38,next=Math.min(Math.max(0,Math.floor(box.scrollTop/step)-10),Math.max(0,rows(s).length-35));if(Math.abs((s.windowStart||0)-next)>=8){s.windowStart=next;render(s)}});
+ },true);
+ h.addEventListener('input',ev=>{const x=ev.target;if(x.closest('[data-wb-form=addrow]'))applyFormRules(s);if(x.matches('[data-change=search]')){clearTimeout(searchTimer);s.q=x.value;s.offset=0;searchTimer=setTimeout(()=>load(s),300)}});
+ h.addEventListener('change',ev=>{const x=ev.target;if(x.closest('[data-wb-form=addrow]'))applyFormRules(s);if(x.matches('[data-change=view]'))setView(s,x.value);if(x.matches('[data-change=limit]')){s.limit=+x.value;s.offset=0;load(s)}});
+ h.addEventListener('pointerdown',ev=>{
+  if(ev.target.closest('.wb-dialog'))return;
+  const grip=ev.target.closest('[data-resize]');if(grip){ev.preventDefault();ev.stopPropagation();const f=fieldBy(s,grip.dataset.resize),start=ev.clientX,old=width(s,f),th=grip.closest('th');grip.setPointerCapture(ev.pointerId);
+   const move=x=>{const w=Math.max(100,Math.min(600,old+start-x.clientX));th.style.width=w+'px';th.style.minWidth=w+'px';s.config.widths={...s.config.widths,[f.id]:w}};
+   const end=()=>{grip.removeEventListener('pointermove',move);grip.removeEventListener('pointerup',end);grip.removeEventListener('pointercancel',end);render(s)};grip.addEventListener('pointermove',move);grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',end);return}
+  const td=ev.target.closest('td[data-r]');if(td&&!td.classList.contains('wb-editing')&&!ev.target.closest('a')){rangeDrag=true;select(s,td,ev.shiftKey,false)}
+ });
+ h.addEventListener('pointerover',ev=>{if(!rangeDrag||!(ev.buttons&1)){rangeDrag=false;return}const td=ev.target.closest('td[data-r]');if(td&&!td.classList.contains('wb-editing'))select(s,td,true,false)});
+ h.addEventListener('pointerup',()=>rangeDrag=false);
+ h.addEventListener('dragstart',ev=>{const th=ev.target.closest('th[data-field]');if(th&&writable(s)){drag=th.dataset.field;ev.dataTransfer.setData('text/plain',drag);ev.dataTransfer.effectAllowed='move'}});
+ h.addEventListener('dragover',ev=>{if(drag&&ev.target.closest('th[data-field]'))ev.preventDefault()});
+ h.addEventListener('drop',ev=>{const t=ev.target.closest('th[data-field]');if(!drag||!t)return;ev.preventDefault();const field=drag;drag=null;const pos=position(s,t.dataset.field);if(field!==t.dataset.field)action(s,'field_move',{field,position:pos}).catch(err=>report(s,err))});
+ h.addEventListener('dragend',()=>drag=null);
+ h.addEventListener('dblclick',ev=>{if(ev.target.closest('.wb-dialog'))return;const td=ev.target.closest('td[data-r]');if(td)edit(s,td)});
+ h.addEventListener('click',async ev=>{
+  if(ev.target.closest('.wb-dialog'))return;
+  const td=ev.target.closest('td[data-r]');if(td&&!td.classList.contains('wb-editing')&&!ev.target.closest('a')){select(s,td,ev.shiftKey);return}
+  const b=ev.target.closest('[data-wb]');if(!b)return;const a=b.dataset.wb;
+  try{
+   if(a==='reload')await load(s);else if(a==='next'){s.offset+=s.limit;s.anchor=s.focus=null;await load(s)}else if(a==='prev'){s.offset=Math.max(0,s.offset-s.limit);s.anchor=s.focus=null;await load(s)}
+   else if(a==='collapse'){const k=b.dataset.group;s.collapsed.has(k)?s.collapsed.delete(k):s.collapsed.add(k);render(s)}
+   else if(a==='addrow'){if(writable(s)){const ff=fields(s).filter(f=>canEdit(s,f)&&f.settings?.required);if(ff.length){dialog(s,'رکورد جدید','<div class="wb-record-fields">'+fields(s).filter(f=>canEdit(s,f)).map(f=>'<label>'+e(f.label)+fieldInput(s,f,String(f.settings?.default??''))+'</label>').join('')+'</div>'+foot('ایجاد رکورد'),async f=>{const values={};for(const col of fields(s)){const inp=f.elements[col.id];if(inp&&!inp.disabled)values[col.id]=await valueForInput(s,col,inp)}await action(s,'addrow',{values})})}else await action(s,'addrow',{values:{}})}}
+   else if(a==='newfield')fieldDialog(s);else if(a==='field')fieldMenu(s,fieldBy(s,b.dataset.f));else if(a==='record')await recordDialog(s,b.dataset.r);
+   else if(a==='filter')filterDialog(s);else if(a==='sort')sortDialog(s);else if(a==='groups')sortDialog(s,true);else if(a==='columns')columnsDialog(s);else if(a==='undo')await history(s);else if(a==='redo')await history(s,true);
+   else if(a==='actions'){const d=menu(s,'عملیات کاربرگ',[['import','ورود Excel یا CSV','upload',!writable(s)],['csv','دریافت CSV','download'],['xlsx','دریافت Excel','download'],['colors','قالب‌بندی شرطی','columns'],['reload','تازه‌سازی','refresh']]);d.addEventListener('click',x=>{const id=x.target.closest('[data-wb]')?.dataset.wb;if(!id||id==='close-dialog')return;d.close();if(id==='import')importDialog(s);else if(id==='colors')colorsDialog(s);else if(id==='reload')load(s);else download(s,id)})}
+   else if(a==='viewmenu'){const v=getView(s),d=menu(s,'مدیریت نما',[['viewnew','نمای جدید','plus'],['viewedit',v?'تنظیم و ذخیره نما':'ذخیره به عنوان نما','edit'],['viewcopy','کپی نما','plus',!v],['formrules','شروط نمایش فرم','filter',v?.kind!=='form'],['viewdelete','حذف نما','x',!v]]);
+    d.addEventListener('click',x=>{const id=x.target.closest('[data-wb]')?.dataset.wb;if(!id||id==='close-dialog')return;d.close();if(id==='viewdelete'&&v)dialog(s,'حذف نما','<p>فقط تنظیمات نما حذف می‌شوند؛ رکوردها باقی می‌مانند.</p>'+foot('حذف نما'),async()=>{await action(s,'view_delete',{view:v.id});setView(s,'')});else if(id==='formrules')formRulesDialog(s);else viewDialog(s,id==='viewcopy'||id==='viewnew'&&!!v)})}
+  }catch(err){report(s,err)}
+ });
+ h.addEventListener('submit',async ev=>{if(ev.target.dataset.wbForm!=='addrow')return;ev.preventDefault();try{const values={};for(const f of fields(s)){const input=ev.target.elements[f.id];if(input&&!input.disabled&&canEdit(s,f))values[f.id]=await valueForInput(s,f,input)}await action(s,'addrow',{values,view:s.view});message(s,'رکورد ثبت شد.')}catch(err){report(s,err)}});
+ h.addEventListener('keydown',ev=>{
+  const td=ev.target.closest('td[data-r]');if(!td||td.classList.contains('wb-editing')||ev.isComposing)return;
+  const mv={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowRight:[0,-1],ArrowLeft:[0,1],Tab:[0,ev.shiftKey?-1:1]};
+  if(mv[ev.key]){ev.preventDefault();navigate(s,...mv[ev.key],ev.shiftKey&&ev.key!=='Tab');return}
+  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'){ev.preventDefault();history(s,ev.shiftKey).catch(err=>report(s,err));return}
+  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='y'){ev.preventDefault();history(s,true).catch(err=>report(s,err));return}
+  if(ev.ctrlKey||ev.metaKey||ev.altKey)return;
+  if(ev.key==='Enter'||ev.key==='F2'){ev.preventDefault();edit(s,td)}else if(ev.key==='Backspace'||ev.key==='Delete'){ev.preventDefault();clearRange(s).catch(err=>report(s,err))}else if(ev.key.length===1){ev.preventDefault();edit(s,td,ev.key)}
+ });
+ h.addEventListener('copy',ev=>{if(ev.target.matches('input,textarea,select')||!ev.target.closest('td[data-r]'))return;const t=tsv(s);if(s.focus){ev.clipboardData.setData('text/plain',t);ev.preventDefault()}});
+ h.addEventListener('cut',ev=>{if(ev.target.matches('input,textarea,select')||!ev.target.closest('td[data-r]')||!writable(s))return;ev.clipboardData.setData('text/plain',tsv(s));ev.preventDefault();clearRange(s).catch(err=>report(s,err))});
+ h.addEventListener('paste',ev=>{if(ev.target.matches('input,textarea,select')||!ev.target.closest('td[data-r]')||!writable(s))return;const text=ev.clipboardData?.getData('text/plain');if(typeof text!=='string'||!text)return;ev.preventDefault();paste(s,text).catch(err=>report(s,err))});
+}
+window.SimbaWorkbook={
+ mount(holder,opts){if(!holder||!opts?.sheetId||typeof opts.api!=='function')return;
+  if(holder.dataset.wbBound&&active?.h===holder)return;
+  const s=state(opts,holder);active=s;bind(s);render(s);if(opts.recordId&&s.openedDeep!==opts.recordId){s.openedDeep=opts.recordId;Promise.resolve(load(s,{preserve:!!s.data})).then(()=>recordDialog(s,opts.recordId)).catch(err=>report(s,err));}else if(!s.data||Date.now()-(s.loadedAt||0)>5000)load(s,{preserve:!!s.data});
+ },active(){return !!(active?.h?.isConnected&&($('.wb-dialog[open]',active.h)||$('.wb-editing',active.h)||active.saving))},
+ refresh(){if(active?.h?.isConnected)return load(active,{preserve:true})}
+};
+})();

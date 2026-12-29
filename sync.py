@@ -126,20 +126,38 @@ def message(c,uid,text,side,local=False,record=True):
         team_ai.set_enabled(c,uid,True);emit(c,uid,'دستیار تیمی '+('فعال است؛ متن برای پردازش به OpenAI ارسال می‌شود.' if flow.ready() else 'پس از تنظیم کلید تیم فعال می‌شود.'),'bot');return
     if cmd=='انصراف':team_ai.cancel(c,uid)
     if side in ('bale','web') and cmd in ('اتصال chatgpt','دستیار chatgpt','دستیار gpt','/ai'):
-        status='فعال · متن به OpenAI ارسال می‌شود' if team_ai.enabled(c,uid) else ('خاموش برای این حساب' if flow.ready() else 'منتظر تنظیم کلید تیم')
+        status='فعال · متن به OpenAI ارسال می‌شود' if team_ai.enabled(c,uid) else ('خاموش برای این حساب' if flow.ready() else 'پردازش محلی؛ اتصال شخصی اختیاری')
         emit(c,uid,'دستیار تیمی • '+status+'\n'+bridge.routing_report(c,uid),'bot')
         return
     explicit=cmd=='/gpt' or cmd.startswith('/gpt ')
     if explicit:
-        if team_ai.queue(c,uid,text[4:].strip()):return
         emit(c,uid,bridge.queue(c,uid,text[4:].strip(),bridge.NAME),'bot')
         return
     local_menu=side in ('bale','web') and cmd in {assistant.norm(x) for row in assistant.KEYS for x in row}
-    if side in ('bale','web') and not local and not local_menu and not security_control and team_ai.queue(c,uid,text):return
+    intent=assistant.local_intent(text)
+    if intent and not security_control:
+        import command_core
+        command,args=intent
+        if command=='workbook.list':
+            user=flow.person(c,uid)
+            if not user or user['role']=='guest':
+                emit(c,uid,'کاربرگ قابل مشاهده‌ای ندارید.','bot');return
+            user=dict(user,id=uid)
+            permitted={str(p['id']) for p in project_list(c,user)}|{''}
+            rows=c.execute("SELECT title FROM entities WHERE kind='sheets' AND coalesce(payload->>'project','')=ANY(%s) ORDER BY position LIMIT 25",(list(permitted),)).fetchall()
+            ans='کاربرگ‌های قابل مشاهده:\n'+'\n'.join('• '+r['title'] for r in rows) if rows else 'کاربرگ قابل مشاهده‌ای ندارید.'
+            emit(c,uid,ans,'bot');return
+        if command_core.validate(command,args):
+            ans=flow.plan_batch(c,uid,[dict(command=command,arguments=args)]) if command_core.COMMANDS[command][2] else command_core.execute(c,uid,command,args)
+            emit(c,uid,ans,'bot');return
+    if cmd=='ثبت یادآوری':
+        emit(c,uid,'مثلاً «یادم بنداز فردا ساعت ۹ جلسه».','bot');return
     if side in ('bale','web') and not local and not local_menu and not security_control and bridge.hooks(c,uid,bridge.MESSAGE):
         payload=text
         emit(c,uid,bridge.queue(c,uid,payload,bridge.MESSAGE),'bot')
         return
+    if not local_menu and not security_control and not re.fullmatch(r'(?:جزئیات |شماره )?(اولی|دومی|سومی|[0-9]{1,3})(?: چی)?|تاریخچه|/history|حافظه|آخرین پیام|پیام قبلی',cmd):
+        emit(c,uid,'🤖 پاسخ دستیار\nاین درخواست را با اطمینان در سیمبا تشخیص ندادم. اگر اتصال شخصی ChatGPT فعال باشد، درخواست پیچیده خودکار بررسی می‌شود؛ یا از فرم کار جدید و گزینه‌های سریع استفاده کنید.','bot');return
     today=dt.datetime.now(TZ).date().isoformat()
     tasks=[x for x in json.loads(c.execute('SELECT body FROM workspace WHERE id=1').fetchone()['body'])['tasks'] if x.get('uid')==uid and x['state']!=2]
     cmd=assistant.norm(text)
@@ -259,10 +277,7 @@ def incoming(c,up,token=None):
         except ValueError:
             emit(c,uid,'شناسه فایل ویس از بله دریافت نشد؛ دوباره ویس بفرستید.','bot')
             return
-        team_route=team_ai.enabled(c,uid)
-        if not team_route and len(bridge.hooks(c,uid,bridge.VOICE))==1:
-            emit(c,uid,bridge.queue(c,uid,json.dumps(job,ensure_ascii=False),bridge.VOICE),'bot')
-            return
+        team_route=False
         # The local ASR engine does not require the sender to have a GPT subscription.
         # Return a bounded, sender-scoped job to tick after its transaction commits.
         progress=emit(c,uid,'⏳ در حال تبدیل صوت…','bot',ephemeral=True)
@@ -315,17 +330,17 @@ def _finish_local_bale_voice(connect,work,envelope=None,error=None):
             emit(c,uid,'🤖 پاسخ دستیار\n'+('گفتار واضحی تشخیص داده نشد.' if envelope.get('status')=='no_speech' else 'تبدیل صوت کامل نشد؛ دوباره امتحان کنید.'),'bot');return
         for i in range(0,len(tx),2700):emit(c,uid,'🎙️ متن ویس شما:\n'+tx[i:i+2700],'bot')
         confident=float(envelope.get('mean_confidence',0))>=0.65
-        identity=identity_answer(c,uid,tx) if confident else None
-        if identity:
-            emit(c,uid,identity,'bot')
-        elif assistant.norm(tx) in _local_bale_read and confident:
-            message(c,uid,tx,'bale',local=True,record=False)
-        elif confident and job.get('team_route') and team_ai.queue(c,uid,tx):
-            pass
-        elif job.get('team_route') and not confident:
-            emit(c,uid,'🤖 پاسخ دستیار\nبخشی از ویس نامطمئن تشخیص داده شد؛ لطفاً متن را اصلاح کنید یا دوباره بفرستید.','bot')
-        else:
-            emit(c,uid,'🤖 پاسخ دستیار\nمتن ویس به‌صورت آفلاین آماده شد. سرویس هوشمند تیم فعلاً در دسترس نیست.','bot')
+        if not confident:
+            emit(c,uid,'🤖 پاسخ دستیار\nبخشی از ویس نامطمئن تشخیص داده شد؛ لطفاً متن را اصلاح کنید یا دوباره بفرستید.','bot');return
+        if identity_answer(c,uid,tx) or assistant.local_intent(tx) or assistant.norm(tx) in _local_bale_read:
+            message(c,uid,tx,'bale',local=True,record=False);return
+        hooks=bridge.hooks(c,uid,bridge.VOICE)
+        if len(hooks)==1:
+            prepared=dict(kind='web_transcript',duration=max(0,round(float(envelope.get('duration_seconds',0)))),caption='',transcript=envelope)
+            reply=bridge.queue(c,uid,json.dumps(prepared,ensure_ascii=False),bridge.VOICE,recognized_text=tx)
+            if reply:emit(c,uid,reply,'bot')
+        else:message(c,uid,tx,'bale',local=False,record=False)
+
 def enqueue_local_bale_voice(connect,work):
     uid=work[0]
     with _local_bale_lock:

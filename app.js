@@ -9,6 +9,7 @@ const ICON={
  board:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18M15 3v18"/>',
  list:'<path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"/>',
  calendar:'<path d="M8 2v3M16 2v3M3 9h18"/><rect x="3" y="3" width="18" height="18" rx="2"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',disk:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 13h18M16 16h.01M19 16h.01"/>',filter:'<path d="M4 6h16M7 12h10M10 18h4"/>',
  table:'<path d="M3 9h18M9 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/>',
  doc:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
  folder:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>',lock:'<rect width="16" height="11" x="4" y="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -27,6 +28,7 @@ const ICON={
 const icon=n=>ICON[n]?`<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`:''
 const btn=(act,text,i='',cls='',extra='')=>`<button type="button" class="${cls}" data-act="${esc(act)}" ${extra}>${icon(i)}${text?`<span>${text}</span>`:''}</button>`
 const ibtn=(act,label,i,cls='')=>`<button type="button" class="ic ${cls}" data-act="${esc(act)}" aria-label="${esc(label)}" title="${esc(label)}">${icon(i)}</button>`
+const tab8=(act,text,on,id,controls,tooltip='')=>btn(act,text,'','',`role="tab" id="${esc(id)}" aria-selected="${!!on}" aria-controls="${esc(controls)}" tabindex="${on?0:-1}" ${on?'aria-current="true"':''} ${tooltip?`title="${esc(tooltip)}"`:''}`)
 const seg=(label,items)=>`<div class="seg" role="group" aria-label="${label}">${items.map(([act,text,on])=>`<button type="button" data-act="${esc(act)}" aria-pressed="${!!on}">${text}</button>`).join('')}</div>`
 const setting=(t,d,control)=>`<div class="set"><div><h3>${t}</h3>${d?`<small>${d}</small>`:''}</div>${control}</div>`
 const toggle=(act,on,label)=>`<button type="button" class="switch" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-act="${act}"><i></i></button>`
@@ -34,6 +36,24 @@ const num=n=>(+n).toLocaleString('fa-IR',{useGrouping:false}),digits=s=>String(s
 const latin=s=>String(s).replace(/[۰-۹]/g,c=>c.charCodeAt(0)-1776)
 const field=(l,k,v='',extra='')=>`<label>${l}<input name="${k}" value="${esc(v)}" ${extra}></label>`
 const opts=(o,v)=>o.map(([id,t])=>`<option value="${esc(id)}" ${String(v??'')===String(id)?'selected':''}>${esc(t)}</option>`).join('')
+/* Searchable native select adapter: retains form values and dispatches input + change. */
+const choiceNames={owner:'مسئول',project:'پروژه',person:'مسئول',taskuid:'مسئول',taskproject:'پروژه',scope:'محدوده',view:'نما',boardorder:'ترتیب کارت‌ها',docproject:'پروژه سند',uid:'مسئول',doc:'سند',sheet:'کاربرگ'}
+const choiceLabel=s=>s.getAttribute('aria-label')||choiceNames[s.id]||choiceNames[s.name]||choiceNames[s.dataset.f]||s.closest('label')?.firstElementChild?.textContent?.trim()||'انتخاب'
+function choiceMatch8(text,q){if(!q.trim())return true;if(window.SimbaSearch)return window.SimbaSearch.matches(text,q);const norm=x=>String(x).replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[\u200c\s]+/g,' ').toLowerCase().trim();return norm(text).includes(norm(q))}
+function choiceButton8(b,s){const label=choiceLabel(s),v=s.selectedOptions[0]?.textContent?.trim()||'انتخاب';b.setAttribute('aria-label',label+'، '+v);b.innerHTML=(['uid','taskuid'].includes(s.dataset.f||s.name)&&s.value?'<b>'+esc(v[0])+'</b>':'')+'<span>'+esc(v)+'</span><i></i>';b.disabled=s.disabled}
+function searchChoice8(b,s){
+ const box=$('#pop');if(!box||s.disabled||!s.isConnected)return;if(box.open)box.close();
+ const label=choiceLabel(s),options=Array.from(s.options);box.classList.add('list8');box.setAttribute('aria-label',label);
+ box.innerHTML='<input type="search" aria-label="جست‌وجوی '+esc(label)+'" placeholder="جست‌وجوی '+esc(label)+'…" autocomplete="off"><div role="listbox" aria-label="'+esc(label)+'"></div>';
+ const input=box.firstElementChild,list=box.lastElementChild;
+ function paint(){const visible=options.filter(o=>!o.disabled&&choiceMatch8(o.textContent,input.value));list.innerHTML=visible.map(o=>'<button type="button" role="option" aria-selected="'+o.selected+'" data-index="'+o.index+'">'+(['uid','taskuid'].includes(s.dataset.f||s.name)&&o.value?'<b>'+esc(o.textContent.trim()[0])+'</b>':'')+'<span>'+esc(o.textContent)+'</span>'+(o.selected?icon('check'):'')+'</button>').join('')||'<small>موردی پیدا نشد</small>'}
+ input.oninput=paint;paint();
+ box.onclick=e=>{const item=e.target.closest('[data-index]');if(!item){if(e.target===box)box.close();return}const index=+item.dataset.index;box.close();if(!s.isConnected||s.disabled||s.selectedIndex===index)return;s.selectedIndex=index;choiceButton8(b,s);s.dispatchEvent(new Event('input',{bubbles:true}));if(s.isConnected)s.dispatchEvent(new Event('change',{bubbles:true}))};
+ box.onkeydown=e=>{const a=[...list.querySelectorAll('button')],i=a.indexOf(e.target);if(e.key==='Enter'&&i<0){e.preventDefault();a[0]?.click()}if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();(a[i+(e.key==='ArrowDown'?1:-1)]||input).focus()}};
+ box.addEventListener('close',()=>setTimeout(()=>{if(b.isConnected)b.focus({preventScroll:true});else if(b.id)document.getElementById(b.id)?.focus({preventScroll:true})},0),{once:true});
+ align8(b,box);input.focus({preventScroll:true})
+}
+function enhanceChoice8(scope,selector){if(!scope)return;for(const s of scope.querySelectorAll(selector)){if(s.multiple||!s.options.length||s.required&&!s.value)continue;let b=s.nextElementSibling;if(!b?.classList.contains('choose8')){b=document.createElement('button');b.type='button';b.className='choose8 line-btn';b.setAttribute('aria-haspopup','dialog');if(s.id)b.id='choice8-'+s.id;s.hidden=true;s.after(b);b.onclick=()=>searchChoice8(b,s);s.addEventListener('change',()=>choiceButton8(b,s))}choiceButton8(b,s)}}
 const hue=s=>[...String(s)].reduce((a,c)=>(a*31+c.charCodeAt(0))%360,7)
 const avatar=(n,id)=>{const p=id==null?null:(me?.id==id?me:people.find(x=>x.id==id)),v=p?.avatar;return `<span class="avatar" style="--h:${hue(n)}" title="${esc(n)}">${v&&/^[a-f0-9]{24}$/.test(v)&&Number.isSafeInteger(+id)?`${esc(n?.trim()[0]||"؟")}<img class="avatar-photo" src="/avatar?id=${+id}&v=${v}" alt="">`:esc(n?.trim()[0]||'؟')}</span>` }
 
@@ -52,7 +72,7 @@ const stamp=t=>near(tehranDay(t))+'، '+clock(t)
 /* ========== وضعیت برنامه ========== */
 const ROLES={owner:'مالک',admin:'مدیر',manager:'سرپرست',member:'عضو',viewer:'مشاهده‌گر',guest:'مهمان'}
 const RIGHTS={owner:'مدیریت کامل تیم، مدیران و اتصال ربات',admin:'مدیریت اعضای عادی و همهٔ محتوا',manager:'افزودن، ویرایش و حذف محتوا',member:'ایجاد و ویرایش محتوا، بدون حذف',viewer:'فقط مشاهدهٔ محتوا',guest:'فقط مشاهدهٔ وظایف ارجاع‌شده به خودش'}
-const PAGES={disk:['فضای ذخیره‌سازی','table'],home:['امروز','sun'],projects:['پروژه‌ها','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['شیت‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
+const PAGES={disk:['فضای ذخیره‌سازی','disk'],home:['امروز','sun'],projects:['پروژه‌ها','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
 const STATES=['برای انجام','در حال انجام','انجام شده'],LEVELS=['عادی','مهم','فوری']
 const TYPES={text:'متن (تشخیص خودکار)',number:'عدد',url:'پیوند'} // فقط همین سه قالب را سرور می‌پذیرد
 let me,people=[],projects=[],db,base,rev,write,del,manage,page='home',feed={notes:[],chat:[],pending:[],menu:[]}
@@ -91,13 +111,13 @@ async function api(url,data,method='POST'){
  try{r=await fetch(url,data===undefined?{}:{method,headers:{'Content-Type':'application/json','If-Match':String(rev)},body:JSON.stringify(data)})}
  catch{throw Object.assign(Error('ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید.'),{status:0})}
  if(r.ok)return r.json()
- const text={401:url==='/login'?'نام کاربری یا رمز صحیح نیست.':'نشست شما تمام شده است. دوباره وارد شوید.',403:'مجوز این کار را ندارید یا رمز قبلی اشتباه است.',400:url==='/state'&&projects.some(p=>p.restricted)?'ثبت نشد. در پروژهٔ خصوصی، مسئول باید عضو پروژه باشد و سند یا شیت مرتبط هم در همان پروژه باشد.':'',409:url==='/project'?'پروژه‌ای با این نام وجود دارد.':url==='/team'?'این نام کاربری تکراری است یا عضو در یک پروژهٔ خصوصی کار دارد.':'اطلاعات هم‌زمان تغییر کرد. دوباره تلاش کنید.',410:'این لینک منقضی یا استفاده شده است.',413:'حجم اطلاعات بیش از حد مجاز است.',429:'یک دقیقهٔ دیگر دوباره تلاش کنید.',502:'ارتباط با بله برقرار نشد. توکن ربات را بررسی کنید.'}[r.status]||'ثبت نشد. مقدارهای واردشده را بررسی کنید.'
+ const text={401:url==='/login'?'نام کاربری یا رمز صحیح نیست.':'نشست شما تمام شده است. دوباره وارد شوید.',403:'مجوز این کار را ندارید یا رمز قبلی اشتباه است.',400:url==='/state'&&projects.some(p=>p.restricted)?'ثبت نشد. در پروژهٔ خصوصی، مسئول باید عضو پروژه باشد و سند یا کاربرگ مرتبط هم در همان پروژه باشد.':'',409:url==='/project'?'پروژه‌ای با این نام وجود دارد.':url==='/team'?'این نام کاربری تکراری است یا عضو در یک پروژهٔ خصوصی کار دارد.':'اطلاعات هم‌زمان تغییر کرد. دوباره تلاش کنید.',410:'این لینک منقضی یا استفاده شده است.',413:'حجم اطلاعات بیش از حد مجاز است.',429:'یک دقیقهٔ دیگر دوباره تلاش کنید.',502:'ارتباط با بله برقرار نشد. توکن ربات را بررسی کنید.'}[r.status]||'ثبت نشد. مقدارهای واردشده را بررسی کنید.'
  if(r.status===401&&url!=='/login'){clearDevice();login(text)}
  throw Object.assign(Error(text),{status:r.status})
 }
 const rebuild=()=>{db=structuredClone(base);for(const p of pending)p(db)}
 async function pull(){
- const d=await api('/state');if(me&&me.id===d.me.id&&d.rev<rev)return false
+ const d=await api('/state?compact=1');if(me&&me.id===d.me.id&&d.rev<rev)return false
  const fresh=d.rev!==rev;if(lastUid&&lastUid!==d.me.id)pending=[]
  lastUid=d.me.id
  ;({me,people,rev}=d);base=d.value;projects=d.projects||[];rebuild()
@@ -133,7 +153,7 @@ async function flush(){
   while(pending.length){
    const next=structuredClone(base)
    try{
-    if(pending[0](next)!==false){const r=await api('/state',delta(base,next),'PUT');base=next;rev=r.rev}
+    if(pending[0](next)!==false){const r=await api('/state',{...delta(base,next),compact:true},'PUT');base=next;rev=r.rev}
     pending.shift();tries=0
     // قاعدهٔ «ارتقای اولویت» روی سرور اجرا می‌شود؛ نتیجه‌اش را قبل از ذخیرهٔ بعدی می‌گیریم
     if(projects.some(p=>p.promote))try{await pull();render()}catch{}
@@ -159,6 +179,8 @@ function chatHints(){return (Array.isArray(feed.menu)?feed.menu.flat():[]).filte
 async function load(){
  await pull();if(await drafts(me.id))await pull()
  theme();remember();feed=chatFeed(await api('/feed'))
+ const deepWorkbook=location.hash.match(/^#workbook=([a-zA-Z0-9_-]{1,64})&row=([a-zA-Z0-9_-]{1,64})$/)
+ if(deepWorkbook&&find(db,'sheets',deepWorkbook[1])){page='sheets';S.sheet=deepWorkbook[1];S.record=deepWorkbook[2]}
  const deepDoc=location.hash.match(/^#document=([a-zA-Z0-9_-]{1,64})$/)
  if(deepDoc&&find(db,'docs',deepDoc[1])){page='docs';S.doc=deepDoc[1]}
  if(!allowed(page))page='home'
@@ -220,7 +242,7 @@ function login(note=''){
 const nav=k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'','data-nav="'+k+'"')
 function shell(){
  root.innerHTML=`<div class="app"><aside class="side">${brand}${write?btn('new','کار جدید','plus','primary'):''}<button type="button" class="find" data-act="palette">${icon('search')}جست‌وجو<kbd dir="ltr">Ctrl K</kbd></button>
- <nav aria-label="منوی اصلی" style="display:grid;gap:2px">${['home','tasks','projects','calendar','sheets','docs','alerts','chat'].filter(allowed).map(nav).join('')}</nav><div class="gap"></div>${['team','disk','prefs'].filter(allowed).map(nav).join('')}
+ <nav aria-label="منوی اصلی" style="display:grid;gap:2px">${['home','tasks','projects','calendar','sheets','docs','alerts','chat'].filter(allowed).map(nav).join('')}</nav><div class="gap"></div>${['team','prefs'].filter(allowed).map(nav).join('')}
  <button type="button" class="meb" data-act="account">${avatar(me.name,me.id)}<span>${esc(me.name)}<br><small>${ROLES[me.role]}</small></span></button></aside>
  <main><div id="view"></div></main></div><aside id="peek" tabindex="-1" aria-label="جزئیات کار"></aside>
  <nav class="dock" aria-label="دسترسی سریع">${nav('home')}${nav('tasks')}${write?ibtn('new','کار جدید','plus','primary'):nav('alerts')}${nav('calendar')}${btn('more','بیشتر','more')}</nav>`
@@ -244,6 +266,7 @@ function render(force){
  const v=$('#view');if(!me||!v)return
  if(page==='chat'&&window.SimbaWebVoice?.active()){later=true;return}
  if(page!=='chat')window.SimbaWebVoice?.cancel();
+ if(page==='sheets'&&!force&&window.SimbaWorkbook?.active()){later=true;return}
  if(page==='docs'&&window.SimbaNativeDocs?.active(S.doc)&&$('#native-doc-holder')){later=true;return}
  if(!force&&(down||typing(v)||window.SimbaKanban?.active())){later=true;return}
  later=false
@@ -253,6 +276,10 @@ function render(force){
  window.SimbaProjectCharts?.destroy();
  keepFocus(v,()=>{v.innerHTML=VIEW[page]();v.dataset.page=page})
  if(page==='disk')drawDisk(v);
+ if(page==='tasks')enhanceChoice8(v,'#project,#owner');
+ if(page==='docs')enhanceChoice8(v,'#docproject');
+ if(page==='sheets')requestAnimationFrame(keepSheetTabVisible);
+ if(page==='sheets'&&$('#workbook-holder')&&window.SimbaWorkbook){window.SimbaWorkbook.mount($('#workbook-holder'),{sheetId:S.sheet,recordId:S.record,write,del,api,people,me,sheets:db.sheets,toast,refresh:async()=>{await pull()}})}
  if(page==='projects')window.SimbaProjectCharts?.draw(v,window.SimbaProjectCharts.data(db.tasks,people),STATES);
  if(page==='tasks'&&S.view==='board'&&write)window.SimbaKanban?.init(v,boardOrder==='manual',({id,state,prev,next,manual})=>{
   const t=task(id);if(!t)return render(true);
@@ -268,11 +295,20 @@ function render(force){
  })
  S.just='';live(true);if(oldChat)restoreChat($('#history'),oldChat);drawPeek();paintNav();window.SimbaDecor3D?.mount(v,page);if(page==='docs'&&S.doc)window.SimbaNativeDocs?.mount($('#native-doc-holder'),{id:S.doc,editing:S.edit&&write,onSaved:async()=>{await pull();remember()}});else window.SimbaNativeDocs?.detach()
 }
+function keepSheetTabVisible(){
+ if(page!=='sheets')return
+ const list=$('#view [role=tablist]'),tab=list?.querySelector('[role=tab][aria-selected=true]')
+ if(!list||!tab)return
+ const box=list.getBoundingClientRect(),r=tab.getBoundingClientRect()
+ const dx=r.left<box.left?r.left-box.left-3:r.right>box.right?r.right-box.right+3:0
+ if(dx)list.scrollBy({left:dx,behavior:'instant'})
+}
+addEventListener('resize',()=>{if(page==='sheets')requestAnimationFrame(keepSheetTabVisible)})
 document.addEventListener('focusout',()=>setTimeout(()=>later&&render(),0))
 function go(p,push=true){
  if(!me||!allowed(p))return
  if(page==='docs'&&p!=='docs'&&window.SimbaNativeDocs?.active(S.doc)){window.SimbaNativeDocs.finish().then(ok=>{if(ok)go(p,push)});return}
- if(modal.open)modal.close();closePeek();page=p;S.q='';S.edit=false;S.cell=null
+ if(modal.open)modal.close();closePeek();page=p;S.q='';S.edit=false;S.cell=null;S.record=null
  if(push)try{history.pushState(null,'','#'+p)}catch{}
  scrollTo(0,0);render(true)
 }
@@ -320,7 +356,9 @@ tasks(){
  const a=db.tasks.filter(t=>(!S.project||String(t.project||'-')===S.project)&&(S.quick==='all'||S.quick==='mine'&&t.uid===me.id||S.quick==='late'&&late(t)||S.quick===t.due)&&(!S.owner||ownerOf(t)===S.owner)&&(has(t.title)||has(t.body)||has(ownerOf(t))||has(t.tags)||has(t.steps)))
  if(S.view==='list'||boardOrder==='due')a.sort(byDue)
  const picked=/^\d/.test(S.quick)?S.quick:''
- const bar=`<div class="bar">${seg('محدوده',[['quick:all','همه',S.quick==='all'],['quick:mine','کارهای من',S.quick==='mine'],['quick:late','عقب‌افتاده',S.quick==='late']])}${search('جست‌وجو در کارها')}${projects.length?`<select id="project" aria-label="پروژه">${opts([['','همهٔ پروژه‌ها'],['-','بدون پروژه'],...projects.map(p=>[p.id,p.title])],S.project)}</select>`:''}<select id="owner" aria-label="مسئول">${opts([['','همهٔ اعضا'],...names.map(x=>[x,x])],S.owner)}</select><span class="push">${seg('نما',[['view:board','کانبان',S.view==='board'],['view:list','فهرست',S.view==='list']])}${S.view==='board'?seg('ترتیب کارت‌ها',[['boardorder:due','موعد',boardOrder==='due'],['boardorder:manual','دستی',boardOrder==='manual']]):''}</span></div>`
+
+ const count=(S.project?1:0)+(S.owner?1:0)+(S.quick!=='all'?1:0)
+ const bar=`<div class="bar task-bar">${search('جست‌وجو در کارها')}<div class="task-filter-desktop">${seg('محدوده',[['quick:all','همه',S.quick==='all'],['quick:mine','کارهای من',S.quick==='mine'],['quick:late','عقب‌افتاده',S.quick==='late']])}${projects.length?`<select id="project" aria-label="پروژه">${opts([['','همهٔ پروژه‌ها'],['-','بدون پروژه'],...projects.map(p=>[p.id,p.title])],S.project)}</select>`:''}<select id="owner" aria-label="مسئول">${opts([['','همهٔ اعضا'],...names.map(x=>[x,x])],S.owner)}</select><span class="push">${seg('نما',[['view:board','کانبان',S.view==='board'],['view:list','فهرست',S.view==='list']])}${S.view==='board'?seg('ترتیب کارت‌ها',[['boardorder:due','موعد',boardOrder==='due'],['boardorder:manual','دستی',boardOrder==='manual']]):''}</span></div>${btn('taskfilters','فیلترها'+(count?' · '+num(count):''),'filter','task-filter-mobile line-btn','aria-haspopup="dialog"')}</div>`
  const body=S.view==='list'?STATES.map((s,i)=>group(s,a.filter(t=>t.state===i))).join('')||empty('کاری با این شرایط پیدا نشد.'):
  `<div class="lanes">${STATES.map((s,i)=>{const g=a.filter(t=>t.state===i);return `<section class="lane" data-drop="state:${i}" aria-label="${s}"><header><i class="ring s${i}"></i><h2>${s}</h2><small>${num(g.length)}</small>${write?ibtn('new:'+i,'افزودن به '+s,'plus'):''}</header><div class="lane-list" data-state="${i}">${g.slice(0,i===2?40:400).map(card).join('')}</div></section>`}).join('')}</div>`
  return head(S.project==='-'?'بدون پروژه':esc(project(S.project)?.title||'کارها'),picked?`مهلت ${longDay(picked)} · ${num(a.length)} کار`:'',write?btn('new','کار جدید','plus','primary hidem'):'')+week('pick',picked)+bar+body
@@ -328,7 +366,7 @@ tasks(){
 projects(){
  const line=p=>{
   const a=db.tasks.filter(t=>String(t.project||'')===String(p.id)),done=a.filter(t=>t.state===2).length,l=a.filter(late).length,doing=a.filter(t=>t.state===1).length,todo=a.filter(t=>t.state===0).length,docs=db.docs.filter(x=>String(x.project||'')===String(p.id)).length,sheets=db.sheets.filter(x=>String(x.project||'')===String(p.id)).length
-  return `<section class="project-tile"><div class="project-tile-top"><button type="button" class="ttl" data-act="scope:${p.id||'-'}">${p.restricted?icon('lock')+'<span class="sr">خصوصی</span>':''}<span>${esc(p.title)}</span></button>${p.id&&(manage||del&&p.created_by===me.id)?ibtn('rules:'+p.id,'قواعد و اعضای '+p.title,'settings'):''}</div><div class="project-tile-status"><b class="project-pct">${num(a.length)} <small>کار</small></b><small>${num(docs)} سند · ${num(sheets)} شیت</small></div><div class="project-tile-counts"><span>برای انجام <b>${num(todo)}</b></span><span>در حال انجام <b>${num(doing)}</b></span><span>انجام شده <b>${num(done)}</b></span></div><div class="project-tile-bottom"><small class="${l?'danger':''}">${l?num(l)+' کار عقب‌افتاده':'بدون عقب‌افتادگی'}</small><small>${num(a.length)} کار</small></div></section>`
+  return `<section class="project-tile"><div class="project-tile-top"><button type="button" class="ttl" data-act="scope:${p.id||'-'}">${p.restricted?icon('lock')+'<span class="sr">خصوصی</span>':''}<span>${esc(p.title)}</span></button>${p.id&&(manage||del&&p.created_by===me.id)?ibtn('rules:'+p.id,'قواعد و اعضای '+p.title,'settings'):''}</div><div class="project-tile-status"><b class="project-pct">${num(a.length)} <small>کار</small></b><small>${num(docs)} سند · ${num(sheets)} کاربرگ</small></div><div class="project-tile-counts"><span>برای انجام <b>${num(todo)}</b></span><span>در حال انجام <b>${num(doing)}</b></span><span>انجام شده <b>${num(done)}</b></span></div><div class="project-tile-bottom"><small class="${l?'danger':''}">${l?num(l)+' کار عقب‌افتاده':'بدون عقب‌افتادگی'}</small>${a.length?`<span class="project-state-strip" role="img" aria-label="برای انجام ${num(todo)}، در حال انجام ${num(doing)}، انجام شده ${num(done)}">${[todo,doing,done].map((n,i)=>n?`<i class="s${i}" style="flex:${n}"></i>`:'').join('')}</span>`:''}</div></section>`
  }
  const over=db.tasks.filter(late).sort(byDue),d=window.SimbaProjectCharts?.data(db.tasks,people)||{counts:STATES.map((_,i)=>db.tasks.filter(t=>t.state===i).length),members:[]}
  const legend=`<div class="project-chart-legend">${STATES.map((s,i)=>`<span><i></i>${s} <b>${num(d.counts[i])}</b></span>`).join('')}</div>`
@@ -347,15 +385,16 @@ calendar(){
  `<div class="calwrap"><div class="cal">${WD.map(x=>`<small>${innerWidth<820?x[0]:x}</small>`).join('')}${cells}</div><section><div class="row"><h2>${longDay(S.day)}</h2></div><div class="line" style="margin:.6rem 0">${write?btn('new::'+S.day,'کار در این روز','plus','line-btn'):''}${btn('reminder:'+S.day,'یادآوری','bell','line-btn')}</div>${a.map(row).join('')}${r.map(x=>`<div class="note"><i class="dot"></i><div><p>${esc(x.text)}</p><small>${clock(x.ts)}</small></div>${btn('cancel:'+x.id,'لغو')}</div>`).join('')}${a.length||r.length?'':'<p class="muted">برای این روز چیزی ثبت نشده است.</p>'}</section></div>`
 },
 sheets(){
- const s=sheet(),tabs=`<div class="tabs">${db.sheets.map(x=>btn('sheet:'+x.id,esc(x.title),'','',x===s?'aria-current="true"':'')).join('')}${write?ibtn('sheetnew','شیت جدید','plus'):''}</div>`
- if(!s)return head('شیت‌ها')+empty('هنوز شیتی ندارید. اولین جدول تیم را بسازید؛ مثلاً «بانک باگ‌ها».',write?btn('sheetnew','شیت جدید','plus','primary'):'')
- return head(esc(s.title),'',write?ibtn('sheetedit','تغییر نام یا حذف شیت','settings'):'')+tabs+`<div class="bar"><input type="search" id="cq" value="${esc(S.cq)}" placeholder="جست‌وجو در شیت" aria-label="جست‌وجو در شیت"><small id="rowcount"></small><span class="push line">${write?btn('addrow','ردیف','plus','line-btn')+btn('col','ستون','plus','line-btn'):''}</span></div>${gridHTML(s)}`+linked('sheet',s.id)
+ const s=sheet(),projectLabel=x=>x.project?(project(x.project)?.title?'پروژه: '+project(x.project).title:'پروژه: در دسترس نیست'):'بدون پروژه',tabs=`<div class="tabs" role="tablist" aria-label="کاربرگ‌ها">${db.sheets.map(x=>tab8('sheet:'+x.id,esc(x.title)+'<small class="sheet-tab-project">'+esc(projectLabel(x))+'</small>',x===s,'sheet-tab-'+x.id,'workbook-holder',projectLabel(x))).join('')}</div>`
+ if(!s)return head('کاربرگ')+empty('هنوز کاربرگی ندارید.',write?btn('sheetnew','کاربرگ جدید','plus','primary'):'')
+ return head(esc(s.title),esc(projectLabel(s)),write?ibtn('sheetedit','تنظیمات کاربرگ','settings')+ibtn('sheetnew','کاربرگ جدید','plus'):'')+tabs+'<div id="workbook-holder" aria-live="polite"></div>'+linked('sheet',s.id)
+
 },
 docs(){
  const a=db.docs.filter(d=>has(d.title)||has(d.body)),d=find(db,'docs',S.doc)||a[0];S.doc=d?.id||''
  const list=`<nav aria-label="فهرست اسناد">${search('جست‌وجو در اسناد')}${a.map(x=>btn('doc:'+x.id,esc(x.title),'doc','',x===d?'aria-current="true"':'')).join('')}${a.length?'':'<small>سندی پیدا نشد.</small>'}</nav>`
  if(!d)return head('اسناد')+empty('هنوز سندی نیست. از یک صورت‌جلسه یا راهنمای کوتاه شروع کنید.',write?btn('docnew','سند جدید','plus','primary'):'')
- return head('اسناد','',write?btn('docnew','سند جدید','plus','primary'):'')+`<div class="library">${list}<article class="doc native-document"><div class="row doc-native-head">${S.edit?`<input class="title" id="native-doc-title" aria-label="عنوان سند" maxlength="300" value="${esc(d.title)}">`:`<h1>${esc(d.title)}</h1>`}<span class="line">${write?btn('docedit',S.edit?'پایان ویرایش':'ویرایش',S.edit?'check':'pencil','primary'):''}${write&&!S.edit?btn('originaldoc:'+d.id,'ویرایشگر کامل','','line-btn'):''}${manage&&!S.edit?btn('dochistory:'+d.id,'تاریخچه','','line-btn'):''}${del&&!S.edit?ibtn('del:docs:'+d.id,'حذف سند','trash'):''}</span></div>${write&&projects.length?`<label class="line doc-native-project"><small>پروژه</small><select id="docproject" style="width:auto">${opts(projectList(),d.project)}</select></label>`:''}<div id="native-doc-holder" class="native-doc-holder" aria-live="off"><p class="muted">در حال بارگذاری سند…</p></div><div class="native-doc-status" role="status" aria-live="polite"></div>${linked('doc',d.id)}</article></div>`
+ return head('اسناد','',write?btn('docnew','سند جدید','plus','primary'):'')+`<div class="library">${list}<article class="doc native-document"><div class="row doc-native-head">${S.edit?`<input class="title" id="native-doc-title" aria-label="عنوان سند" maxlength="300" value="${esc(d.title)}">`:`<h1>${esc(d.title)}</h1>`}<span class="line">${write?btn('docedit',S.edit?'پایان ویرایش':'ویرایش',S.edit?'check':'pencil','primary'):''}${manage&&!S.edit?btn('dochistory:'+d.id,'تاریخچه','','line-btn'):''}${del&&!S.edit?ibtn('del:docs:'+d.id,'حذف سند','trash'):''}</span></div>${write&&projects.length?`<label class="line doc-native-project"><small>پروژه</small><select id="docproject" style="width:auto">${opts(projectList(),d.project)}</select></label>`:''}<div id="native-doc-holder" class="native-doc-holder" aria-live="off"><p class="muted">در حال بارگذاری سند…</p></div><div class="native-doc-status" role="status" aria-live="polite"></div>${linked('doc',d.id)}</article></div>`
 },
 alerts(){
  const p=feed.pending,n=feed.notes.filter(x=>S.note==='all'||!x.seen),unread=feed.notes.some(x=>!x.seen)
@@ -382,7 +421,7 @@ prefs(){
  const decor=()=>setting('جلوه‌های سه‌بعدی','فقط ظاهر؛ در این دستگاه',btn('decor-toggle',window.SimbaDecor3D?.enabled()?'خاموش کردن':'روشن کردن','','line-btn'))
  const profile=()=>`<div class="profile-picture-row">${avatar(me.name,me.id)}<div class="profile-picture-actions"><b>عکس پروفایل</b><div class="line">${btn('avatarpick',me.avatar?'تغییر عکس':'انتخاب عکس','pencil','line-btn')}${me.avatar?btn('avatarremove','حذف عکس','trash','danger'):''}</div><small>عکس برای اعضای مجاز تیم نمایش داده می‌شود.</small></div></div><form id="profile" class="stack" style="max-width:420px;padding-top:1rem">${field('نام نمایشی','name',me.name,'required maxlength="60"')}<details><summary>تغییر رمز عبور</summary><div class="stack" style="padding-top:.8rem">${field('رمز فعلی','old','','type="password" dir="ltr" autocomplete="current-password"')}${field('رمز جدید (دست‌کم ۱۲ کاراکتر)','password','','type="password" dir="ltr" minlength="12" maxlength="128" autocomplete="new-password"')}</div></details><div class="line"><button class="primary">ذخیرهٔ حساب</button>${btn('logout','خروج از حساب','exit','danger')}</div></form>`
  const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('ChatGPT و Codex','خواندن و ثبت کارها با مجوز حساب شما.',btn('plugin','وضعیت و اتصال','','line-btn'))+setting('حافظهٔ دستیار','تعداد پیام‌های قبلی و زمان استفاده از آن‌ها',btn('memory','مدیریت حافظه','','line-btn'))+setting('لغو دسترسی‌ها','همهٔ مجوزهای ChatGPT و Codex باطل می‌شوند.',btn('disconnect','لغو همه','','danger'))
- return `<div class="narrow">${head('تنظیمات')}<div class="tabs">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>btn('tab:'+k,t,'','',S.tab===k?'aria-current="true"':'')).join('')}</div>${({look:()=>look()+decor(),profile,device:devicePanel,links})[S.tab]()}</div>`
+ return `<div class="narrow">${head('تنظیمات','',manage?btn('go:disk','فضای ذخیره‌سازی','disk','line-btn'):'')}<div class="tabs" role="tablist" aria-label="بخش‌های تنظیمات">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>tab8('tab:'+k,t,S.tab===k,'prefs-tab-'+k,'prefs-panel')).join('')}</div><section id="prefs-panel" role="tabpanel" aria-labelledby="prefs-tab-${esc(S.tab)}">${({look:()=>look()+decor(),profile,device:devicePanel,links})[S.tab]()}</section></div>`
 }}
 const linked=(k,id)=>{const a=db.tasks.filter(t=>t[k]===id);return a.length?`<div style="margin-top:2rem">${group('کارهای مرتبط',a)}</div>`:''}
 function prose(src){
@@ -440,7 +479,7 @@ async function say(text){
  for(const s of [2500,6000])setTimeout(()=>poll().catch(()=>{}),s)
 }
 
-/* ========== شیت ========== */
+/* ========== کاربرگ ========== */
 const sheet=()=>{const s=find(db,'sheets',S.sheet)||db.sheets[0];S.sheet=s?.id||'';return s}
 // قالب عدد و پیوند از سرور می‌آید؛ تاریخ، عضو، درصد و گزینه از روی خود داده تشخیص داده می‌شود
 let kinds=[]
@@ -473,7 +512,7 @@ function gridHTML(s){
  kinds=s.cols.map((_,c)=>infer(s,c))
  const a=order(s),o=S.sort[s.id];S.order=a;const [cr,cc]=S.cell||[a[0],0]
  setTimeout(()=>{const e=$('#rowcount');if(e)e.textContent=num(a.length)+' ردیف'})
- return `<div class="grid"><table aria-label="${esc(s.title)}"><thead><tr><th scope="col">#</th>${s.cols.map((c,i)=>`<th scope="col" ${o?.c===i?`aria-sort="${o.d>0?'ascending':'descending'}"`:''}><button type="button" data-act="col:${i}" title="تنظیم و مرتب‌سازی ستون">${esc(c)}${o?.c===i?icon(o.d>0?'up':'down'):''}</button></th>`).join('')}</tr></thead><tbody>${a.slice(0,S.rows).map((r,n)=>`<tr><th scope="row">${del?`<button type="button" data-act="rowmenu:${r}" aria-label="حذف ردیف ${num(n+1)}" title="حذف ردیف">${num(n+1)}</button>`:num(n+1)}</th>${s.rows[r].map((v,c)=>`<td data-r="${r}" data-c="${c}" tabindex="${r===cr&&c===cc?0:-1}" aria-selected="${!!S.cell&&r===cr&&c===cc}">${cellHTML(v,typeOf(s,c))}</td>`).join('')}</tr>`).join('')}</tbody></table>${a.length>S.rows?btn('morerows','نمایش ردیف‌های بیشتر'):''}${a.length?'':empty(S.cq?'ردیفی پیدا نشد.':'این شیت هنوز ردیفی ندارد.')}</div>`
+ return `<div class="grid"><table aria-label="${esc(s.title)}"><thead><tr><th scope="col">#</th>${s.cols.map((c,i)=>`<th scope="col" ${o?.c===i?`aria-sort="${o.d>0?'ascending':'descending'}"`:''}><button type="button" data-act="col:${i}" title="تنظیم و مرتب‌سازی ستون">${esc(c)}${o?.c===i?icon(o.d>0?'up':'down'):''}</button></th>`).join('')}</tr></thead><tbody>${a.slice(0,S.rows).map((r,n)=>`<tr><th scope="row">${del?`<button type="button" data-act="rowmenu:${r}" aria-label="حذف ردیف ${num(n+1)}" title="حذف ردیف">${num(n+1)}</button>`:num(n+1)}</th>${s.rows[r].map((v,c)=>`<td data-r="${r}" data-c="${c}" tabindex="${r===cr&&c===cc?0:-1}" aria-selected="${!!S.cell&&r===cr&&c===cc}">${cellHTML(v,typeOf(s,c))}</td>`).join('')}</tr>`).join('')}</tbody></table>${a.length>S.rows?btn('morerows','نمایش ردیف‌های بیشتر'):''}${a.length?'':empty(S.cq?'ردیفی پیدا نشد.':'این کاربرگ هنوز ردیفی ندارد.')}</div>`
 }
 function selectCell(r,c){
  $$('.grid td[tabindex="0"]').forEach(t=>{t.tabIndex=-1;t.setAttribute('aria-selected','false')})
@@ -519,7 +558,7 @@ document.addEventListener('paste',e=>{
  }
  const snapshot=JSON.stringify(s0),added=new Map()
  for(const l of block)for(let j=0;j<l.length&&c0+j<s0.cols.length;j++){if(s0.formats?.[c0+j]==='number')l[j]=latin(l[j]).trim().replace(/[,٬]/g,'').replace('٫','.');const bad=badCell(s0,c0+j,l[j]);if(bad)return toast('چسبانده نشد. '+bad,null,true)}
- commit(d=>{const s=find(d,'sheets',id);if(!s)return false;if(JSON.stringify(s)!==snapshot){toast("شیت تغییر کرد. داده را دوباره بچسبانید.",null,true);return false}block.forEach((l,i)=>{let r=from[i];if(r===undefined||!s.rows[r]){if(!added.has(i))added.set(i,crypto.randomUUID());s.rowIds.push(added.get(i));r=s.rows.push(s.cols.map(()=>''))-1}l.forEach((v,j)=>{if(c0+j<s.cols.length)s.rows[r][c0+j]=v})})},num(block.length)+' ردیف چسبانده شد')
+ commit(d=>{const s=find(d,'sheets',id);if(!s)return false;if(JSON.stringify(s)!==snapshot){toast("کاربرگ تغییر کرد. داده را دوباره بچسبانید.",null,true);return false}block.forEach((l,i)=>{let r=from[i];if(r===undefined||!s.rows[r]){if(!added.has(i))added.set(i,crypto.randomUUID());s.rowIds.push(added.get(i));r=s.rows.push(s.cols.map(()=>''))-1}l.forEach((v,j)=>{if(c0+j<s.cols.length)s.rows[r][c0+j]=v})})},num(block.length)+' ردیف چسبانده شد')
 })
 document.addEventListener('copy',e=>{const td=document.activeElement;if(td?.matches?.('.grid td')&&!String(getSelection())){e.clipboardData.setData('text/plain',sheet().rows[td.dataset.r][td.dataset.c]);e.preventDefault()}})
 function gridKeys(e,td){
@@ -550,15 +589,15 @@ function drawPeek(force){
  ${canRemind&&write?`<div class="prop"><span>هشدار زودتر</span><details><summary>${num((t.notifyBefore||[]).length)} زمان · پیش از ${esc(t.remind||'09:00')} روز مهلت</summary>${[[15,'۱۵ دقیقه'],[60,'یک ساعت'],[1440,'یک روز'],[2880,'دو روز'],[10080,'یک هفته']].map(([m,l])=>`<label class="todo"><input type="checkbox" data-early="${m}" ${(t.notifyBefore||[]).includes(m)?'checked':''}>${l} زودتر</label>`).join('')}<small>فقط زمان‌های آینده ارسال می‌شوند.</small></details></div>`:''}
  <div class="prop"><span>یادآوری</span><span>${clockField('remind',t.remind,!canRemind)}${canRemind?'':!validOwner?'<small>نام قبلی، مسئول فعال نیست.</small><button type="button" data-act="remind-owner" class="line-btn">انتخاب مسئول فعال</button>':!t.due?btn('due:'+t.id,'تعیین مهلت','calendar','line-btn'):'<small>کار انجام شده است.</small>'}</span></div>
  ${me.role==='guest'?'':`<div class="prop"><span>پروژه</span><select data-f="project" aria-label="پروژه">${opts(projectList(),t.project)}</select></div>`}<div class="prop"><span>برچسب‌ها</span><input data-f="tags" maxlength="200" dir="auto" aria-label="برچسب‌ها" placeholder="با ویرگول جدا کنید" value="${esc(t.tags||'')}"></div>
- ${me.role==='guest'?'':link('doc','سند',db.docs,'doc')+link('sheet','شیت',db.sheets,'table')}
+ ${me.role==='guest'?'':link('doc','سند',db.docs,'doc')+link('sheet','کاربرگ',db.sheets,'table')}
  <h3>چک‌لیست ${checks.length?`<small>${num(checks.filter(c=>c.d).length)} از ${num(checks.length)}</small>`:''}</h3>${checks.map((c,i)=>`<div class="todo ${c.d?'on':''}"><input type="checkbox" data-check="${i}" aria-label="${esc(c.t)}" ${c.d?'checked':''}><span dir="auto">${esc(c.t)}</span>${write?ibtn('uncheck:'+i,'حذف مورد','x'):''}</div>`).join('')}${write?'<form id="addcheck"><input name="t" maxlength="300" placeholder="مورد جدید و Enter" aria-label="مورد جدید چک‌لیست" style="width:100%" autocomplete="off"></form>':''}
  <h3>توضیحات</h3><textarea data-f="body" rows="6" dir="auto" aria-label="توضیحات" placeholder="جزئیات، لینک یا معیار پایان کار">${esc(t.body)}</textarea>`)
  p.scrollTop=top;if(!write)$$('input,select,textarea,.seg button,.prop>button',p).forEach(e=>e.disabled=true)
- props8(p);time9(p)
+ enhanceChoice8(p,'.prop select');time9(p)
 }
 
 /* ========== پنجره‌ها ========== */
-function pop(title,html){modal.className='';modal.innerHTML=`<div class="dhead"><h2>${title}</h2>${ibtn('close','بستن','x')}</div>${html}<p class="error" role="alert"></p>`;if(!modal.open)modal.showModal();time9(modal);$('[autofocus]',modal)?.focus()}
+function pop(title,html){modal.className='';modal.innerHTML=`<div class="dhead"><h2>${title}</h2>${ibtn('close','بستن','x')}</div>${html}<p class="error" role="alert"></p>`;if(!modal.open)modal.showModal();time9(modal);enhanceChoice8(modal,'select[name=project],select[name=person],select[name=owner],select[name=taskuid],select[name=taskproject]');$('[autofocus]',modal)?.focus()}
 const form=(id,body,ok)=>`<form id="${id}" class="stack">${body}<button class="primary">${ok}</button></form>`
 const picks=(k,l,o,v)=>`<label>${l}<select name="${k}">${opts(o,v)}</select></label>`
 const memberPicks=l=>`<details><summary>${l}</summary><p class="muted">مالک، مدیران و سازندهٔ پروژه همیشه دسترسی دارند.</p>${active().filter(p=>!['owner','admin','guest'].includes(p.role)&&p.id!==me.id).map(p=>`<label class="todo"><input type="checkbox" name="pm_${p.id}"><span>${esc(p.name)}</span></label>`).join('')}</details>`
@@ -607,19 +646,18 @@ function newTask(state=0,due=''){
 }
 function quickDraft(){const parsed=parseQuick($('[name=text]',modal)?.value||'');return {uid:me.id,level:0,state:0,project:'',due:'',remind:'',...S.ctx,...parsed,warnings:parsed.warnings||[],...S.quickOverrides}}
 function showParsed(){
- const e=$('.parsed',modal);if(!e)return;const o=quickDraft()
+ const e=$('.parsed',modal);if(!e)return;const o=quickDraft(),extraOpen=!!e.querySelector('details.quick-extra[open]')
  const field=(label,ic,control,full=false)=>`<label class="quick-field ${full?'quick-full':''}"><span class="quick-label">${icon(ic)}${label}</span>${control}</label>`
  e.innerHTML=field('عنوان کار','pencil',`<input name="tasktitle" required maxlength="300" value="${esc(o.title)}" placeholder="عنوان نهایی کار">`,true)
  +field('مسئول','users',`<select name="taskuid">${opts([['','بدون مسئول'],...active().map(p=>[p.id,p.name])],o.uid??'')}</select>`)
  +field('پروژه','folder',`<select name="taskproject">${opts(projectList(),o.project)}</select>`)
  +field('مهلت','calendar',`<input type="hidden" name="taskdue" value="${esc(o.due||'')}">${btn('quickdue',o.due?longDay(o.due):'بدون مهلت','calendar','line-btn')}`)
  +field('اولویت','up',`<select name="tasklevel">${opts(LEVELS.map((x,i)=>[i,x]),o.level)}</select>`)
- +field('وضعیت','check',`<select name="taskstate">${opts(STATES.map((x,i)=>[i,x]),o.state)}</select>`)
- +field('ساعت یادآوری (اختیاری)','bell',clockField('taskremind',o.remind))+o.warnings.map(x=>`<small class="quick-full quick-confidence">${esc(x)}</small>`).join('')
+ +`<details class="quick-extra quick-full" ${extraOpen||o.remind||o.state!==0?'open':''}><summary>گزینه‌های بیشتر${o.remind?' · یادآوری '+digits(o.remind):o.state!==0?' · '+STATES[o.state]:''}</summary><div class="quick-extra-fields">${field('وضعیت','check',`<select name="taskstate">${opts(STATES.map((x,i)=>[i,x]),o.state)}</select>`)}${field('ساعت یادآوری (اختیاری)','clock',clockField('taskremind',o.remind))}</div></details>`+o.warnings.map(x=>`<small class="quick-full quick-confidence">${esc(x)}</small>`).join('');enhanceChoice8(e,'select[name=taskuid],select[name=taskproject]')
 }
 
 function palette(){
- pop('','');modal.className='palette';modal.innerHTML=`<input type="search" id="pq" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="جست‌وجو در همه‌چیز" placeholder="کار، سند، شیت یا دستور…" autocomplete="off"><div class="hits" id="hits" role="listbox"></div>`
+ pop('','');modal.className='palette';modal.innerHTML=`<input type="search" id="pq" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="جست‌وجو در همه‌چیز" placeholder="کار، سند، کاربرگ یا دستور…" autocomplete="off"><div class="hits" id="hits" role="listbox"></div>`
  $('#pq').focus();hits()
 }
 let searchTimer
@@ -642,7 +680,7 @@ function hits(){
    }catch{}
   },320)
   if(allowed('docs'))for(const d of rank(db.docs,5))a.push(['goto:doc:'+d.id,d.title,'doc','سند']);
-  if(allowed('sheets'))for(const s of rank(db.sheets.map(s=>({...s,extra:[...s.cols,...s.rows.map(r=>r.join(' '))].join(' ')})),5))a.push(['goto:sheet:'+s.id,s.title,'table','شیت']);
+  if(allowed('sheets'))for(const s of rank(db.sheets.map(s=>({...s,extra:[...s.cols,...s.rows.map(r=>r.join(' '))].join(' ')})),5))a.push(['goto:sheet:'+s.id,s.title,'table','کاربرگ']);
   if(allowed('projects'))for(const p of rank(projects,5))a.push(['scope:'+p.id,p.title,'folder','پروژه'])
  }
  if(m('حالت تاریک روشن'))a.push(['pref:theme:'+(document.documentElement.classList.contains('dark')?'light':'dark'),'عوض کردن حالت روشن و تاریک','sun','ظاهر'])
@@ -654,7 +692,11 @@ async function team(d){const r=await api('/team',d);modal.close();await load();r
 const copyField=(l,v)=>`<label>${l}<input readonly dir="ltr" value="${esc(v)}"></label>`
 
 /* ========== دستورها ========== */
+
 const A={
+ taskfilters(){const names=[...new Set(db.tasks.map(ownerOf).filter(Boolean))],scopes=[['all','همه'],['mine','کارهای من'],['late','عقب‌افتاده']];if(/^\d/.test(S.quick))scopes.push([S.quick,'مهلت '+longDay(S.quick)]);pop('فیلتر کارها',form('taskfilters',picks('scope','محدوده',scopes,S.quick)+picks('project','پروژه',[['','همهٔ پروژه‌ها'],['-','بدون پروژه'],...projects.map(p=>[p.id,p.title])],S.project)+picks('owner','مسئول',[['','همهٔ اعضا'],...names.map(x=>[x,x])],S.owner)+picks('view','نما',[['board','کانبان'],['list','فهرست']],S.view)+picks('boardorder','ترتیب کارت‌ها',[['due','موعد'],['manual','دستی']],boardOrder)+btn('reset-task-filters','پاک کردن فیلترها','','line-btn'),'اعمال فیلترها'));enhanceChoice8($('#taskfilters'),'select')},
+ 'reset-task-filters'(){S.project='';S.owner='';S.quick='all';modal.close();render(true)},
+
  invite9(k){A.person();const role=modal.querySelector('[name=role]');role.value=k;role.dispatchEvent(new Event('change',{bubbles:true}))},
  go,new:newTask,palette,close:()=>modal.close(),
  boardorder(v){if(['due','manual'].includes(v)){boardOrder=v;render(true)}},closepeek:closePeek,task(id){if(modal.open)modal.close();openPeek(id)},
@@ -678,7 +720,7 @@ const A={
 },
  report(){pop('گزارش سفارشی',form('reportform',`<div class="two">${picks('project','پروژه',[['*','همه'],...projectList()],'*')}${picks('person','مسئول',[['','همه'],['none','بدون مسئول'],...people.map(p=>[p.id,p.name])],'')}${picks('status','وضعیت',[['','همه'],...STATES.map((s,i)=>[i,s])],'')}${picks('level','اولویت',[['','همه'],...LEVELS.map((s,i)=>[i,s])],'')}${picks('period','مهلت',[['','همه'],['late','گذشته و باز'],['soon','هفت روز آینده'],['empty','بدون مهلت']],'')}</div>`,'مشاهدهٔ گزارش'));if(S.report?.uid===me.id)for(const [k,v] of Object.entries(S.report.filters)){const el=$('#reportform').elements.namedItem(k);if(el&&Array.from(el.options).some(o=>o.value===v))el.value=v}},
  resetreport(){delete S.report;A.report()},
- more(){pop('بیشتر',`<div class="stack">${btn('palette','جست‌وجو','search','line-btn')}<div class="two" style="grid-template-columns:1fr 1fr">${['projects','calendar','sheets','docs','alerts','chat','team','disk','prefs'].filter(allowed).map(k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'line-btn')).join('')}</div></div>`)},
+ more(){pop('بیشتر',`<div class="stack">${btn('palette','جست‌وجو','search','line-btn')}<div class="two" style="grid-template-columns:1fr 1fr">${['projects','calendar','sheets','docs','alerts','chat','team','prefs'].filter(allowed).map(k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'line-btn')).join('')}</div></div>`)},
  account(){S.tab='profile';go('prefs')},
  quickdue(){const o=quickDraft();pickDate(this,o.due||today(),v=>{S.quickOverrides.due=v||'';showParsed()})},
  async quickassist(){
@@ -708,7 +750,7 @@ const A={
  'chat-quick'(){chatQuick(!S.chatQuick)},
  'chat-older'(){return loadOlderChat()},
  'decor-toggle'(){window.SimbaDecor3D?.toggle();render(true)},
- 'remind-owner'(){const input=$('#peek select[data-f=uid]');if(!input)return;input.focus();try{input.showPicker?.()}catch{}},
+ 'remind-owner'(){const input=$('#peek select[data-f=uid]');if(!input)return;if(input.nextElementSibling?.classList.contains('choose8')){input.nextElementSibling.click();return}input.focus();try{input.showPicker?.()}catch{}},
  webvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaWebVoice.recordInline($('#message'),async()=>{await poll();live(true);for(const s of [2500,6000])setTimeout(()=>poll().catch(()=>{}),s)})},
  avatarpick(){if(!window.SimbaAvatarCrop)throw Error('ابزار برش عکس بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaAvatarCrop.choose(async jpeg=>{await api('/avatar',{jpeg});await load();toast('عکس پروفایل ذخیره شد')},e=>fail(Error(e)))},
  async avatarremove(){if(!await ask('عکس پروفایل حذف شود؟','حذف عکس'))return;await api('/avatar',{remove:true});await load();toast('عکس پروفایل حذف شد')},
@@ -727,21 +769,16 @@ const A={
  pick(d){if(page==='home'){S.quick=d;go('tasks')}else{S.quick=S.quick===d?'all':d;render(true)}},
  quick(k){S.quick=k;render(true)},view(k){S.view=k;render(true)},day(d){S.day=d;render(true)},note(k){S.note=k;render(true)},tab(k){S.tab=k;render(true)},
  pref(k,v){if(modal.open)modal.close();pref(k,v)},
- async originaldoc(id){
-  const state=await api('/native-doc?id='+encodeURIComponent(id))
-  if(state.blocks!==null)return toast('این سند در ویرایشگر داخلی ذخیره شده است. از دکمهٔ ویرایش استفاده کنید.')
-  if(id===S.doc&&!S.edit)location.assign('/editor.html?id='+encodeURIComponent(id))
- },
  async dochistory(id){
   const {rows}=await api('/document-history?id='+encodeURIComponent(id))
   if(id!==S.doc||S.edit)return
   pop('تاریخچهٔ سند',rows.map(r=>`<details><summary>${stamp(r.ts)} · ${num(r.block_count)} بلوک</summary><p>${esc(r.title)} · نسخهٔ ${num(r.rev)}</p><p dir="auto">${esc(r.preview)}</p></details>`).join('')||'<p>هنوز نسخه‌ای جایگزین نشده است.</p>')
  },
- async doc(id){if(window.SimbaNativeDocs?.active(S.doc)&&!await window.SimbaNativeDocs.finish())return;S.doc=id;S.edit=false;render(true)},renameFull(){const doc=find(db,'docs',S.doc);const title=prompt('عنوان سند',doc.title)?.trim();if(title&&title.length<=300)commit(x=>{find(x,'docs',doc.id).title=title})},fullEditor(){S.edit=true;render(true)},blocks8,async docedit(){if(S.edit&&!await window.SimbaNativeDocs.finish())return;S.edit=!S.edit;render(true)},
+ async doc(id){if(window.SimbaNativeDocs?.active(S.doc)&&!await window.SimbaNativeDocs.finish())return;S.doc=id;S.edit=false;render(true)},async docedit(){if(S.edit&&!await window.SimbaNativeDocs.finish())return;S.edit=!S.edit;render(true)},
  async docnew(){if(window.SimbaNativeDocs?.active(S.doc)&&!await window.SimbaNativeDocs.finish())return;const d={id:crypto.randomUUID(),title:'سند بدون عنوان',body:''};commit(x=>{if(!find(x,'docs',d.id))x.docs.unshift({...d})});S.doc=d.id;S.edit=true;S.q='';render(true)},
- sheet(id){S.sheet=id;S.cell=null;S.cq='';S.rows=200;render(true)},morerows(){S.rows+=300;render(true)},
- sheetnew(){pop('شیت جدید',form('sheetform',field('نام شیت','title','','required maxlength="300" autofocus placeholder="مثلاً: بانک باگ‌ها"')+`<label>پروژه<select name="project">${opts(projectList(),'')}</select></label>`,'ساخت شیت'))},
- sheetedit(){const s=sheet();pop('تنظیمات شیت',form('sheetform',`<input type="hidden" name="id" value="${s.id}">`+field('نام شیت','title',s.title,'required maxlength="300"')+`<label>پروژه<select name="project">${opts(projectList(),s.project)}</select></label>`,'ذخیره')+(del?btn('del:sheets:'+s.id,'حذف شیت','trash','danger'):''))},
+ sheet(id){S.sheet=id;S.record=null;S.cell=null;S.cq='';S.rows=200;render(true)},morerows(){S.rows+=300;render(true)},
+ sheetnew(){pop('کاربرگ جدید',form('sheetform',field('نام کاربرگ','title','','required maxlength="300" autofocus placeholder="مثلاً: بانک باگ‌ها"')+`<label>پروژه<select name="project">${opts(projectList(),'')}</select></label>`,'ساخت کاربرگ'))},
+ sheetedit(){const s=sheet();pop('تنظیمات کاربرگ',form('sheetform',`<input type="hidden" name="id" value="${s.id}">`+field('نام کاربرگ','title',s.title,'required maxlength="300"')+`<label>پروژه<select name="project">${opts(projectList(),s.project)}</select></label>`,'ذخیره')+(del?btn('del:sheets:'+s.id,'حذف کاربرگ','trash','danger'):''))},
  addrow(){const id=S.sheet,rid=crypto.randomUUID();S.cq='';commit(d=>{const s=find(d,'sheets',id);if(!s)return false;s.rowIds.push(rid);s.rows.push(s.cols.map(()=>''))});S.rows=Math.max(S.rows,sheet().rows.length);render(true);selectCell(sheet().rows.length-1,0)},
  async rowmenu(r){const row=[...sheet().rows[r]],id=S.sheet,rid=sheet().rowIds[r],cols=JSON.stringify(sheet().colIds),snapshot=JSON.stringify(sheet());if(await ask('این ردیف حذف شود؟','حذف ردیف')&&id===S.sheet&&snapshot===JSON.stringify(sheet()))rowEdit(+r,(s,i)=>{s.rowIds.splice(i,1);s.rows.splice(i,1)},'ردیف حذف شد',()=>commit(d=>{const s=find(d,'sheets',id);if(!s||cols!==JSON.stringify(s.colIds)||s.rowIds.includes(rid))return false;s.rowIds.splice(r,0,rid);s.rows.splice(r,0,[...row])},'برگردانده شد'))},
  col(i){const s=sheet(),old=i!==undefined;if(old&&!write)return A.sort(i,1);pop(old?'ستون «'+esc(s.cols[i])+'»':'ستون جدید',(old?`<div class="line" style="margin-bottom:1rem">${btn('sort:'+i+':1','صعودی','up','line-btn')}${btn('sort:'+i+':-1','نزولی','down','line-btn')}${S.sort[s.id]?btn('sort','بدون ترتیب'):''}</div>`:'')+form('colform',`<input type="hidden" name="i" value="${i??''}">${field('نام ستون','name',old?s.cols[i]:'','required maxlength="120"')}<label>نوع ستون<select name="type">${opts(Object.entries(TYPES),old?s.formats?.[i]||'text':'text')}</select></label>`,old?'ذخیرهٔ ستون':'افزودن ستون')+(old&&del&&s.cols.length>1?btn('dropcol:'+i,'حذف ستون','trash','danger'):''))},
@@ -785,12 +822,15 @@ const A={
  async pair(){const w=window.open('about:blank','_blank');if(w)w.opener=null;let r;try{r=await api('/pair',{})}catch(e){w?.close();throw e}const url='https://ble.ir/'+encodeURIComponent(feed.bot)+'?start='+r.code;if(w)w.location.replace(url);pop('اتصال به بله',`<div class="stack"><a id="baleLink" href="${url}" target="_blank" rel="noopener noreferrer">باز کردن ربات در بله</a><p>در بله «شروع» را بزنید. اگر متصل نشد، تا ۱۰ دقیقه این دستور را در گفت‌وگوی خصوصی ربات بفرستید و به کسی ندهید.</p><input readonly dir="ltr" id="link" value="/start ${r.code}">${btn('copy','کپی دستور','','primary')}</div>`)},
  async unlink(){if(await ask('همگام‌سازی با بله قطع شود؟','قطع اتصال')){await api('/unlink',{});await load()}}
 }
+
 const F={
+ taskfilters(d){const scopes=['all','mine','late',S.quick];if(!scopes.includes(d.scope)||!['board','list'].includes(d.view)||!['due','manual'].includes(d.boardorder))throw Error('مقدار فیلتر معتبر نیست.');S.quick=d.scope;S.project=d.project==='-'||project(d.project)?d.project:'';S.owner=db.tasks.some(t=>ownerOf(t)===d.owner)?d.owner:'';S.view=d.view;boardOrder=d.boardorder;modal.close();render(true)},
+
  homequick(d,f){if(!write)return;const o=parseQuick(d.text);if(!o.title)throw Error('عنوان کار را وارد کنید.');f.reset();create({uid:me.id,...o,due:o.due||S.homeDay||today()})},
  async auth(d){const join=location.hash.startsWith('#join='),r=await api(join?'/accept':'/login',{...d,key:location.hash.slice(6)});if(join)history.replaceState(null,'','/');await load();if(join)pop('به سیمبا خوش آمدید','<p>نام کاربری شما برای ورودهای بعدی: <b dir="ltr">'+esc(r.username)+'</b></p>')},
  quick(d){if(!write)return;const title=d.tasktitle.trim();if(!title)throw Error('عنوان کار را هم بنویسید.');const uid=d.taskuid?+d.taskuid:null,due=d.taskdue||'',remind=d.taskremind||'';if(remind&&(!uid||!due))throw Error('برای یادآوری، مسئول و تاریخ مهلت را انتخاب کنید.');if(remind&&Date.parse(due+'T'+remind+':00+03:30')<=Date.now())throw Error('زمان یادآوری باید در آینده باشد.');const o={title,uid,due,remind,project:d.taskproject||'',level:+d.tasklevel,state:+d.taskstate};modal.close();create(o)},
  addcheck(d,f){const v=d.t.trim();if(!v)return;const next=packSteps([...steps(task(S.peek)),{t:v,d:false}]);if(next.length>5000)throw Error('چک‌لیست بیش از حد بلند شده است.');f.reset();document.activeElement.blur();patch(S.peek,{steps:next});drawPeek(true);$('#addcheck input')?.focus()},
- sheetform(d){const t=d.title.trim();if(!t)throw Error('نام شیت لازم است.');modal.close();if(d.id)commit(x=>{const s=find(x,'sheets',d.id);if(!s)return false;s.title=t;s.project=d.project||''},'تنظیمات شیت ذخیره شد');else{const s={id:crypto.randomUUID(),title:t,project:d.project||'',cols:['عنوان','وضعیت','مسئول','مهلت'],formats:['text','text','text','text'],rowIds:[crypto.randomUUID()],colIds:Array.from({length:4},()=>crypto.randomUUID()),rows:[['','','','']]};commit(x=>{if(!find(x,'sheets',s.id))x.sheets.unshift(structuredClone(s))},'شیت ساخته شد');A.sheet(s.id)}},
+ sheetform(d){const t=d.title.trim();if(!t)throw Error('نام کاربرگ لازم است.');modal.close();if(d.id)commit(x=>{const s=find(x,'sheets',d.id);if(!s)return false;s.title=t;s.project=d.project||''},'تنظیمات کاربرگ ذخیره شد');else{const s={id:crypto.randomUUID(),title:t,project:d.project||'',cols:['عنوان','وضعیت','مسئول','مهلت'],formats:['text','text','text','text'],rowIds:[crypto.randomUUID()],colIds:Array.from({length:4},()=>crypto.randomUUID()),rows:[['','','','']]};commit(x=>{if(!find(x,'sheets',s.id))x.sheets.unshift(structuredClone(s))},'کاربرگ ساخته شد');A.sheet(s.id)}},
  colform(d){const id=S.sheet,n=d.name.trim();if(!n)throw Error('نام ستون لازم است.');const old=d.i===''?null:sheet().cols[d.i],cid=old===null?crypto.randomUUID():sheet().colIds[d.i]
   if(old!==null&&sheet().rows.some(r=>badCell({formats:{[d.i]:d.type}},d.i,r[d.i])))throw Error('بعضی مقدارهای این ستون با نوع انتخاب‌شده سازگار نیستند. اول آن‌ها را اصلاح کنید.')
   modal.close();commit(x=>{const s=find(x,'sheets',id);if(!s)return false;s.formats=s.cols.map((_,i)=>s.formats?.[i]||'text');if(old===null){s.colIds.push(cid);s.cols.push(n);s.formats.push(d.type);s.rows.forEach(r=>r.push(''))}else{const i=s.colIds.indexOf(cid);if(i<0||s.cols[i]!==old)return false;s.cols[i]=n;s.formats[i]=d.type}})},
@@ -881,6 +921,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('keydown',e=>{
  if(!me||e.isComposing||document.querySelector(".sim-clock[open]")||$('.web-voice-dialog[open]'))return
  const t=e.target,free=!t.matches('input,textarea,select')
+ const tab=t.closest('[role=tab]');if(tab&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){const tabs=[...tab.closest('[role=tablist]').querySelectorAll('[role=tab]:not([disabled])')],i=tabs.indexOf(tab);if(i>=0&&tabs.length){e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowLeft'?1:-1)+tabs.length)%tabs.length;tabs[n].focus();tabs[n].click();return}}
  if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'){e.preventDefault();return palette()}
  if(t.id==='pq'){
   const a=$$('#hits button'),i=a.findIndex(b=>b.getAttribute('aria-selected')==='true')
@@ -1021,7 +1062,7 @@ function time9(scope){
  const b=document.createElement('button')
  const time=v=>v?v.replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]):'انتخاب ساعت'
  b.type='button';b.className='time9';b.disabled=input.disabled;b.setAttribute('aria-haspopup','dialog')
- b.innerHTML=icon('calendar')+'<bdi>'+time(input.value)+'</bdi>'
+ b.innerHTML=icon('clock')+'<bdi>'+time(input.value)+'</bdi>'
  input.hidden=true;input.after(b)
  b.onclick=e=>{
  e.preventDefault()
@@ -1084,7 +1125,7 @@ async function openAlert(id,refresh=false){
  else go('alerts')
 }
 function clockField(key,value='',disabled=false){
- return `<input type="hidden" ${key==='remind'?'data-f="remind"':'name="'+key+'"'} value="${esc(value||'')}"><button class="sim-time line-btn" type="button" aria-haspopup="dialog" ${disabled?'disabled':''}>${value?digits(value):'انتخاب ساعت'}</button>`
+ return `<input type="hidden" ${key==='remind'?'data-f="remind"':'name="'+key+'"'} value="${esc(value||'')}"><button class="sim-time line-btn" type="button" aria-haspopup="dialog" ${disabled?'disabled':''}>${icon('clock')}<span>${value?digits(value):'انتخاب ساعت'}</span></button>`
 }
 document.addEventListener('click',e=>{
  const button=e.target.closest('.sim-time')
@@ -1106,7 +1147,7 @@ document.addEventListener('click',e=>{
   dlg.close()
   if(!b.closest('footer')||!input.isConnected)return
   input.value=b.classList.contains('primary')?h.value+':'+m.value:''
-  button.textContent=digits(input.value||'انتخاب ساعت')
+  button.innerHTML=icon('clock')+'<span>'+esc(digits(input.value||'انتخاب ساعت'))+'</span>'
   input.dispatchEvent(new Event('input',{bubbles:true}))
   input.dispatchEvent(new Event('change',{bubbles:true}))
  }

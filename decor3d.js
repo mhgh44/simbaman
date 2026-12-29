@@ -1,9 +1,12 @@
 /* Optional ornamental Three.js scene: local only, no analytics or user data. */
 (()=>{
  const key='simba.decor3d',supported=()=>!navigator.connection?.saveData&&!['slow-2g','2g'].includes(navigator.connection?.effectiveType)&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&matchMedia('(min-width: 720px)').matches;
- const enabled=()=>{try{return localStorage.getItem(key)!=='off'}catch{return true}};
- let seq=0,instance=null,library=null,visible=null,failed=false;
- function clean(){seq++;visible?.disconnect();visible=null;if(!instance)return;const old=instance;instance=null;cancelAnimationFrame(old.frame);old.observer?.disconnect();old.scene.traverse(x=>{x.geometry?.dispose();if(x.material){for(const m of [].concat(x.material))m.dispose()}});old.renderer.dispose();old.renderer.forceContextLoss();old.renderer.domElement.remove();}
+ // Three.js is an optional device-level preference. An unset key is off:
+ // do not fetch ~2.18 MB of modules merely by opening Today's dashboard.
+ let preference=false,storageBlocked=false;
+ const enabled=()=>{if(!storageBlocked){try{preference=localStorage.getItem(key)==='on'}catch{storageBlocked=true}}return preference};
+ let seq=0,instance=null,library=null,rounded=null,visible=null,pendingLoad=null,failed=false;
+ function clean(){seq++;visible?.disconnect();visible=null;pendingLoad=null;if(!instance)return;const old=instance;instance=null;cancelAnimationFrame(old.frame);old.observer?.disconnect();old.scene.traverse(x=>{x.geometry?.dispose();if(x.material){for(const m of [].concat(x.material))m.dispose()}});old.renderer.dispose();old.renderer.forceContextLoss();old.renderer.domElement.remove();}
  function build(T,RoundedBoxGeometry,host,kind){
   const renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});renderer.setClearColor(0,0);renderer.setPixelRatio(Math.min(1.5,devicePixelRatio||1));renderer.outputColorSpace=T.SRGBColorSpace;
   const scene=new T.Scene(),group=new T.Group();scene.add(group);const camera=new T.PerspectiveCamera(36,1,.1,30);camera.position.set(0,0,4.35);camera.lookAt(0,0,0);
@@ -30,9 +33,28 @@
   const host=document.createElement('span');host.className='decor3d decor3d-'+page;host.setAttribute('aria-hidden','true');target.classList.add('decor3d-anchor');if(page==='home')target.append(host);else {target.firstElementChild.classList.add('decor3d-title');target.firstElementChild.prepend(host)}
   if(instance?.kind===page&&supported()&&!failed){instance.observer.disconnect();instance.host=host;host.append(instance.renderer.domElement);host.classList.add('rendered');instance.observer.observe(host);instance.draw();return}
   clean();if(!supported()||failed)return;const ticket=seq;
-  const load=async()=>{try{if(!host.isConnected||ticket!==seq)return;library=library||Promise.all([import('/assets/three.module.js'),import('/assets/rounded-box-geometry.js')]);const [T,{RoundedBoxGeometry}]=await library;if(ticket!==seq||!host.isConnected||document.hidden||!supported())return;build(T,RoundedBoxGeometry,host,page)}catch{failed=true;host.classList.remove('rendered');clean()}};
-  if('IntersectionObserver' in window){visible=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){visible.disconnect();visible=null;load()}},{rootMargin:'60px'});visible.observe(host)}else load();
+  let near=false,loading=false;
+  // Wait until the optional ornament actually intersects the visible page.
+  // Non-projects don't need the extra RoundedBoxGeometry module.
+  const load=async()=>{
+   if(loading||!near||!enabled()||document.hidden||!host.isConnected||ticket!==seq||!supported()||failed)return;
+   loading=true;
+   try{
+    library=library||import('/assets/three.module.js');
+    const T=await library;
+    if(ticket!==seq||!host.isConnected||!enabled()||document.hidden||!supported())return;
+    const RoundedBoxGeometry=page==='projects'?(await (rounded=rounded||import('/assets/rounded-box-geometry.js'))).RoundedBoxGeometry:null;
+    if(ticket!==seq||!host.isConnected||!enabled()||document.hidden||!supported())return;
+    visible?.disconnect();visible=null;pendingLoad=null;
+    build(T,RoundedBoxGeometry,host,page);
+   }catch{
+    if(ticket!==seq)return;
+    failed=true;host.classList.remove('rendered');clean();
+   }finally{loading=false}
+  };
+  pendingLoad=load;
+  if('IntersectionObserver' in window){visible=new IntersectionObserver(entries=>{near=entries.some(e=>e.isIntersecting);if(near)load()},{rootMargin:'60px'});visible.observe(host)}else {near=true;load()}
  }
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&instance){cancelAnimationFrame(instance.frame)}else if(instance)instance.draw()});
- window.SimbaDecor3D={mount,enabled,toggle(){try{localStorage.setItem(key,enabled()?'off':'on')}catch{};clean()}};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&instance){cancelAnimationFrame(instance.frame)}else if(instance)instance.draw();else if(!document.hidden)pendingLoad?.()});
+ window.SimbaDecor3D={mount,enabled,toggle(){const next=!enabled();if(!storageBlocked){try{localStorage.setItem(key,next?'on':'off')}catch{storageBlocked=true}}preference=next;clean()}};
 })();

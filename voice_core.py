@@ -110,7 +110,8 @@ def get_voice(c,u,p):
         if job.get('kind')=='web_transcript':
             envelope=job['transcript']
             if envelope.get('protocol')!='simba.transcript.v1' or envelope.get('status')!='ok' or envelope.get('text')!=r['input_text']:raise ValueError()
-            envelope=dict(envelope,context=bridge.recent_context(c,u['id'],u['oauth_client'],p['request_id']))
+            me=c.execute('SELECT name FROM users WHERE id=%s AND active=1',(u['id'],)).fetchone()
+            envelope=dict(envelope,context=bridge.recent_context(c,u['id'],u['oauth_client'],p['request_id']),routing=dict(request_id=p['request_id'],sender_id=str(u['id']),sender_name=' '.join((me['name'] if me else '').split())[:120]))
             return dict(content=[dict(type='text',text=json.dumps(envelope,ensure_ascii=False))],isError=False)
         if job.get('kind')!='voice' or not valid_file_id(job.get('file')):raise ValueError()
         bot=c.execute('SELECT token FROM bale WHERE id=1').fetchone()

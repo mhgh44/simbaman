@@ -63,7 +63,7 @@ def rpc(c,u,method,p,msg):
         c.execute('INSERT INTO simba_event_domain(uid,event,activated) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING',(uid,sid[:4],now()))
     msg.update(result=dict(id=sid,refreshBefore=iso(exp),cursor=None,truncated=False))
 ACTIVE="""h.expires>EXTRACT(EPOCH FROM now()) AND EXISTS(SELECT 1 FROM grants g JOIN users u ON g.uid=u.id WHERE u.active=1 AND g.uid=h.uid AND g.client=h.client AND g.kind IN ('access','refresh_token') AND g.expires>EXTRACT(EPOCH FROM now()))"""
-PRIMARY_ROUTE="""(left(h.client,3)='ir.' OR NOT EXISTS (SELECT 1 FROM simba_event_domain ed WHERE ed.uid=h.uid AND ed.event=left(h.id,4)))"""
+PRIMARY_ROUTE="""left(h.client,3)='ir.'"""
 def hooks(c,uid,event=NAME):
     prefix={MESSAGE:'msg_',VOICE:'voc_',NAME:'sub_'}[event]
     return c.execute('SELECT h.id FROM simba_hooks h WHERE h.uid=%s AND left(h.id,4)=%s AND '+ACTIVE+' AND '+PRIMARY_ROUTE,(uid,prefix)).fetchall()
@@ -139,17 +139,19 @@ def deliver(connect):
         c.execute("UPDATE events SET dismissed=true WHERE ephemeral AND NOT dismissed AND ts<%s AND NOT EXISTS (SELECT 1 FROM simba_dispatch d WHERE d.progress_event=events.id AND d.state IN ('queued','sending','sent'))",(now()-900,))
         c.execute('DELETE FROM simba_form_drafts WHERE created<%s',(now()-3600,))
         c.execute('DELETE FROM simba_dispatch WHERE created<%s',(now()-3600,))
-        q=c.execute("""SELECT h.*,d.id AS eid,d.body,d.created,d.attempt FROM simba_dispatch d JOIN simba_hooks h ON h.id=d.hook WHERE d.state IN ('queued','sending') AND d.retry<=%s AND """+ACTIVE+" ORDER BY d.created LIMIT 1 FOR UPDATE OF d SKIP LOCKED",(now(),)).fetchone()
+        q=c.execute("""SELECT h.*,d.id AS eid,d.body,d.created,d.attempt FROM simba_dispatch d JOIN simba_hooks h ON h.id=d.hook WHERE d.state IN ('queued','sending') AND d.retry<=%s AND """+ACTIVE+" AND "+PRIMARY_ROUTE+" ORDER BY d.created LIMIT 1 FOR UPDATE OF d SKIP LOCKED",(now(),)).fetchone()
         if not q:return False
         eid=q['eid']
         c.execute("UPDATE simba_dispatch SET state='sending',retry=%s WHERE id=%s",(now()+60,eid))
         form=c.execute("SELECT members,projects FROM simba_form_drafts WHERE request_id=%s AND uid=%s AND state='pending'",(eid,q['uid'])).fetchone() if q['id'].startswith('msg_') else None
         context=recent_context(c,q['uid'],q['client'],eid) if q['id'].startswith('msg_') and not form else []
+        me=c.execute('SELECT name FROM users WHERE id=%s AND active=1',(q['uid'],)).fetchone()
+        routing=dict(request_id=eid,sender_id=str(q['uid']),sender_name=' '.join((me['name'] if me else '').split())[:120])
     if q['id'].startswith('voc_'):
         job=json.loads(q['body'])
         event=dict(name=VOICE,eventId=eid,timestamp=iso(q['created']),cursor=None,data=dict(request_id=eid,duration_seconds=job['duration'],caption=job.get('caption','')))
     else:
-        event=dict(name=MESSAGE if q['id'].startswith('msg_') else NAME,eventId=eid,timestamp=iso(q['created']),cursor=None,data=dict(request_id=eid,text=json.dumps(dict(protocol='simba.form.v1',message=q['body'],members=json.loads(form['members']),projects=json.loads(form['projects'])),ensure_ascii=False) if form else json.dumps(dict(protocol='simba.dialogue.v1',message=q['body'],context=context),ensure_ascii=False) if q['id'].startswith('msg_') else q['body']))
+        event=dict(name=MESSAGE if q['id'].startswith('msg_') else NAME,eventId=eid,timestamp=iso(q['created']),cursor=None,data=dict(request_id=eid,text=json.dumps(dict(protocol='simba.form.v1',message=q['body'],members=json.loads(form['members']),projects=json.loads(form['projects'])),ensure_ascii=False) if form else json.dumps(dict(protocol='simba.dialogue.v1',message=q['body'],context=context,routing=routing),ensure_ascii=False) if q['id'].startswith('msg_') else q['body']))
     try:status,_=send(q,event,eid)
     except Exception:status=503
     with connect() as c:
