@@ -9,6 +9,7 @@ request advisory locks (outer legacy routes may already hold them). No commit/em
 import copy,json,re,time,math,uuid
 from decimal import Decimal
 import task_temporal as temporal
+import task_assignment as assignment
 from psycopg.types.json import Jsonb
 WRITE={'owner','admin','manager','member'}
 MANAGE={'owner','admin','manager'}
@@ -39,6 +40,7 @@ def now():return int(time.time())
 
 def ensure(db):
     temporal.ensure(db)
+    assignment.ensure(db)
     db.execute("""CREATE TABLE IF NOT EXISTS simba_task_workflows(
         project TEXT PRIMARY KEY, rev BIGINT NOT NULL DEFAULT 1,
         statuses JSONB NOT NULL, transitions JSONB, blocked_policy TEXT NOT NULL DEFAULT 'prevent'
@@ -242,6 +244,7 @@ def guard_workspace_change(db,old,new,actor_id,task_statuses=None,audit=None,cha
     require(isinstance(explicit,dict) and set(explicit)<=set(after),400,'وضعیت صریح نامعتبر است.')
     changed={i for i in set(before)|set(after) if before.get(i)!=after.get(i)}|set(explicit)
     if not changed:return {'changed':[],'warnings':[]}
+    db.execute('SELECT id FROM workspace WHERE id=1 FOR UPDATE')
     a=actor(db,actor_id);require(a['role'] in WRITE,403,'مجوز ویرایش ندارید.')
     allowed=allowed_projects(db,a);meta=_meta(db,set(before)|set(after));edges=_edges(db)
     children=_children(before,meta);persons=_people(db,changed);wf={};pending=[];moves=[];warnings=[];audits=[]
@@ -260,6 +263,8 @@ def guard_workspace_change(db,old,new,actor_id,task_statuses=None,audit=None,cha
             m=dict(m or _mdefault(prev));m.update(deleted=True,parent=None,changed_at=now());pending.append(m);continue
         project=_project(t);require(project in allowed,403,'به پروژه دسترسی ندارید.')
         require(not m or not m['deleted'],409,'شناسه یک کار حذف‌شده قابل استفاده مجدد نیست.')
+        if not prev or prev.get('uid')!=t.get('uid') or project!=_project(prev):
+            require(assignment.allows(db,a,t.get('uid'),project,create=not prev,change=bool(prev),current=prev.get('uid') if prev else None),403,'مجوز ایجاد یا تعیین مسئول را ندارید.')
         if prev and project!=_project(prev):
             require(not _parent_for(m,before,meta) and not children.get(tid) and not any(tid in (e['source'],e['target']) for e in edges),
                     409,'برای تغییر پروژه ابتدا والد، زیرکارها و وابستگی‌ها را جدا کنید.')
@@ -289,7 +294,7 @@ def guard_workspace_change(db,old,new,actor_id,task_statuses=None,audit=None,cha
         if t.get('uid') is not None and (not prev or t.get('uid')!=prev.get('uid') or project!=_project(prev) or t.get('owner')!=prev.get('owner')):
             person=_member(db,project,t['uid'],guest=True);require(person,403,'مسئول به پروژه دسترسی ندارد.')
             if not prev or (t.get('uid'),t.get('owner'))!=(prev.get('uid'),prev.get('owner')):t['owner']=person['name']
-        if prev and prev.get('uid') is not None and t.get('uid') is None:t['owner']=''
+        if t.get('uid') is None and (not prev or prev.get('uid') is not None or t.get('owner')!=prev.get('owner')):t['owner']=''
         m=dict(m or _mdefault(t,a['id'],created=prev is None))
         old_assigner=m.get('assigner')
         was_explicit=m.get('status_explicit',False)

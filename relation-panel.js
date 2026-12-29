@@ -136,5 +136,29 @@ function searchDialog(cfg={}){
  async function run(){let n=++seq;if(!q.value.trim()){results.replaceChildren(el('p','rl-empty','عبارت جست‌وجو را وارد کنید.'));return}status(s,'در حال جست‌وجو…');try{let d=await api(s,url('/relation-search',{q:q.value,kind:kind.value,offset,limit:40}));if(n!==seq)return;results.replaceChildren(...d.items.map(x=>{let a=entityRow(s,x.entity);for(const r of x.reasons)a.append(append(el('p','rl-snippet'),el('strong','',r.field+': '),r.snippet));return a}));if(!d.items.length)results.append(el('p','rl-empty','نتیجه‌ای پیدا نشد.'));previous.hidden=!offset;next.hidden=!d.has_more;status(s,'')}catch(e){if(n===seq)status(s,e.message,true)}}
  const submit=()=>{offset=0;run()};q.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submit()}};kind.onchange=submit;append(s.body,row(q,field('نوع',kind),btn('جست‌وجو',submit,'primary')),results,row(previous,grow(),next));q.focus();return s.dialog
 }
-window.SimbaRelations={open,mount,searchDialog};
+async function confirmRemoval(ref,title,label='حذف',archive=false){
+ const state=shell('بررسی اثر '+label,{});let approved=false;
+ return new Promise(resolve=>{
+  state.dialog.addEventListener('close',()=>resolve(approved),{once:true});
+  state.body.append(el('p','rl-description',title+'؛ پیش از ادامه ارتباطات قابل مشاهده بررسی می‌شوند.'));
+  (async()=>{
+   try{
+    const d=await api(state,url('/relation-impact',endpoint(ref)));
+    if(!state.dialog.isConnected)return;
+    const items=Array.isArray(d.items)?d.items:[];
+    const visible=el('div','rl-items');let restricted=false;
+    for(const item of items){
+     const x=item.relation||{},peer=x.peer||{},native=!!x.native;
+     const policy=archive?'بایگانی با موجودیت':native?'ارتباط فعلی سامانه':({restrict:'مانع حذف',archive:'بایگانی رابطه',unlink:'قطع رابطه'})[item.policy]||'بررسی سرور';
+     if(!archive&&!native&&item.policy==='restrict')restricted=true;
+     visible.append(row(el('span','',peer.title||'ارتباط'),grow(),el('span','rl-pill',policy)));
+    }
+    append(state.body,sub('تعداد ارتباطات قابل مشاهده: '+num(d.visible_count)),visible,el('p','rl-sub','مجوزها و سیاست‌های حذف دوباره در سرور بررسی می‌شوند. اطلاعات غیرمجاز نمایش داده نمی‌شوند.'));
+    if(restricted)state.body.append(el('p','rl-error','حذف به علت ارتباط محدودکننده مجاز نیست. ابتدا رابطه را بررسی کنید.'));
+    append(state.body,row(grow(),btn('انصراف',()=>state.dialog.close()),restricted?null:btn(label,()=>{approved=true;state.dialog.close()},'danger')));
+   }catch(e){if(state.dialog.isConnected){status(state,'بررسی اثر حذف انجام نشد. دوباره تلاش کنید.',true);state.body.append(row(grow(),btn('بستن',()=>state.dialog.close())))}}
+  })();
+ });
+}
+window.SimbaRelations={open,mount,searchDialog,confirmRemoval};
 })();

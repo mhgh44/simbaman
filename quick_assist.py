@@ -1,11 +1,14 @@
 """Explicit, optional GPT review of a task form. Returns draft only to that form."""
 import json,re,secrets,datetime as dt
 import bridge,sync
+import task_assignment as assignment
+import user_access as ua
 ROLES=('owner','admin','manager','member')
 
 def submit(c,u,d):
     if u['role'] not in ROLES:raise ValueError()
     if set(d)!={'text'} or not isinstance(d['text'],str) or not 1<=len(d['text'].strip())<=800:raise ValueError()
+    if not assignment.effective(c,u,creating=True)['can_create']:raise PermissionError('مجوز ایجاد کار ندارید.')
     try:r=bridge.enqueue(c,u['id'],d['text'].strip(),bridge.MESSAGE,progress=False)
     except bridge.QueueError as e:return dict(error=str(e)),e.status
     eid=r['request_id'];now=bridge.now()
@@ -36,6 +39,7 @@ def complete(c,u,eid,args):
     if project and assignee and visible[project]['restricted']:
         if not c.execute("SELECT 1 FROM users WHERE id=%s AND (role IN ('admin','owner') OR id IN (SELECT uid FROM project_members WHERE project=%s))",(int(assignee),int(project))).fetchone():
             assignee='';text+=' مسئول پیشنهادی عضو پروژه خصوصی نیست؛ مسئول را انتخاب کنید.'
+    if assignee and not assignment.allows(c,ua.actor(c,u),int(assignee),project,create=True):assignee='';text+=' مسئول پیشنهادی در محدوده مجاز ارجاع نیست.'
     if remind and dt.datetime.fromisoformat(due+'T'+remind+':00+03:30').timestamp()<=bridge.now():remind='';text+=' ساعت یادآوری گذشته است.'
     result=dict(title=title,due=due,assignee=assignee,project=project,level=level,remind=remind,text=text[:500])
     c.execute("UPDATE simba_form_drafts SET state='done',result=%s WHERE request_id=%s AND uid=%s",(json.dumps(result,ensure_ascii=False),eid,u['id']))

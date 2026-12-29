@@ -1,8 +1,9 @@
 """Authenticated professional-task HTTP API."""
 from urllib.parse import parse_qs,urlsplit
+import task_filter as tf
 import task_core as core,task_schedule as schedule,task_planning as planning,task_discussion as discussion,task_runtime as runtime
-ROUTES={'/task-core','/task-core-action','/task-discussion','/task-discussion-thread','/task-comment-history','/task-timeline','/task-attachment','/task-mentions','/task-time','/task-recurrence','/task-active-timer','/task-fields','/task-field-defs','/task-plan','/project-planning','/task-template','/task-template-preview','/task-template-apply'}
-WRITES={'/task-core-action','/task-discussion','/task-time','/task-recurrence','/task-fields','/task-field-defs','/task-plan','/project-planning','/task-template','/task-template-preview','/task-template-apply'}
+ROUTES={'/task-filter-meta','/task-filter-query','/task-filter-presets','/task-core','/task-core-action','/task-discussion','/task-discussion-thread','/task-comment-history','/task-timeline','/task-attachment','/task-mentions','/task-time','/task-recurrence','/task-active-timer','/task-fields','/task-field-defs','/task-plan','/project-planning','/task-template','/task-template-preview','/task-template-apply'}
+WRITES={'/task-filter-query','/task-filter-presets','/task-core-action','/task-discussion','/task-time','/task-recurrence','/task-fields','/task-field-defs','/task-plan','/project-planning','/task-template','/task-template-preview','/task-template-apply'}
 
 def _taskaudit(c,u,task,kind,before,after):
     if before==after:return
@@ -16,7 +17,9 @@ def handle(h,c,u,path,d):
     task=arg('task')
     try:
         if h.command=='GET':
-            if path=='/task-core':out=core.get(c,u,project=(None if arg('project') in (None,'all') else arg('project')),task_id=arg('id'),time_totals=schedule.totals)
+            if path=='/task-filter-meta':out=tf.metadata(c,u)
+            elif path=='/task-filter-presets':out=tf.presets(c,u)
+            elif path=='/task-core':out=core.get(c,u,project=(None if arg('project') in (None,'all') else arg('project')),task_id=arg('id'),time_totals=schedule.totals)
             elif path=='/task-discussion':out=discussion.get(c,u,task,before_thread=arg('before_thread'),before_event=arg('before_event'))
             elif path=='/task-discussion-thread':out=discussion.thread_page(c,u,task,arg('thread'),after=arg('after'),limit=int(arg('limit',50)))
             elif path=='/task-comment-history':out=discussion.comment_history(c,u,task,arg('thread'),arg('comment'))
@@ -38,7 +41,9 @@ def handle(h,c,u,path,d):
             return h.send(out)
         if h.command!='POST' or path not in WRITES:return h.send(None,404)
         with c.transaction():
-            if path=='/task-core-action':
+            if path=='/task-filter-query':out=tf.query(c,u,d)
+            elif path=='/task-filter-presets':out=tf.preset_action(c,u,d)
+            elif path=='/task-core-action':
                 out=runtime.core_action(c,u,d)
                 if d.get('op') in ('parent_set','parent_move','detach','dependency_add','dependency_remove','temporal_add','temporal_update','temporal_remove','people_set','follow','project_move'):
                     import relation_lifecycle as rel_life

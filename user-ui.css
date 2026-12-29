@@ -9,3 +9,11 @@
 @media(max-width:600px){.usr-dialog{width:calc(100% - 16px);max-height:calc(100dvh - 16px)}.usr-head,.usr-content{padding:12px}.usr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.usr-bar,.usr-row{gap:6px}.usr-filters select{flex-basis:40%}}
 @media(max-width:360px){.usr-grid{grid-template-columns:1fr}.usr-row strong{flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){.usr-dialog[open]{animation:none}}
+
+.usr-transfer-field{display:grid;gap:4px}.usr-transfer-field select{min-height:44px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--r1);padding:8px;font:inherit}
+.usr-transfer-list{display:grid;gap:6px}.usr-transfer-row{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px;border-block-end:1px solid var(--line);overflow-wrap:anywhere;flex-wrap:wrap}.usr-transfer-row input{width:18px;height:18px;accent-color:var(--accent);flex:none}.usr-transfer-row span{flex:1;min-width:0}.usr-transfer-row small{flex-basis:100%}.usr-transfer-row:has(input:disabled){opacity:.7}
+[data-assignment-note]{color:var(--sub);font-size:.76rem;line-height:1.45;display:block}
+#peek .prop [data-assignment-note]{grid-column:2/-1}
+.usr-assignment-targets{max-height:210px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:5px}
+.usr-assignment-targets[hidden]{display:none}
+.usr-assignment-targets .usr-transfer-row{min-height:44px}

@@ -229,7 +229,7 @@ function renderProject(host,c,d,reload){
  if(canManage){
   const archiveText=plan.archived?"بازیابی پروژه":"آرشیو پروژه";
   header.append(row(plan.archived?null:B("تنظیم برنامه",()=>editProject(c,d,reload),"line-btn"),
-    B(archiveText,()=>confirmAction(archiveText,plan.archived?"پروژه و همه داده‌ها به حالت فعال برمی‌گردند.":"کارها، اسناد و تاریخچه حذف نمی‌شوند؛ پروژه از حالت فعال خارج می‌شود.",archiveText,async()=>{await request("/project-planning",{action:plan.archived?"project_restore":"project_archive",project:c.project,rev:plan.rev});updateProject(c.project);await reload(true);await changed(c)}),plan.archived?"line-btn":"tp-quiet danger")));
+    B(archiveText,async()=>{const run=async()=>{await request("/project-planning",{action:plan.archived?"project_restore":"project_archive",project:c.project,rev:plan.rev});updateProject(c.project);await reload(true);await changed(c)};if(!plan.archived&&window.SimbaRelations?.confirmRemoval){if(await SimbaRelations.confirmRemoval({kind:"project",id:String(c.project)},d.project?.title||"پروژه",archiveText,true))await run()}else confirmAction(archiveText,plan.archived?"پروژه و همه داده‌ها به حالت فعال برمی‌گردند.":"کارها، اسناد و تاریخچه حذف نمی‌شوند؛ پروژه از حالت فعال خارج می‌شود.",archiveText,run)},plan.archived?"line-btn":"tp-quiet danger")));
  }
  function choose(key){
   selected=key;tabCache.set(pid(c.project),key);

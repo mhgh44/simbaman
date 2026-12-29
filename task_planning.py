@@ -993,6 +993,8 @@ def _preview(c,a,u,d):
         if set(ov)-{"title","default_assignee","custom"}:raise ValueError("invalid template override")
         uid=_uid(ov.get("default_assignee",n["default_assignee"]))
         _eligible_user(c,pid,uid)
+        import task_assignment as assignment
+        if not assignment.allows(c,a,uid,str(pid) if pid is not None else '',create=True):raise PermissionError('مجوز ایجاد یا تعیین مسئول را ندارید.')
         owner=""
         if uid is not None:owner=c.execute("SELECT name FROM users WHERE id=%s",(uid,)).fetchone()["name"]
         title=_text(ov.get("title",n["title"]),300,True)

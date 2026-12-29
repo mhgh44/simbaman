@@ -1,4 +1,5 @@
 import user_access as ua
+import task_assignment as assignment
 from arc.validation import Bad as ArcBad
 import os,re,json,time,datetime as dt,base64,secrets,logging,urllib.request,urllib.parse
 from pathlib import Path
@@ -34,6 +35,7 @@ def plan(c,uid,p):
     title=p['title'].strip()
     if not title or len(title)>300 or a not in ('create','done','start'):return 'عنوان دقیق یک وظیفه را بفرستید.'
     if person(c,uid)['role'] not in ('admin','owner','member','manager'):return 'مجوز تغییر ندارید.'
+    if a=='create' and not assignment.allows(c,ua.actor(c,uid),uid,'',create=True):return 'مجوز ایجاد این کار را ندارید.'
     item=dict(action=a,title=title,due='')
     if a!='create':
         matches=[x for x in tasks if norm(x['title'])==norm(title)]
@@ -145,6 +147,7 @@ def plan_batch(c,uid,ops):
         else:
             action=command.split('.')[1];item=dict(action=action,title=title,due='')
             if action=='create':
+                if not assignment.allows(c,ua.actor(c,uid),uid,'',create=True):return '🤖 پاسخ دستیار\nمجوز ایجاد این کار را ندارید.'
                 item['due']=a.get('due','')
                 lines.append(f'{i}. 📝 ایجاد وظیفه\n• عنوان: {title}\n• مسئول: {owner}\n• موعد: {display_date(item["due"])}\n• وضعیت: برای انجام')
             else:
