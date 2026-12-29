@@ -333,8 +333,13 @@ def incoming(c,up,token=None):
         return (uid,cid,job,progress)
     if photo:
         uid=row['uid']
-        emit(c,uid,'عکس دریافت شد','bale')
-        emit(c,uid,'تحلیل تصویر در اتصال فعلی سیمبا فعال نیست. عکس برای پردازش ارسال نشد. لطفاً درخواست را به صورت متن یا ویس بفرستید.','bot')
+        import image_ocr
+        emit(c,uid,'🖼️ عکس دریافت شد','bale')
+        try:job=image_ocr.photo_job(photo)
+        except image_ocr.OCRError as e:
+            emit(c,uid,image_ocr.ERRORS.get(str(e),'تصویر قابل پردازش نیست.'),'bot');return
+        progress=emit(c,uid,'⏳ در حال استخراج متن تصویر…','bot',ephemeral=True)
+        return (uid,cid,job,progress)
     elif text:message(c,row['uid'],text,'bale')
 def tick(connect):
     with connect() as c:
@@ -374,10 +379,16 @@ def _finish_local_bale_voice(connect,work,envelope=None,error=None):
         if error:
             emit(c,uid,'🤖 پاسخ دستیار\n'+error,'bot');return
         tx=envelope.get('text','')
+        if job.get('kind')=='photo':
+            if envelope.get('status')!='ok' or not isinstance(tx,str) or not tx.strip():
+                emit(c,uid,'متن خوانایی در تصویر شناسایی نشد؛ عکس واضح‌تر بفرستید.','bot');return
+            for i in range(0,len(tx),2500):emit(c,uid,'🖼️ متن استخراج‌شده از تصویر (OCR):\n'+tx[i:i+2500],'bot')
+            emit(c,uid,'استخراج تصویر فقط متن را تشخیص می‌دهد و ممکن است اشتباه کند. متن را بررسی کنید و درخواست خود را جداگانه بفرستید؛ هیچ تغییری خودکار انجام نشد.','bot')
+            return
         if envelope.get('status')!='ok' or not isinstance(tx,str) or not tx.strip():
             emit(c,uid,'🤖 پاسخ دستیار\n'+('گفتار واضحی تشخیص داده نشد.' if envelope.get('status')=='no_speech' else 'تبدیل صوت کامل نشد؛ دوباره امتحان کنید.'),'bot');return
         for i in range(0,len(tx),2700):emit(c,uid,'🎙️ متن ویس شما:\n'+tx[i:i+2700],'bot')
-        confident=float(envelope.get('mean_confidence',0))>=0.65
+        confident=voice_core.transcript_confident(envelope)
         if not confident:
             emit(c,uid,'🤖 پاسخ دستیار\nبخشی از ویس نامطمئن تشخیص داده شد؛ لطفاً متن را اصلاح کنید یا دوباره بفرستید.','bot');return
         if identity_answer(c,uid,tx) or assistant.local_intent(tx) or assistant.norm(tx) in _local_bale_read:
@@ -386,6 +397,10 @@ def _finish_local_bale_voice(connect,work,envelope=None,error=None):
 
 def enqueue_local_bale_voice(connect,work):
     uid=work[0]
+    if work[2].get('kind')=='photo':
+        import image_ocr
+        if not image_ocr.reserve(uid):
+            _finish_local_bale_voice(connect,work,error='سقف استخراج تصویر در این ساعت پر شده است.');return
     with _local_bale_lock:
         t=time.monotonic()
         for key,times in list(_local_bale_recent.items()):
@@ -393,11 +408,11 @@ def enqueue_local_bale_voice(connect,work):
             if fresh:_local_bale_recent[key]=fresh
             else:_local_bale_recent.pop(key,None)
         times=_local_bale_recent.setdefault(uid,[])
-        if len(times)>=20:problem='سقف تبدیل صوت در این ساعت پر شده است.'
+        if len(times)>=20:problem='سقف پردازش رسانه در این ساعت پر شده است.'
         else:
             try:
                 _local_bale_queue.put_nowait(work);times.append(t);return
-            except queue.Full:problem='موتور تبدیل صوت مشغول است؛ کمی بعد دوباره امتحان کنید.'
+            except queue.Full:problem='موتور پردازش رسانه مشغول است؛ کمی بعد دوباره امتحان کنید.'
     _finish_local_bale_voice(connect,work,error=problem)
 def process_local_bale_voice(connect,work):
     uid,cid,job,progress=work
@@ -409,11 +424,20 @@ def process_local_bale_voice(connect,work):
     if not bot:
         _finish_local_bale_voice(connect,work,error='ربات بله در دسترس نیست.');return
     try:
-        raw,_=voice_core.load_audio(bot['token'],job)
-        envelope=json.loads(voice_core.transcribe_voice(raw)['content'][0]['text'])
+        if job.get('kind')=='photo':
+            import image_ocr
+            raw=image_ocr.bale_photo(bot['token'],job)
+            envelope=image_ocr.recognize(raw)
+        else:
+            raw,_=voice_core.load_audio(bot['token'],job)
+            envelope=json.loads(voice_core.transcribe_voice(raw)['content'][0]['text'])
     except Exception as e:
         logging.warning('Local Bale voice: %s',type(e).__name__)
-        _finish_local_bale_voice(connect,work,error='دریافت یا تبدیل ویس کامل نشد؛ دوباره امتحان کنید.');return
+        if job.get('kind')=='photo':
+            import image_ocr
+            problem=image_ocr.ERRORS.get(str(e),'دریافت یا استخراج متن تصویر کامل نشد.')
+        else:problem='دریافت یا تبدیل ویس کامل نشد؛ دوباره امتحان کنید.'
+        _finish_local_bale_voice(connect,work,error=problem);return
     _finish_local_bale_voice(connect,work,envelope=envelope)
 def local_bale_voice_worker(connect):
     while True:

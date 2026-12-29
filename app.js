@@ -832,7 +832,7 @@ alerts(){
   const own=me.role==='owner'?btn('bot','ربات تیم'):''
   const controls=own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):'')
   const compact=controls?'<details class="chat-top-menu"><summary aria-label="تنظیمات دستیار" title="تنظیمات دستیار">'+icon('more')+'</summary><div class="chat-top-panel">'+controls+'</div></details>':''
-  return `<div class="narrow chat-screen ${S.chatQuick?'chat-quick-open':''}">${head('دستیار',feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها','<div class="chat-desktop-actions line">'+controls+'</div>'+compact)}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></div>`
+  return `<div class="narrow chat-screen ${S.chatQuick?'chat-quick-open':''}">${head('دستیار',feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها','<div class="chat-desktop-actions line">'+controls+'</div>'+compact)}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')}<button type="button" class="ic" data-act="imageocr" title="استخراج متن تصویر" aria-label="استخراج متن تصویر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg></button><button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></div>`
  }, 
 team(){
  const a=people.filter(p=>has(p.name)||has(p.username)||has(ROLES[p.role]))
@@ -1214,6 +1214,23 @@ const A={
  'chat-older'(){return loadOlderChat()},
  'decor-toggle'(){window.SimbaDecor3D?.toggle();render(true)},
  'remind-owner'(){const input=$('#peek select[data-f=uid]');if(!input)return;if(input.nextElementSibling?.classList.contains('choose8')){input.nextElementSibling.click();return}input.focus();try{input.showPicker?.()}catch{}},
+ imageocr(){
+  const uid=me.id,input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';input.hidden=true;document.body.append(input)
+  input.addEventListener('cancel',()=>input.remove(),{once:true})
+  input.addEventListener('change',async()=>{const f=input.files[0];input.remove();if(!f)return;if(f.size>2500000||!['image/jpeg','image/png','image/webp'].includes(f.type)){toast('تصویر ثابت PNG، JPEG یا WebP تا ۲٫۵ مگابایت انتخاب کنید.');return}
+   toast('در حال استخراج متن تصویر…')
+   try{const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(f)})
+    const resp=await fetch('/web-image-ocr',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data,mime:f.type})}),answer=await resp.json()
+    if(me?.id!==uid||page!=='chat')return
+    if(!resp.ok){toast(answer.error||'استخراج متن ناموفق بود.');return}
+    if(answer.status!=='ok'){toast('متن خوانایی در تصویر شناسایی نشد.');return}
+    pop('متن استخراج‌شده از تصویر','<p>OCR فقط متن را تشخیص می‌دهد؛ متن را بررسی و اصلاح کنید. هیچ تغییری خودکار انجام نمی‌شود.</p><textarea id="ocr-review" rows="8" dir="auto" style="width:100%;resize:vertical" aria-label="متن تصویر"></textarea><p id="ocr-note"></p><button class="primary" type="button" id="ocr-use">انتقال متن به پیام</button>')
+    $('#ocr-review').value=answer.text
+    $('#ocr-note').textContent=(answer.truncated?'بخشی از متن کوتاه شده است. ':'')+(answer.mean_confidence<80?'دقت استخراج پایین است؛ متن را با تصویر تطبیق دهید.':'پیش از ارسال متن را بازبینی کنید.')
+    $('#ocr-use').onclick=()=>{const field=$('#message textarea');if(me?.id!==uid||!field)return modal.close();let text='متن استخراج‌شده از تصویر (داده):\n'+$('#ocr-review').value.trim();if(field.value.trim()&&!confirm('متن پیام فعلی جایگزین شود؟'))return;if(text.length>1500){toast('برای انتقال، متن را به کمتر از ۱۵۰۰ نویسه کاهش دهید.');return}field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}));modal.close();field.focus()}
+   }catch{toast('استخراج تصویر ناموفق بود؛ دوباره امتحان کنید.')}
+  },{once:true});input.click()
+ },
  webvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaWebVoice.recordInline($('#message'),async()=>{await poll();live(true);for(const s of [2500,6000])setTimeout(()=>poll().catch(()=>{}),s)})},
  avatarpick(){if(!window.SimbaAvatarCrop)throw Error('ابزار برش عکس بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaAvatarCrop.choose(async jpeg=>{await api('/avatar',{jpeg});await load();toast('عکس پروفایل ذخیره شد')},e=>fail(Error(e)))},
  async avatarremove(){if(!await ask('عکس پروفایل حذف شود؟','حذف عکس'))return;await api('/avatar',{remove:true});await load();toast('عکس پروفایل حذف شد')},

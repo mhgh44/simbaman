@@ -46,6 +46,7 @@ def request_bytes(opener,request,stage,limit,timeout):
         raise VoiceError(stage+'_network_error') from None
 def load_audio(token,job):
     if not isinstance(token,str) or not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token):raise VoiceError('invalid_bot_token_format')
+    if metadata_int(job.get('size'))>MAX_AUDIO_BYTES:raise VoiceError('download_size_limit')
     opener=urllib.request.build_opener(NoRedirect())
     req=urllib.request.Request('https://tapi.bale.ai/bot'+token+'/getFile',json.dumps({'file_id':str(job['file'])}).encode(),{'Content-Type':'application/json'})
     try:
@@ -55,6 +56,7 @@ def load_audio(token,job):
     if not isinstance(meta,dict) or not meta.get('ok'):
         code=meta.get('error_code') if isinstance(meta,dict) else None
         raise VoiceError('getFile_rejected'+('_'+str(code) if type(code) is int else ''))
+    if isinstance(meta.get('result'),dict) and metadata_int(meta['result'].get('file_size'))>MAX_AUDIO_BYTES:raise VoiceError('download_size_limit')
     try:path=safe_path(meta['result']['file_path'])
     except VoiceError:raise
     except Exception:raise VoiceError('getFile_missing_path') from None
@@ -80,6 +82,10 @@ def audio_envelope(raw,mime):
     content=[dict(type='text',text=json.dumps(header,separators=(',',':')))]
     content.extend(dict(type='text',text='SIMBA_AUDIO_CHUNK '+str(i)+' '+chunk) for i,chunk in enumerate(chunks))
     return dict(content=content,isError=False)
+def transcript_confident(envelope):
+    import math
+    v=envelope.get('mean_confidence')
+    return envelope.get('status')=='ok' and type(v) in (float,int) and math.isfinite(v) and 0.65<=v<=1.0 and isinstance(envelope.get('text'),str) and bool(envelope['text'].strip())
 def transcribe_voice(raw):
     import os,signal
     env=dict(os.environ,OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1')

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "pdfjs-dist",
+    "version": "6.5.438",
+    "license": "Apache-2.0",
+    "integrity": "sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==",
+    "tarball": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz",
+    "asset": "preview-pdf-6.5.438.mjs",
+    "sha256": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
+    "source_file": "package/legacy/build/pdf.min.mjs"
+  },
+  {
+    "name": "pdfjs-dist",
+    "version": "6.5.438",
+    "license": "Apache-2.0",
+    "integrity": "sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==",
+    "tarball": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz",
+    "asset": "preview-pdf-worker-6.5.438.mjs",
+    "sha256": "b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31",
+    "source_file": "package/legacy/build/pdf.worker.min.mjs"
+  },
+  {
+    "name": "mammoth",
+    "version": "1.13.1",
+    "license": "BSD-2-Clause",
+    "integrity": "sha512-DfEUYgI3VP4nJtY8zcW+0+u1yHC2lthlfLYVPDQHQhISwGIqHZiBqIvdMBNOslADb0PHipJG7IvhFe6snZlAuw==",
+    "tarball": "https://registry.npmjs.org/mammoth/-/mammoth-1.13.1.tgz",
+    "asset": "preview-mammoth-1.13.1.js",
+    "sha256": "766d130ab1feed41391ca340ac880f04452688d435d696859b9e2f5c8bbbc10e",
+    "source_file": "package/mammoth.browser.min.js"
+  },
+  {
+    "name": "marked",
+    "version": "18.4.5",
+    "license": "MIT",
+    "integrity": "sha512-iabnNqolmUQPpe52I8bWvcPRrqf7Ytl5pxF1Yq3X0A1/+qiCQG0Oj4Pj63WwLuryY0E/Uc6hr852m0VfmKfjlA==",
+    "tarball": "https://registry.npmjs.org/marked/-/marked-18.4.5.tgz",
+    "asset": "preview-marked-18.4.5.js",
+    "sha256": "f87bccdf9b1d7003932eccc61bf8c1057ffa480122c341ef2daaa6c8c2bc21b3",
+    "source_file": "package/lib/marked.umd.js"
+  },
+  {
+    "name": "dompurify",
+    "version": "3.5.2",
+    "license": "(MPL-2.0 OR Apache-2.0)",
+    "integrity": "sha512-RvrJuC66vrhoj+qX7KJCM8b4831WYkav0NakRZhnAT283CIBYTfl87wAkqO6r9OPKJDoaNcMexNQRIDW94azOg==",
+    "tarball": "https://registry.npmjs.org/dompurify/-/dompurify-3.5.2.tgz",
+    "asset": "preview-purify-3.5.2.js",
+    "sha256": "4393b00a2550753ce7ea2b54034f88d9a0759242af9d28c4315823ee52aaf4f9",
+    "source_file": "package/dist/purify.min.js"
+  }
+]

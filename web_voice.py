@@ -54,7 +54,7 @@ def handle(c,u,d):
     event=sync.emit(c,uid,'🎙️ پیام صوتی','web')
     c.execute('INSERT INTO web_voice_audio(event,mime,body,duration,waveform) VALUES(%s,%s,%s,%s,%s)',(event,mime,raw,float(envelope.get('duration_seconds',0)),wave))
     for i in range(0,len(text),2700):sync.emit(c,uid,'🎙️ متن ویس شما:\n'+text[i:i+2700],'bot')
-    confident=float(envelope.get('mean_confidence',0))>=0.65
+    confident=voice_core.transcript_confident(envelope)
     if not confident:
         sync.emit(c,uid,'🤖 پاسخ دستیار\nبخشی از ویس نامطمئن تشخیص داده شد؛ لطفاً متن را اصلاح کنید یا دوباره بفرستید.','bot')
         return dict(queued=False,transcribed=True,local=True),200
