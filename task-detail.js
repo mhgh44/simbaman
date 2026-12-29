@@ -77,7 +77,7 @@ async function attachments(s,p){
   const name=el('strong','td-filename',f.name);name.dir='auto';let item=el('article','td-file');append(item,name,sub(bytes(f.size)+' · '+(f.owner_name||'کاربر')+' · '+dt(f.created)),row(a,f.inline?btn('نمایش تصویر',()=>{let img=item.querySelector('img');if(img){img.remove();return}img=el('img','td-preview');img.alt=f.name;img.loading='lazy';img.src=qurl('/task-attachment',{task:s.id,file:f.id,inline:1});item.append(img)}):null,f.can_delete?btn('حذف',()=>confirmAction(s,'پیوست از فهرست حذف خواهد شد.','حذف پیوست',()=>busy(s,null,async()=>{await write(s,'/task-discussion',{op:'delete_attachment',file:f.id});await reload(s,'attachments')})),'danger'):null));p.append(item)
  }
 }
-const kindNames={'task.create':'ایجاد کار','task.update':'ویرایش کار','task.delete':'حذف کار','comment.create':'گفتگوی جدید','comment.reply':'پاسخ گفتگو','comment.edit':'ویرایش پیام','comment.delete':'حذف پیام','thread.resolve':'بستن گفتگو','thread.reopen':'باز کردن گفتگو','attachment.add':'افزودن پیوست','attachment.delete':'حذف پیوست','task_status':'تغییر وضعیت','task_parent':'تغییر کار والد','task_dependency':'تغییر وابستگی','task_people':'تغییر اعضا','task_progress':'تغییر پیشرفت'};
+const kindNames={'task.create':'ایجاد کار','task.update':'ویرایش کار','task.delete':'حذف کار','comment.create':'گفتگوی جدید','comment.reply':'پاسخ گفتگو','comment.edit':'ویرایش پیام','comment.delete':'حذف پیام','thread.resolve':'بستن گفتگو','thread.reopen':'باز کردن گفتگو','attachment.add':'افزودن پیوست','attachment.delete':'حذف پیوست','task_status':'تغییر وضعیت','task_parent':'تغییر کار والد','task_dependency':'تغییر وابستگی','task_temporal_dependency':'تغییر وابستگی زمانی','task_people':'تغییر اعضا','task_progress':'تغییر پیشرفت'};
 const channels={web:'وب',bale:'بله',mcp:'دستیار',automation:'خودکار',offline:'آفلاین',assistant:'دستیار',system:'سیستم',unknown:'نامشخص'};
 const fieldNames={title:'عنوان',body:'توضیحات',uid:'مسئول',owner:'مسئول',due:'مهلت',state:'وضعیت',level:'اولویت',project:'پروژه',tags:'برچسب‌ها',steps:'چک‌لیست',status:'وضعیت',parent:'کار والد',progress:'پیشرفت',members:'اعضا',attachment:'پیوست',comment:'پیام',thread:'گفتگو'};
 const printable=v=>{if(v===undefined||v===null)return '—';if(typeof v==='boolean')return v?'بله':'خیر';if(typeof v==='object')return JSON.stringify(v,null,2);return String(v)};
@@ -146,6 +146,50 @@ function recurrencePane(s,d){
  let save=btn('ثبت تکرار',()=>{if(!interval.value)return msg(s,'فاصله را مشخص کنید.',true);if(endDate.value&&Number(endCount.value)>0)return msg(s,'فقط یکی از تاریخ پایان یا تعداد دفعات را مشخص کنید.',true);busy(s,save,async()=>{await write(s,'/task-recurrence',{action:'set',rule:{mode:mode.value,frequency:freq.value,unit:unit.value,calendar:cal.value,interval:Number(interval.value),weekdays:weekdayBox.hidden?[]:days.filter(x=>x.checked).map(x=>Number(x.value)),anchor:'',end_date:endDate.value,end_count:Number(endCount.value||0)}});await reload(s,'time');await notify(s)})},'primary');
  append(box,row(rule?.enabled?btn('غیرفعال کردن',()=>confirmAction(s,'تکرارهای آینده متوقف می‌شوند.','غیرفعال کردن',()=>busy(s,null,async()=>{await write(s,'/task-recurrence',{action:'disable'});await reload(s,'time');await notify(s)})),'danger'):null,el('span','td-grow'),save));return box
 }
+const temporalTypes=[['fs','پایان به شروع (FS)'],['ss','شروع به شروع (SS)'],['ff','پایان به پایان (FF)'],['sf','شروع به پایان (SF)']];
+const temporalName=k=>temporalTypes.find(x=>x[0]===k)?.[1]||'وابستگی زمانی';
+const eventName=c=>c==='s'?'شروع':'پایان';
+function temporalPane(s,t,same,go,post){
+ const box=section('وابستگی زمانی'),rows=t.temporal_relations||[];
+ const targets=same.map(x=>[x.id,x.title]);const opts=[['','انتخاب کار'],...targets];
+ function lagInput(v=0){const n=input('number','فاصله زمانی (روز)',v);n.min='-3650';n.max='3650';n.step='1';n.required=true;return n}
+ function validLag(n){const v=Number(n.value);if(!String(n.value).trim()||!Number.isInteger(v)||v<-3650||v>3650){msg(s,'فاصله باید عدد صحیح بین منفی ۳۶۵۰ و مثبت ۳۶۵۰ روز باشد.',true);n.focus();return null}return v}
+ const dateText=v=>v?faDate(v):'تعیین نشده';
+ const desc=el('p','td-sub','زمان‌بندی بر اساس تاریخ‌های برنامه‌ریزی شده است. فاصله مثبت یعنی تأخیر و فاصله منفی یعنی هم‌پوشانی. تاریخ‌ها به‌طور خودکار جابه‌جا نمی‌شوند.');
+ box.append(desc);
+ if(!rows.length)box.append(blank('وابستگی زمانی ثبت نشده است.'));
+ for(const r of rows){
+  if(!r||!temporalTypes.some(x=>x[0]===r.kind)||!r.id||!r.source||!r.target)continue;
+  const incoming=String(r.target)===s.id,peer=incoming?r.source:r.target;
+  const card=el('article','td-temporal-card');card.dataset.relationId=String(r.id);
+  const title=row(el('strong','',incoming?'پیش‌نیاز این کار':'کار وابسته'),el('span','td-grow'),sub(temporalName(r.kind)));
+  const peerRow=row(go(peer));
+  const lead=r.lag_days===0?'بدون فاصله':r.lag_days>0?num(r.lag_days)+' روز تأخیر':num(-r.lag_days)+' روز تقدم';
+  const diagnostics=el('dl','td-temporal-dates');
+  for(const [caption,v] of [[eventName(r.kind[0])+' برنامه‌ریزی‌شدهٔ کار مبدأ',r.source_date],['حداقل تاریخ '+eventName(r.kind[1])+' کار مقصد',r.required_date],[eventName(r.kind[1])+' برنامه‌ریزی‌شدهٔ کار مقصد',r.target_date]])append(diagnostics,el('dt','',caption),el('dd','',dateText(v)));
+  const stateLabel={missing:'اطلاعات تاریخ ناقص است',violated:'تاریخ مقصد قبل از تاریخ لازم است',satisfied:'زمان‌بندی سازگار است'}[r.state]||'وضعیت نامشخص';
+  const state=el('div','td-temporal-state '+(r.state==='satisfied'?'ok':r.state==='violated'?'bad':'warn'),stateLabel);
+  append(card,title,peerRow,sub(lead),diagnostics,state);
+  // A gate is an execution dependency, not a calendar date warning.
+  if(r.blocked_on_start)card.append(el('div','td-temporal-gate','شروع کار مقصد تا احراز پیش‌نیاز محدود است.'));
+  if(r.blocked_on_finish)card.append(el('div','td-temporal-gate','تکمیل کار مقصد تا احراز پیش‌نیاز محدود است.'));
+  if(t.editable){
+   const editHost=el('div','td-temporal-edit');const actions=row(el('span','td-grow'));
+   actions.append(btn('ویرایش',()=>{const kind=choice(temporalTypes,r.kind),lag=lagInput(r.lag_days);
+    const save=btn('ثبت تغییر',()=>{let days=validLag(lag);if(days===null)return;busy(s,save,()=>post({op:'temporal_update',id:r.source,relation_id:r.id,kind:kind.value,lag_days:days}))},'primary');
+    editHost.replaceChildren(row(label('نوع وابستگی',kind),label('فاصله (روز)',lag)),row(el('span','td-grow'),btn('انصراف',()=>editHost.replaceChildren()),save));kind.focus()
+   }),btn('حذف وابستگی',()=>confirmAction(s,'وابستگی زمانی این دو کار حذف شود؟','حذف وابستگی',()=>busy(s,null,()=>post({op:'temporal_remove',id:r.source,relation_id:r.id}))),'danger'));
+   append(card,actions,editHost)
+  }
+  box.append(card)
+ }
+ if(t.editable){
+  const form=el('div','td-temporal-form'),peer=choice(opts,''),direction=choice([['incoming','این کار وابسته به کار دیگر است'],['outgoing','کار دیگر وابسته به این کار است']],'incoming'),kind=choice(temporalTypes,'fs'),lag=lagInput();
+  const save=btn('افزودن وابستگی زمانی',()=>{if(!peer.value)return msg(s,'کار مرتبط را انتخاب کنید.',true);let days=validLag(lag);if(days===null)return;const incoming=direction.value==='incoming';busy(s,save,()=>post({op:'temporal_add',id:incoming?peer.value:s.id,target:incoming?s.id:peer.value,kind:kind.value,lag_days:days}))},'primary');
+  append(form,el('h5','','وابستگی جدید'),label('جهت وابستگی',direction),label('کار مرتبط',peer),row(label('نوع وابستگی',kind),label('فاصله (روز)',lag)),row(el('span','td-grow'),save));box.append(form)
+ }
+ return box
+}
 async function corePane(s,p){
  let d=await api(s,qurl('/task-core',{id:s.id}));if(!own(s))return;let t=d.tasks?.find(x=>String(x.id)===s.id);if(!t){p.append(blank('کار در دسترس نیست.'));return}
  if(s.cfg.user?.role==='guest'){p.append(blank('جزئیات تکمیلی برای این نقش در دسترس نیست.'));return}
@@ -165,7 +209,7 @@ async function corePane(s,p){
  if(t.editable){const parent=choice([['','بدون والد'],...same.map(x=>[x.id,x.title])],t.parent||'');hierarchy.append(row(label('تغییر کار والد',parent),btn('ثبت',()=>busy(s,null,()=>post(parent.value?{op:'parent_set',parent:parent.value}:{op:'detach'})),'primary')));const child=choice(opt,'');hierarchy.append(row(label('افزودن زیرکار موجود',child),btn('افزودن',()=>{if(!child.value)return msg(s,'یک کار انتخاب کنید.',true);busy(s,null,async()=>{await api(s,'/task-core-action',{id:child.value,rev:d.rev,op:'parent_set',parent:s.id});await reload(s,'core');await notify(s)})})))}p.append(hierarchy);
  let rel=section('وابستگی‌ها');for(let [k,labelText,ids] of [['blocked_by','وابسته به',t.blockers],['blocks','مسدودکننده',t.blocks],['related','مرتبط',t.related]]){if(ids?.length){rel.append(sub(labelText));for(let id of ids)rel.append(row(go(id),el('span','td-grow'),t.editable?btn('حذف ارتباط',()=>confirmAction(s,'ارتباط این دو کار حذف شود؟','حذف ارتباط',()=>busy(s,null,()=>post({op:'dependency_remove',target:id,kind:k}))),'danger'):null))}}
  if(!(t.blockers?.length||t.blocks?.length||t.related?.length))rel.append(blank('وابستگی ثبت نشده است.'));
- if(t.editable){let target=choice(opt,''),kind=choice([['blocked_by','وابسته به'],['blocks','مسدودکننده'],['related','مرتبط']],'blocked_by');rel.append(row(label('کار مرتبط',target),label('نوع ارتباط',kind)),row(el('span','td-grow'),btn('افزودن ارتباط',()=>{if(!target.value)return msg(s,'یک کار انتخاب کنید.',true);busy(s,null,()=>post({op:'dependency_add',target:target.value,kind:kind.value}))},'primary')))}p.append(rel);
+ if(t.editable){let target=choice(opt,''),kind=choice([['blocked_by','وابسته به'],['blocks','مسدودکننده'],['related','مرتبط']],'blocked_by');rel.append(row(label('کار مرتبط',target),label('نوع ارتباط',kind)),row(el('span','td-grow'),btn('افزودن ارتباط',()=>{if(!target.value)return msg(s,'یک کار انتخاب کنید.',true);busy(s,null,()=>post({op:'dependency_add',target:target.value,kind:kind.value}))},'primary')))}p.append(rel,temporalPane(s,t,same,go,post));
  const people=section('همکاران و دنبال‌کنندگان');if(t.assigner)people.append(sub('ارجاع‌دهنده: '+t.assigner.name));const ownFollow=(t.followers||[]).some(x=>Number(x.id)===Number(s.cfg.user?.id));people.append(row(btn(ownFollow?'لغو دنبال کردن':'دنبال کردن کار',()=>busy(s,null,()=>post({op:'follow',enabled:!ownFollow})))));
  for(const [key,caption] of [['collaborators','همکاران'],['followers','دنبال‌کنندگان']]){let value=new Map((t[key]||[]).map(x=>[Number(x.id),x]));people.append(el('h5','',caption));if(!t.editable){people.append(sub([...value.values()].map(x=>x.name).join('، ')||'بدون عضو'));continue}const picker=mentionPicker(s,value);picker.querySelector('button').textContent='انتخاب '+caption;people.append(picker,row(el('span','td-grow'),btn('ثبت '+caption,()=>busy(s,null,()=>post({op:'people_set',[key]:[...value.keys()]})),'primary')))}p.append(people);
  const pr=t.progress||{},progress=section('پیشرفت');if(pr.value!==null&&pr.value!==undefined){const bar=el('progress','td-progress');bar.max=100;bar.value=pr.value;append(progress,row(bar,el('strong','',num(pr.value)+'٪')))}else progress.append(blank('پیشرفت قابل محاسبه نیست.'));

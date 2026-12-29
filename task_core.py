@@ -8,6 +8,7 @@ request advisory locks (outer legacy routes may already hold them). No commit/em
 """
 import copy,json,re,time,math,uuid
 from decimal import Decimal
+import task_temporal as temporal
 from psycopg.types.json import Jsonb
 WRITE={'owner','admin','manager','member'}
 MANAGE={'owner','admin','manager'}
@@ -37,6 +38,7 @@ def uid(v):
 def now():return int(time.time())
 
 def ensure(db):
+    temporal.ensure(db)
     db.execute("""CREATE TABLE IF NOT EXISTS simba_task_workflows(
         project TEXT PRIMARY KEY, rev BIGINT NOT NULL DEFAULT 1,
         statuses JSONB NOT NULL, transitions JSONB, blocked_policy TEXT NOT NULL DEFAULT 'prevent'
@@ -182,7 +184,7 @@ def _map(obj):
 def _edges(db,projects_=None):
     q="SELECT project,source,target,kind FROM simba_task_relations"
     rows=db.execute(q+" WHERE project=ANY(%s)",(list(projects_),)) if projects_ is not None else db.execute(q)
-    return [dict(x) for x in rows]
+    return [dict(x) for x in rows]+temporal.edges(db,projects_)
 def _people(db,ids):
     out={}
     for r in db.execute("SELECT task,project,uid,kind FROM simba_task_people WHERE task=ANY(%s)",(list(ids),)):
@@ -218,7 +220,7 @@ def _blocks(edges,tasks,tid):
 def _cycle(edges,source,target,project):
     graph={}
     for e in edges:
-        if e['kind']=='blocks' and e['project']==project:graph.setdefault(e['source'],[]).append(e['target'])
+        if temporal.directed(e) and e['project']==project:graph.setdefault(e['source'],[]).append(e['target'])
     todo=[target];seen=set()
     while todo:
         n=todo.pop()
@@ -280,7 +282,7 @@ def guard_workspace_change(db,old,new,actor_id,task_statuses=None,audit=None,cha
         if prev and project==_project(prev):_transition(w,current,target,a['role'])
         if not prev:require(_status_map(w)[target]['allow_create'],409,'ایجاد مستقیم در این وضعیت مجاز نیست.')
         if (not prev or t['state']!=prev['state'] or target!=current) and t['state'] in (1,2):
-            blockers=_blocks(edges,after,tid)
+            blockers=list(dict.fromkeys(_blocks(edges,after,tid)+temporal.blockers(edges,after,tid,t['state'])))
             if blockers:
                 require(w['blocked_policy']!='prevent',409,'ابتدا کارهای مسدودکننده را تکمیل کنید.')
                 warnings.append(dict(id=tid,blocked_by=blockers))
@@ -385,6 +387,7 @@ def get(db,u,project=None,task_id=None,time_totals=None):
         return dict(tasks=[dict(id=t['id'],title=t['title'],semantic=t['state'],status_label=SEMANTICS[t['state']],
            project='',editable=False) for t in tasks.values() if t.get('uid')==a['id'] and (not task_id or t['id']==task_id)],workflows=[])
     meta=_meta(db,tasks);ch=_children(tasks,meta);edges=_edges(db,allowed);persons=_people(db,tasks)
+    planned=temporal.plans(db,edges,tasks)
     wf={p:workflow(db,p) for p in allowed};cache={};out=[];edge_index={};member_cache={}
     for e in edges:
         source,target=e['source'],e['target']
@@ -400,6 +403,9 @@ def get(db,u,project=None,task_id=None,time_totals=None):
         sid=_status(wf[p],t,m);st=_status_map(wf[p])[sid]
         relations=edge_index.get(tid,[])
         blocked=[e['source'] for e in relations if e['kind']=='blocks' and e['target']==tid and tasks[e['source']]['state']!=2]
+        temporal_rows=[temporal.describe(e,tasks,planned) for e in relations if temporal.valid(e,tasks)]
+        start_blocked=temporal.blockers(relations,tasks,tid,1);finish_blocked=temporal.blockers(relations,tasks,tid,2)
+        blocked=list(dict.fromkeys(blocked+start_blocked))
         people={'collaborator':[],'follower':[]}
         for x in persons.get(tid,[]):
             if x['project']==p:
@@ -410,6 +416,7 @@ def get(db,u,project=None,task_id=None,time_totals=None):
             status_color=st['color'],parent=_parent_for(m,tasks,meta),children=ch.get(tid,[]),position=m.get('position',0),
             blocked=bool(blocked),blocked_by=blocked,blockers=[e['source'] for e in relations if e['kind']=='blocks' and e['target']==tid],
             blocks=[e['target'] for e in relations if e['kind']=='blocks' and e['source']==tid],
+            temporal_relations=temporal_rows,temporal_blocked_by_start=list(dict.fromkeys(start_blocked)),temporal_blocked_by_finish=list(dict.fromkeys(finish_blocked)),
             related=[e['target'] if e['source']==tid else e['source'] for e in relations if e['kind']=='related'],
             assignee=t.get('uid'),assigner={'id':assigner['id'],'name':assigner['name']} if assigner else None,
             created_by=m.get('created_by'),created_at=m.get('created_at'),collaborators=people['collaborator'],followers=people['follower'],
@@ -507,6 +514,23 @@ def action(db,u,d,changed=None,time_totals=None,audit=None,channel='web'):
         pos=_place_parent(db,tasks,meta,tid,parent,d.get('position'))
         _audit(audit,db,tid,p,a,channel,'task_parent',{'parent':{'before':oldparent,'after':parent},'position':{'before':oldpos,'after':pos}})
         return dict(id=tid,parent=parent,position=pos,rev=_bump(db,rev))
+    if op in ('temporal_add','temporal_update','temporal_remove'):
+        relations=_edges(db,[p])
+        if op=='temporal_add':target=ident(d.get('target'))
+        else:
+            rid=ident(d.get('relation_id'))
+            existing=next((e for e in relations if e.get('id')==rid and e['source']==tid and e['project']==p),None)
+            require(existing is not None,404,'وابستگی زمانی در دسترس نیست.')
+            target=existing['target']
+        other=scope(db,a,target,True)
+        require(target!=tid and _project(other)==p,409,'وابستگی باید به کار دیگری در همان پروژه باشد.')
+        was,present=temporal.mutate(db,op,d,p,tid,target,a['id'],now(),relations,_cycle,require,ident)
+        if was!=present:
+            changes={'relation':{'before':was,'after':present}}
+            for endpoint in (tid,target):_audit(audit,db,endpoint,p,a,channel,'task_temporal_dependency',changes)
+            rev=_bump(db,rev)
+        result=temporal.describe(present,tasks,temporal.plans(db,[present],tasks)) if present else None
+        return dict(id=tid,relation_id=(present or was)['id'],relation=result,rev=rev)
     if op in ('dependency_add','dependency_remove'):
         target=ident(d.get('target'));other=scope(db,a,target,True)
         require(target!=tid and _project(other)==p,409,'وابستگی باید به کار دیگری در همان پروژه باشد.')

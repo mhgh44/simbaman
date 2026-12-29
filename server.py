@@ -510,8 +510,6 @@ class App(BaseHTTPRequestHandler):
             username=d['username'].strip().lower()
             check(re.fullmatch('[a-z0-9][a-z0-9._-]{2,31}',username) and validstr(name,60))
             check(d['role'] in roles,403)
-            if db.execute("SELECT COUNT(*) AS n FROM users WHERE active=1").fetchone()['n']>=15:
-                return self.send({'error':'سقف ۱۵ حساب فعال و دعوت‌شده (با احتساب مالک) پر است.'},409)
             uid=db.execute('INSERT INTO users(username,name,role) VALUES(%s,%s,%s) RETURNING id',(username,name,d['role'])).fetchone()['id']
         else:
             uid=d['id']
@@ -540,8 +538,6 @@ class App(BaseHTTPRequestHandler):
                 db.execute('UPDATE users SET active=0,invite=NULL,expires=NULL WHERE id=%s',(uid,))
                 db.execute('DELETE FROM sessions WHERE uid=%s',(uid,))
             elif op=='enable':
-                if not t['active'] and db.execute("SELECT COUNT(*) AS n FROM users WHERE active=1").fetchone()['n']>=15:
-                    return self.send({'error':'سقف ۱۵ حساب فعال و دعوت‌شده (با احتساب مالک) پر است.'},409)
                 db.execute('UPDATE users SET active=1 WHERE id=%s',(uid,))
             elif op=='revoke':
                 db.execute('UPDATE users SET invite=NULL,expires=NULL WHERE id=%s',(uid,))
