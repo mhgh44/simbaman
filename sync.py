@@ -148,9 +148,10 @@ def message(c,uid,text,side,local=False,record=True):
     if not c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(uid,)).fetchone():return
     text=text.strip()
     if ue.engaged(c,uid):
-        # Until all assistant command and provenance paths are audited, do not
-        # run free-text tools or resurrect unscoped context for protected actors.
-        if record:emit(c,uid,text,side)
+        # Only exact read commands; no general AI, proposal or voice dispatch.
+        if record and side in ('web','bale'):
+            import protected_assistant as pa
+            emit(c,uid,text,side);pa.message(c,uid,text)
         return
     if record:emit(c,uid,text,side)
     cmd=assistant.norm(text)
@@ -227,6 +228,8 @@ def unlink(c,uid,disconnect_ai=False):
     c.execute("UPDATE events SET status='local' WHERE uid=%s AND status='queued'",(uid,))
 
 def chat_page(c,uid,before=None):
+    import protected_assistant as pa
+    if ue.engaged(c,uid):return pa.chat_page(c,uid,before)
     cursor=' AND e.id<%s' if before is not None else ''
     params=(uid,before) if before is not None else (uid,)
     ready=ntf_ready(c)
@@ -236,6 +239,7 @@ def chat_page(c,uid,before=None):
     restriction="(e.side!='note' OR (ne.event_type IN ('assignment','mention','meeting','due','late','completed') OR ne.urgent))" if ready else "e.side!='note'"
     sql="SELECT e.id,"+side+",e.text,e.ts,e.status,e.ephemeral,CASE WHEN a.event IS NOT NULL THEN e.id ELSE NULL END AS voice_id,a.duration AS voice_duration,a.waveform AS voice_waveform"+extra+" FROM events e LEFT JOIN web_voice_audio a ON e.id=a.event"+join+" WHERE e.uid=%s AND "+restriction+" AND NOT e.dismissed AND "+ua.EVENT_VISIBLE_SQL+cursor+' ORDER BY e.id DESC LIMIT '+('100' if ready else '31')
     rows=[dict(x) for x in c.execute(sql,params)]
+    rows=[r for r in rows if pa.event_allowed(c,uid,r['id']) is not False]
     if ready:
         rows=[r for r in rows if not r.get('ntf_id') or ntf_engine.event_payload(c,uid,r['ntf_id'])]
         for r in rows:
@@ -248,7 +252,8 @@ def handle(c,u,path,d,check):
         def rows(sql):return [dict(x) for x in c.execute(sql,(uid,))]
         bot=c.execute('SELECT bot FROM bale').fetchone()
         history=chat_page(c,uid)
-        return dict(menu=assistant.KEYS,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
+        import protected_assistant as pa
+        return dict(guard_epoch=pa.epoch(c,uid),menu=assistant.KEYS,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
           chat=history['messages'],chat_more=history['has_more'],
           notes=ntf_engine.visible_legacy_notes(c,uid,rows("SELECT e.id,e.text,e.ts,e.seen,e.status,e.task FROM events e WHERE e.uid=%s AND e.side='note' AND "+ua.EVENT_VISIBLE_SQL+" ORDER BY e.id DESC LIMIT 100")),
           pending=rows("SELECT id,text,ts,period,project,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" AND "+ua.REMINDER_VISIBLE_SQL+" ORDER BY ts"))
@@ -336,6 +341,10 @@ def incoming(c,up,token=None):
     if not row:return
     photo=msg.get('photo') or []
     voice=msg.get('voice') or msg.get('audio')
+    if (voice or photo) and ue.engaged(c,row['uid']):
+        import protected_assistant as pa
+        emit(c,row['uid'],'پیام رسانه‌ای','bale');pa.message(c,row['uid'],'راهنما')
+        return
     if voice and not photo:
         uid=row['uid']
         emit(c,uid,'🎙️ پیام صوتی','bale')
@@ -394,7 +403,7 @@ def _finish_local_bale_voice(connect,work,envelope=None,error=None):
         if progress is not None:
             c.execute("UPDATE events SET dismissed=TRUE WHERE id=%s AND uid=%s AND ephemeral",(progress,uid))
             c.execute("NOTIFY simba_delivery")
-        if not _same_bale_sender(c,uid,cid):return
+        if not _same_bale_sender(c,uid,cid) or ue.engaged(c,uid):return
         if error:
             emit(c,uid,'🤖 پاسخ دستیار\n'+error,'bot');return
         tx=envelope.get('text','')
@@ -436,7 +445,7 @@ def enqueue_local_bale_voice(connect,work):
 def process_local_bale_voice(connect,work):
     uid,cid,job,progress=work
     with connect() as c:
-        authorized=_same_bale_sender(c,uid,cid)
+        authorized=_same_bale_sender(c,uid,cid) and not ue.engaged(c,uid)
         bot=c.execute('SELECT token FROM bale WHERE id=1').fetchone() if authorized else None
     if not authorized:
         _finish_local_bale_voice(connect,work,error='نشست معتبر نیست.');return

@@ -197,7 +197,7 @@ def route_gate(c,u,path,method,url,d):
     q=parse_qs(urlsplit(url).query,keep_blank_values=True);arg=lambda k:q.get(k,[None])[0]
     get=method=='GET'
     if path in ('/user-sessions','/prefs','/profile','/avatar','/push-key'):return
-    if get and path in ('/feed','/assignment-targets'):return
+    if get and path in ('/feed','/assignment-targets','/chat-history') or method=='POST' and path=='/message':return
     if path=='/notification-settings' or get and path in ('/notification-history','/notification-event','/notification-reminders') or method=='POST' and path in ('/notification-read','/notification-retry','/notification-snooze'):return
     if get and path=='/state':return
     if get and path in ('/relations','/relation-types','/relation-search','/relation-graph','/relation-impact'):return
@@ -247,10 +247,10 @@ def safe_feed(c,u):
     for r in c.execute("SELECT id,text,ts,seen,status,task FROM events WHERE uid=%s AND side='note' AND task IS NOT NULL AND NOT dismissed ORDER BY id DESC LIMIT 1000",(uid,)):
         if task(c,u,r['task']):notes.append(dict(r))
         if len(notes)>=100:break
-    for r in c.execute("SELECT id,side,text,ts,status,ephemeral,task FROM events WHERE uid=%s AND side IN ('web','bale') AND NOT dismissed ORDER BY id DESC LIMIT 30",(uid,)):
-        chat.append({k:v for k,v in r.items() if k!='task'})
+    import protected_assistant as pa
+    history=pa.chat_page(c,uid)
     for r in c.execute("SELECT id,text,ts,period,project,task,extra_task FROM reminders WHERE uid=%s ORDER BY ts LIMIT 1000",(uid,)):
         bound=r['task'] or r['extra_task'];ok=task(c,u,bound) if bound else project(c,u,r['project']) if r['project'] is not None else True
         if ok:pending.append({**{k:v for k,v in r.items() if k not in ('task','extra_task')},'personal':not bound})
     bot=c.execute('SELECT bot FROM bale').fetchone();linked=bool(c.execute('SELECT chat FROM links WHERE uid=%s AND chat IS NOT NULL',(uid,)).fetchone())
-    return dict(menu=assistant.KEYS,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=linked,chat=chat[::-1],chat_more=False,notes=notes,pending=pending,restricted=True)
+    return dict(guard_epoch=pa.epoch(c,uid),menu=pa.MENU,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=linked,chat=history['messages'],chat_more=history['has_more'],notes=notes,pending=pending,restricted=True)

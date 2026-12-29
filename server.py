@@ -12,7 +12,7 @@ import workbook
 import project_hub,calendar_module
 import task_runtime,task_routes,task_core,task_planning,task_filter
 import relation_engine,relation_routes,relation_lifecycle
-import user_access,user_routes,user_enforce
+import user_access,user_routes,user_enforce,protected_assistant
 import automation_engine,automation_routes
 import automation_webhooks
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
@@ -43,6 +43,7 @@ with connect() as db:
     relation_engine.ensure(db)
     relation_engine.migrate_native(db)
     user_access.ensure(db)
+    protected_assistant.ensure(db)
     pwa_device.ensure(db)
     ntf_engine.ensure(db)
     automation_engine.ensure(db)

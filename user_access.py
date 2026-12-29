@@ -341,7 +341,10 @@ def delivery_event(c,uid,event,chat=None,endpoint=None):
           WHERE e.uid=%s AND e.id=%s AND s.endpoint=%s AND NOT e.dismissed AND """+EVENT_VISIBLE_SQL,(uid,event,endpoint)).fetchone()
     else:require(False)
     if row:
-        import user_enforce as ue
+        import user_enforce as ue,protected_assistant as pa
+        guarded=pa.event_allowed(c,uid,event)
+        if guarded is False:return None
+        if guarded is True:return dict(row)
         if ue.engaged(c,uid):
             e=c.execute('SELECT side,task FROM events WHERE id=%s AND uid=%s',(event,uid)).fetchone()
             if not e or e['task'] is not None and not ue.task(c,uid,e['task']) or e['task'] is None and e['side'] in ('bot','note'):return None

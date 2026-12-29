@@ -351,6 +351,8 @@ def bale_buttons(c,job):
     if job['entity_kind']!='task':return {'inline_keyboard':btn}
     import task_core
     user=actor(c,job['uid'])
+    import user_enforce as ue
+    if ue.engaged(c,user):return {'inline_keyboard':btn}
     try:t=task_core.scope(c,user,job['entity_id'],write=True)
     except (ValueError,PermissionError):return {'inline_keyboard':btn}
     if t.get('uid')!=job['uid'] or t.get('state')==2:return {'inline_keyboard':btn}
@@ -386,6 +388,8 @@ def callback(c,cb,apply=None):
     if not a or not authorized(c,a['uid'],a['entity_kind'],a['entity_id'],a['source_project']):return False
     import task_core
     u=actor(c,a['uid'])
+    import user_enforce as ue
+    if ue.engaged(c,u):return False
     try:t=task_core.scope(c,u,a['entity_id'],write=a['action']!='detail')
     except (ValueError,PermissionError):return False
     if t.get('uid')!=a['uid']:return False
