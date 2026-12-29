@@ -5,7 +5,9 @@ import threading,phone
 import connector
 import sync
 import web_voice
+import native_docs
 import quick_assist
+import team_ai
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -17,13 +19,23 @@ def connect():
     return psycopg.connect(dbname=DB,connect_timeout=6,row_factory=psycopg.rows.dict_row)
 with connect() as db:
     assert db.execute("SELECT id FROM users WHERE role='owner'").fetchone()
+    web_voice.ensure(db)
+    native_docs.ensure(db)
+    team_ai.ensure(db)
 def sha(t):return hashlib.sha256(t.encode()).hexdigest()
 def derive(p,s):return hashlib.pbkdf2_hmac('sha256',p.encode(),s,600000)
 class Bad(Exception):pass
 def check(ok,status=400):
     if not ok: raise Bad(status)
 def validstr(x,n):return isinstance(x,str) and 0<len(x.strip())<=n
+def with_keys(obj):
+    for sheet in obj['sheets']:
+        for k,axis in [('rowIds','rows'),('colIds','cols')]:
+            if k not in sheet:sheet[k]=[axis[0]+str(i) for i in range(len(sheet[axis]))]
+    return obj
+
 def checkstate(obj,old,role,db):
+    previous={v['id']:v for v in old['sheets']}
     check(isinstance(obj,dict) and set(obj)=={'tasks','docs','sheets'})
     ids={}
     for kind,items in obj.items():
@@ -35,6 +47,16 @@ def checkstate(obj,old,role,db):
             if kind=='sheets':
                 check(isinstance(x['cols'],list) and x['cols'] and all(validstr(c,120) for c in x['cols']))
                 check(isinstance(x['rows'],list) and all(isinstance(r,list) and len(r)==len(x['cols']) and all(isinstance(v,str) for v in r) for r in x['rows']))
+                for key,axis in [('rowIds','rows'),('colIds','cols')]:
+                    prior_sheet=previous.get(x['id'],{})
+                    if key not in x:
+                        check(key not in prior_sheet,409)
+                        continue
+                    keys=x[key]
+                    check(isinstance(keys,list) and len(keys)==len(x[axis]) and all(isinstance(z,str) and re.fullmatch('[a-zA-Z0-9_-]{1,64}',z) for z in keys) and len(set(keys))==len(keys))
+                    if role=='member' and prior_sheet:
+                        prior_keys=prior_sheet.get(key,[axis[0]+str(i) for i in range(len(prior_sheet[axis]))])
+                        check(set(prior_keys)<=set(keys),403)
                 types=x.get('formats',[])
                 check(isinstance(types,list) and len(types)<=len(x['cols']) and all(t in ('number','text','url') for t in types))
                 for r in x['rows']:
@@ -65,7 +87,7 @@ def public(u,full):
     if full:out.update(username=u['username'],pending=u['digest'] is None,expires=u['expires'],last=u['last_login'])
     return out
 class App(BaseHTTPRequestHandler):
-    def send(self,data=None,status=200,kind='application/json',cookie=None):
+    def send(self,data=None,status=200,kind='application/json',cookie=None,extra_headers=None):
         raw=data if isinstance(data,bytes) else json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type',kind)
@@ -74,16 +96,18 @@ class App(BaseHTTPRequestHandler):
         allowed=' '+callback if callback and connector.redirect_ok(callback) else ''
         self.send_header('Content-Security-Policy',Path('editor_policy.txt').read_text() if urlsplit(self.path).path=='/editor.html' else "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
         self.send_header('Content-Length',str(len(raw)))
+        if extra_headers:
+            for k,v in extra_headers.items():self.send_header(k,v)
         if cookie is not None:self.send_header('Set-Cookie','simba='+cookie+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+('28800' if cookie else '0')+('; Secure' if self.external else ''))
         self.end_headers()
         self.wfile.write(raw)
     def log_request(self,code='-',size='-'):
         if urlsplit(self.path).path=='/mcp':
-            print('MCP rpc=%s mode=%s http=%s result=%s'%(getattr(self,'rpc_method','invalid'),getattr(self,'rpc_mode','unknown'),code,getattr(self,'rpc_result','-')),flush=True)
+            print('MCP rpc=%s mode=%s http=%s result=%s target=%s'%(getattr(self,'rpc_method','invalid'),getattr(self,'rpc_mode','unknown'),code,getattr(self,'rpc_result','-'),getattr(self,'rpc_target','unknown')),flush=True)
         else:super().log_request(code,size)
     def handle_api(self):
         try:
-            self.external=self.headers.get('X-Simba-External')=='yes'
+            self.external=self.headers.get('X-Simba-External') in ('yes','simba-ir')
             host=self.headers.get('Host')
             check(host in ('127.0.0.1:'+str(PORT),'localhost:'+str(PORT)),403)
             path=urlsplit(self.path).path
@@ -92,18 +116,18 @@ class App(BaseHTTPRequestHandler):
             data={}
             if self.command!='GET':
                 check(self.headers.get('Origin')==('https://simba.example.invalid' if self.external else 'http://'+host),403)
-                if path in ('/web-voice','/quick-transcribe'):
-                    check(self.command=='POST',404)
+                if path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state'):
+                    check(self.command==('PUT' if path=='/state' else 'POST'),404)
                     jar=SimpleCookie(self.headers.get('Cookie',''))
                     token=sha(jar['simba'].value if 'simba' in jar else '')
                     with connect() as db:
                         check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(50 * 1024 * 1024 if path == '/editor-state' else 4000000 if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
+                check(0<=n<=(50 * 1024 * 1024 if path in ('/editor-state','/native-doc') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
-                if self.command!='GET' and path not in ('/web-voice','/quick-transcribe'): db.execute('SELECT pg_advisory_xact_lock(735126)')
+                if self.command!='GET' and path not in ('/web-voice','/quick-transcribe','/doc-find'): db.execute('SELECT pg_advisory_xact_lock(735126)')
                 self.route(db,data)
         except Bad as e:self.send(None,e.args[0])
         except psycopg.IntegrityError:self.send(None,409)
@@ -112,7 +136,7 @@ class App(BaseHTTPRequestHandler):
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/app.js','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/app.js','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
@@ -145,6 +169,58 @@ class App(BaseHTTPRequestHandler):
         u=db.execute('SELECT users.* FROM users JOIN sessions ON uid=id WHERE token=%s AND sessions.expires>%s AND active=1',(token,now)).fetchone()
         check(u,401)
         role=u['role']
+        if path=='/doc-find':
+            check(self.command=='POST' and role!='guest',403)
+            q=d.get('q');check(validstr(q,120))
+            allowed={str(p['id']) for p in sync.project_list(db,u)}|{''}
+            db.execute("SET LOCAL statement_timeout='2s'")
+            rows=db.execute('''SELECT s.doc FROM document_search s JOIN entities e ON e.id=s.doc AND e.kind='docs'
+               LEFT JOIN native_doc_blocks n ON n.doc=s.doc LEFT JOIN editor_documents l ON l.doc=s.doc
+               WHERE coalesce(e.payload->>'project','')=ANY(%s) AND ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
+               AND strpos(lower(translate(s.content,'يك','یک')),lower(translate(%s,'يك','یک')))>0 LIMIT 15''',(list(allowed),q.strip())).fetchall()
+            return self.send(dict(ids=[x['doc'] for x in rows]))
+        if path=='/rule-history':
+            check(self.command=='POST' and role in ('owner','admin','manager'),403)
+            pid=int(d['pid'])
+            check(any(p['id']==pid and (role!='manager' or p['created_by']==u['id']) for p in sync.project_list(db,u)),403)
+            rows=db.execute('SELECT kind,ts,actor,task,detail FROM project_rule_runs WHERE project=%s ORDER BY id DESC LIMIT 30',(pid,)).fetchall()
+            return self.send(dict(runs=rows))
+        if path=='/assistant-memory':
+            if self.command=='GET':return self.send(bridge.context_settings(db,u['id']))
+            check(self.command=='POST' and set(d)=={'depth','seconds','reset'})
+            depth,seconds=d['depth'],d['seconds']
+            check(type(depth)==type(seconds)==int and type(d['reset'])==bool and 0<=depth<=16 and 0<=seconds<=86400)
+            cutoff=int(time.time()) if d['reset'] or depth==0 else 0
+            db.execute('''INSERT INTO simba_context_settings(uid,depth,seconds,since_ts) VALUES(%s,%s,%s,%s)
+                ON CONFLICT(uid) DO UPDATE SET depth=excluded.depth,seconds=excluded.seconds,
+                since_ts=greatest(simba_context_settings.since_ts,excluded.since_ts)''',(u['id'],depth,seconds,cutoff))
+            db.commit()
+            return self.send(dict(ok=True))
+        if path=='/connection-status':
+            check(self.command=='GET',405)
+            rows=db.execute("SELECT left(h.id,4) AS event,h.client LIKE 'ir.%%' AS current_domain,h.expires FROM simba_hooks h WHERE h.uid=%s AND "+bridge.ACTIVE+' AND '+bridge.PRIMARY_ROUTE,(u['id'],)).fetchall()
+            connected=db.execute("SELECT EXISTS(SELECT 1 FROM grants WHERE uid=%s AND left(client,3)='ir.' AND kind IN ('access','refresh_token') AND expires>extract(epoch from now())) AS ok",(u['id'],)).fetchone()['ok']
+            recent=db.execute('''SELECT DISTINCT ON (left(h.id,4)) left(h.id,4) AS event,
+                CASE WHEN left(h.client,3)='ir.' THEN 'simba.example.invalid' WHEN left(h.client,6)='simba.' THEN 'example.invalid' ELSE 'IP' END AS domain,
+                d.created,d.state FROM simba_hooks h JOIN simba_dispatch d ON d.hook=h.id
+                WHERE h.uid=%s AND d.created>extract(epoch FROM now())-86400
+                ORDER BY left(h.id,4),d.created DESC,d.id DESC''',(u['id'],)).fetchall()
+            return self.send(dict(connected=connected,recent=recent,subscriptions=[dict(event=x['event'],current=x['current_domain'],expires=int(x['expires'])) for x in rows]))
+        if path=='/disk-summary':
+            check(role in ('owner','admin') and self.command=='GET',403)
+            import disk_metrics
+            return self.send(disk_metrics.read(db))
+        if path=='/remove-member':
+            check(role in ('owner','admin','manager') and self.command=='POST',403)
+            pid=int(d['project']);member=int(d['uid'])
+            p=db.execute('SELECT * FROM projects WHERE id=%s AND restricted FOR UPDATE',(pid,)).fetchone()
+            check(p and (role in ('owner','admin') or p['created_by']==u['id']) and p['created_by']!=member,403)
+            check(not db.execute("SELECT id FROM task_index WHERE project=%s AND assignee=%s LIMIT 1",(pid,member)).fetchone(),409)
+            check(db.execute('DELETE FROM project_members WHERE project=%s AND uid=%s',(pid,member)).rowcount,404)
+            db.execute("INSERT INTO simba_project_audit(project,actor,member,event,ts) VALUES(%s,%s,%s,'removed',%s)",(pid,u['id'],member,int(time.time())))
+            db.execute('UPDATE workspace SET rev=rev+1 WHERE id=1')
+            db.commit()
+            return self.send(dict(ok=True))
         if path=='/quick-assist':
             check(self.command=='POST',404)
             out,status=quick_assist.submit(db,u,d)
@@ -162,6 +238,21 @@ class App(BaseHTTPRequestHandler):
             result,status=web_voice.transcribe_only(db,u,d)
             db.commit()
             return self.send(result,status)
+        if path=='/voice-media':
+            check(self.command=='GET',404)
+            from urllib.parse import parse_qs
+            eid=parse_qs(urlsplit(self.path).query).get('id',[''])[0]
+            check(re.fullmatch('[0-9]{1,18}',eid),404)
+            a=web_voice.get(db,u['id'],int(eid));check(a,404)
+            raw=bytes(a['body']);headers={'Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'}
+            rng=self.headers.get('Range','')
+            if rng:
+                m=re.fullmatch(r'bytes=(\d*)-(\d*)',rng)
+                if not m or not any(m.groups()):return self.send(b'',416,a['mime'],extra_headers={'Content-Range':f'bytes */{len(raw)}'})
+                lo=int(m[1]) if m[1] else max(0,len(raw)-int(m[2]));hi=min(len(raw)-1,int(m[2])) if m[1] and m[2] else len(raw)-1
+                if lo>hi or lo>=len(raw):return self.send(b'',416,a['mime'],extra_headers={'Content-Range':f'bytes */{len(raw)}'})
+                headers['Content-Range']=f'bytes {lo}-{hi}/{len(raw)}';return self.send(raw[lo:hi+1],206,a['mime'],extra_headers=headers)
+            return self.send(raw,200,a['mime'],extra_headers=headers)
         if path=='/web-voice':
             check(self.command=='POST',404)
             result,status=web_voice.handle(db,u,d)
@@ -178,7 +269,7 @@ class App(BaseHTTPRequestHandler):
             out=profile_avatar.save(db,u,d)
             db.commit()
             return self.send(out)
-        if path in ('/editor.html','/editor-state'):
+        if path in ('/editor.html','/editor-state','/native-doc','/document-history'):
             from urllib.parse import parse_qs
             doc_id=parse_qs(urlsplit(self.path).query).get('id',[''])[0]
             check(role!='guest',403)
@@ -186,9 +277,25 @@ class App(BaseHTTPRequestHandler):
             check(row,404)
             doc=row['payload']
             check(sync.visible({'docs':[doc]},sync.project_list(db,u))['docs'],403)
+            if path=='/document-history':
+                check(self.command=='GET' and role in ('owner','admin'),403)
+                rows=db.execute('''SELECT id,title,source,rev,ts,replaced_by,left(content,500) AS preview,
+                        coalesce(jsonb_array_length(blocks),0) AS block_count FROM simba_document_history
+                        WHERE doc=%s AND project=%s ORDER BY id DESC LIMIT 25''',(doc_id,doc.get('project',''))).fetchall()
+                return self.send(dict(rows=rows))
+            if path=='/native-doc':
+                if self.command=='GET':return self.send(native_docs.get(db,doc))
+                check(self.command=='POST' and role in ('member','manager','owner','admin'),403)
+                native_docs.archive(db,doc,u['id'])
+                out=native_docs.save(db,doc,d,check)
+                db.execute("INSERT INTO document_search VALUES(%s,'native',%s,%s) ON CONFLICT(doc) DO UPDATE SET source=excluded.source,rev=excluded.rev,content=excluded.content",(doc_id,out['rev'],d['plain']))
+                db.commit();return self.send(out)
             if path=='/editor.html':
                 check(self.command=='GET' and role in ('member','manager','owner','admin'),403)
+                if db.execute('SELECT 1 FROM native_doc_blocks WHERE doc=%s',(doc_id,)).fetchone():
+                    return self.send(b'',303,'text/plain',extra_headers={'Location':'/#document='+doc_id})
                 return self.send(Path('editor.html').read_bytes(),200,'text/html; charset=utf-8')
+            check(not db.execute('SELECT 1 FROM native_doc_blocks WHERE doc=%s',(doc_id,)).fetchone(),409)
             current=db.execute('SELECT rev,blocks FROM editor_documents WHERE doc=%s',(doc_id,)).fetchone()
             rev=current['rev'] if current else 0
             if self.command=='GET':
@@ -197,7 +304,9 @@ class App(BaseHTTPRequestHandler):
             check(d.get('rev')==rev,409)
             check(isinstance(d.get('blocks'),list) and len(d['blocks'])<=5000 and isinstance(d.get('plain'),str))
             check(all(isinstance(x,dict) and x.get('type') in ('title','paragraph','list','code','table','image','file','divider','powered') for x in d['blocks']))
+            native_docs.archive(db,doc,u['id'])
             db.execute('INSERT INTO editor_documents VALUES(%s,%s,%s::jsonb) ON CONFLICT(doc) DO UPDATE SET rev=excluded.rev,blocks=excluded.blocks',(doc_id,rev+1,json.dumps(d['blocks'],ensure_ascii=False)))
+            db.execute("INSERT INTO document_search VALUES(%s,'legacy',%s,%s) ON CONFLICT(doc) DO UPDATE SET source=excluded.source,rev=excluded.rev,content=excluded.content",(doc_id,rev+1,d['plain']))
             ws=db.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
             obj=json.loads(ws['body'])
             next(x for x in obj['docs'] if x['id']==doc_id)['body']=d['plain'][:50000]
@@ -215,6 +324,11 @@ class App(BaseHTTPRequestHandler):
             db.commit()
             return self.send({})
         manage=role in ('owner','admin')
+        if self.command=='GET' and path=='/chat-history':
+            from urllib.parse import parse_qs
+            before=parse_qs(urlsplit(self.path).query).get('before',[''])[0]
+            check(re.fullmatch('[0-9]{1,18}',before) and int(before)>0,400)
+            return self.send(sync.chat_page(db,u['id'],int(before)))
         if (self.command=='GET' and path=='/feed') or (self.command=='POST' and path in ('/seen','/retry','/pair','/unlink','/cancel','/read','/message','/ai-key','/bot','/reminder')):
             out=sync.handle(db,u,path,d,check)
             db.commit()
@@ -222,7 +336,10 @@ class App(BaseHTTPRequestHandler):
         if self.command=='GET' and path=='/state':
             rev,body=db.execute('SELECT rev,value::text AS body FROM workspace CROSS JOIN normalized_workspace WHERE id=1').fetchone().values()
             projects=sync.project_list(db,u)
-            obj=sync.visible(json.loads(body),projects)
+            for project in projects:
+                if project['restricted'] and (manage or project['created_by']==u['id']):
+                    project['members']=[row['uid'] for row in db.execute('SELECT uid FROM project_members WHERE project=%s',(project['id'],))]
+            obj=with_keys(sync.visible(json.loads(body),projects))
             if role=='guest':
                 obj=dict(tasks=[dict(t,sheet='',doc='',project='') for t in obj['tasks'] if t.get('uid')==u['id']],docs=[],sheets=[])
             people=[public(x,manage) for x in db.execute('SELECT * FROM users ORDER BY id') if manage or (x['active'] and role!='guest') or x['id']==u['id']]
@@ -233,6 +350,23 @@ class App(BaseHTTPRequestHandler):
             check(role in ('owner','admin','manager','member'),403)
             rev,old=db.execute('SELECT rev,body FROM workspace WHERE id=1 FOR UPDATE').fetchone().values()
             check(rev==int(self.headers['If-Match']),409)
+            if set(d)=={'changes'}:
+                current=with_keys(sync.visible(json.loads(old),sync.project_list(db,u)))
+                check(isinstance(d['changes'],list) and 1<=len(d['changes'])<=500)
+                lookup={k:{x['id']:x for x in rows} for k,rows in current.items()}
+                for item in d['changes']:
+                    check(isinstance(item,dict) and isinstance(item['id'],str) and item['kind'] in current)
+                    row=lookup[item['kind']].get(item['id'])
+                    check(row is not None,409)
+                    if 'cells' in item:
+                        check(item['kind']=='sheets' and isinstance(item['cells'],list))
+                        for y,x,v in item['cells']:
+                            check(type(y)==type(x)==int and 0<=y<len(row['rows']) and 0<=x<len(row['cols']) and isinstance(v,str))
+                            row['rows'][y][x]=v
+                    else:
+                        check(isinstance(item['value'],dict) and item['value']['id']==row['id'])
+                        row.clear();row.update(item['value'])
+                d=current
             check(sync.merge_visible(db,u,json.loads(old),d),403)
             checkstate(d,json.loads(old),role,db)
             sync.changed(db,json.loads(old),d,u['id'])
@@ -245,6 +379,7 @@ class App(BaseHTTPRequestHandler):
             project=db.execute('SELECT created_by,restricted FROM projects WHERE id=%s FOR UPDATE',(int(d['pid']),)).fetchone()
             check(project and (manage or project['created_by']==u['id']),403)
             db.execute('UPDATE projects SET notify_done=%s,promote=%s WHERE id=%s',(d['notify']=='yes',d['promote']=='yes',int(d['pid'])))
+            sync.log_rule(db,d['pid'],'config',u['id'],'اعلان سازنده '+('فعال' if d['notify']=='yes' else 'غیرفعال')+' · ارتقای اولویت '+('فعال' if d['promote']=='yes' else 'غیرفعال'))
             if project['restricted']:
                 for key in d:
                     if key.startswith('pm_'):
@@ -333,7 +468,7 @@ class App(BaseHTTPRequestHandler):
         db.commit()
         self.send(out)
 if not os.getenv('SIMBA_DB'):threading.Thread(target=sync.worker,args=(connect,),daemon=True).start()
-if not os.getenv('SIMBA_DB'):threading.Thread(target=flow.worker,args=(connect,),daemon=True).start()
+if not os.getenv('SIMBA_DB'):threading.Thread(target=team_ai.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=bridge.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=phone.worker,args=(connect,),daemon=True).start()
 ThreadingHTTPServer(('127.0.0.1',PORT),App).serve_forever()

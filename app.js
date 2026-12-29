@@ -52,14 +52,14 @@ const stamp=t=>near(tehranDay(t))+'، '+clock(t)
 /* ========== وضعیت برنامه ========== */
 const ROLES={owner:'مالک',admin:'مدیر',manager:'سرپرست',member:'عضو',viewer:'مشاهده‌گر',guest:'مهمان'}
 const RIGHTS={owner:'مدیریت کامل تیم، مدیران و اتصال ربات',admin:'مدیریت اعضای عادی و همهٔ محتوا',manager:'افزودن، ویرایش و حذف محتوا',member:'ایجاد و ویرایش محتوا، بدون حذف',viewer:'فقط مشاهدهٔ محتوا',guest:'فقط مشاهدهٔ وظایف ارجاع‌شده به خودش'}
-const PAGES={home:['امروز','sun'],projects:['پروژه‌ها','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['شیت‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
+const PAGES={disk:['فضای ذخیره‌سازی','table'],home:['امروز','sun'],projects:['پروژه‌ها','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['شیت‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
 const STATES=['برای انجام','در حال انجام','انجام شده'],LEVELS=['عادی','مهم','فوری']
 const TYPES={text:'متن (تشخیص خودکار)',number:'عدد',url:'پیوند'} // فقط همین سه قالب را سرور می‌پذیرد
-let me,people=[],projects=[],db,base,rev,write,del,manage,page='home',feed={notes:[],chat:[],pending:[]}
+let me,people=[],projects=[],db,base,rev,write,del,manage,page='home',feed={notes:[],chat:[],pending:[],menu:[]}
 let boardOrder='due'
 let lastUid=0,pending=[],flushing=false,down=false,later=false,toastTimer,tick=0
 const S={project:'',view:'board',quick:'all',owner:'',q:'',day:today(),week:today(),peek:'',sheet:'',sort:{},cell:null,cq:'',rows:200,doc:'',edit:false,note:'all',tab:'look',ctx:{},just:''}
-const allowed=k=>PAGES[k]&&!(me.role==='guest'&&['projects','sheets','docs','team'].includes(k))
+const allowed=k=>PAGES[k]&&(k!=='disk'||manage)&&!(me.role==='guest'&&['projects','sheets','docs','team'].includes(k))
 const find=(d,k,id)=>d[k].find(x=>x.id===id),task=id=>find(db,'tasks',id)
 const project=id=>projects.find(p=>String(p.id)===String(id||'')),projectList=()=>[['','بدون پروژه'],...projects.map(p=>[p.id,p.title])]
 // گام‌ها در فیلد متنی steps، هر مورد یک خط؛ مورد انجام‌شده با [x] شروع می‌شود
@@ -109,6 +109,23 @@ function commit(mut,msg,undo){
  if(mut(db)===false)return
  pending.push(mut);render();if(msg)toast(msg,undo);flush()
 }
+function delta(a,b){
+ const changes=[]
+ for(const k of ['tasks','sheets','docs']){
+  if(a[k].length!==b[k].length)return b
+  for(let i=0;i<b[k].length;i++){
+   const prev=a[k][i],value=b[k][i],id=value.id
+   if(prev.id!==id)return b
+   if(JSON.stringify(prev)===JSON.stringify(value))continue
+   if(k==='sheets'&&prev.rows.length===value.rows.length&&JSON.stringify({...prev,rows:null})===JSON.stringify({...value,rows:null})){
+    const cells=[]
+    value.rows.forEach((row,y)=>row.forEach((v,x)=>{if(prev.rows[y][x]!==v)cells.push([y,x,v])}))
+    changes.push({kind:k,id,cells})
+   }else changes.push({kind:k,id,value})
+  }
+ }
+ return changes.length&&changes.length<=500?{changes}:b
+}
 async function flush(){
  if(flushing||!pending.length)return
  flushing=true;let tries=0
@@ -116,7 +133,7 @@ async function flush(){
   while(pending.length){
    const next=structuredClone(base)
    try{
-    if(pending[0](next)!==false){const r=await api('/state',next,'PUT');base=next;rev=r.rev}
+    if(pending[0](next)!==false){const r=await api('/state',delta(base,next),'PUT');base=next;rev=r.rev}
     pending.shift();tries=0
     // قاعدهٔ «ارتقای اولویت» روی سرور اجرا می‌شود؛ نتیجه‌اش را قبل از ذخیرهٔ بعدی می‌گیریم
     if(projects.some(p=>p.promote))try{await pull();render()}catch{}
@@ -131,17 +148,31 @@ async function flush(){
  }catch(e){setTimeout(flush,6000)}finally{flushing=false}
 }
 addEventListener('beforeunload',e=>{if(pending.length)e.preventDefault()})
+let chatPages={uid:null,expanded:false,more:false,loading:false,error:false};
+const chatIds=rows=>rows.filter(x=>Number.isSafeInteger(x.id)&&x.id>0);
+function mergeChatRows(rows){const byId=new Map();for(const x of chatIds(rows))byId.set(x.id,x);return [...byId.values()].sort((a,b)=>a.id-b.id)}
+function chatFeed(f){if(chatPages.uid!==me?.id)chatPages={uid:me?.id,expanded:false,more:false,loading:false,error:false};const recent=chatIds(f.chat||[]);if(chatPages.expanded){const cutoff=recent[0]?.id??Infinity;const older=chatIds(feed.chat||[]).filter(x=>x.id<cutoff&&!x.ephemeral);f.chat=mergeChatRows([...older,...recent])}else chatPages.more=!!f.chat_more;return f}
+function chatAnchor(h){if(!h)return null;const top=h.getBoundingClientRect().top,el=[...h.querySelectorAll('[data-msg-id]')].find(x=>x.getBoundingClientRect().bottom>=top);return {id:el?.dataset.msgId,offset:el?el.getBoundingClientRect().top-top:0,top:h.scrollTop,stick:h.scrollHeight-h.scrollTop-h.clientHeight<80}}
+function restoreChat(h,a){if(!h||!a)return;if(a.stick){h.scrollTop=h.scrollHeight;return}const el=a.id?h.querySelector('[data-msg-id="'+CSS.escape(a.id)+'"]'):null;if(el)h.scrollTop+=el.getBoundingClientRect().top-h.getBoundingClientRect().top-a.offset;else h.scrollTop=a.top}
+async function loadOlderChat(){if(!me||page!=='chat'||!chatPages.more||chatPages.loading)return;const before=chatIds(feed.chat||[])[0]?.id;if(!before)return;const uid=me.id,state=chatPages;state.expanded=true;state.loading=true;state.error=false;live(true);try{const p=await api('/chat-history?before='+encodeURIComponent(before));if(chatPages!==state||me?.id!==uid)return;feed.chat=mergeChatRows([...(p.messages||[]),...feed.chat]);state.more=!!p.has_more}catch(e){state.error=true}finally{state.loading=false;if(chatPages===state&&page==='chat')live(true)}}
+function chatHints(){return (Array.isArray(feed.menu)?feed.menu.flat():[]).filter(x=>typeof x==='string').map(x=>btn('say:'+x,esc(x))).join('')}
 async function load(){
  await pull();if(await drafts(me.id))await pull()
- theme();remember();feed=await api('/feed')
+ theme();remember();feed=chatFeed(await api('/feed'))
+ const deepDoc=location.hash.match(/^#document=([a-zA-Z0-9_-]{1,64})$/)
+ if(deepDoc&&find(db,'docs',deepDoc[1])){page='docs';S.doc=deepDoc[1]}
  if(!allowed(page))page='home'
  shell();render(true);flush()
+ if(/^#alert=[0-9]+$/.test(location.hash))openAlert(location.hash.slice(7))
+ const deep=location.hash.match(/^#task=([a-zA-Z0-9_-]{1,64})$/)
+ if(deep){if(task(deep[1]))openPeek(deep[1]);else toast('این کار در دسترس نیست.',null,true)}
 }
 async function poll(){
  if(!me||document.hidden)return
  const f=await api('/feed');if(!me)return
  const notesChanged=JSON.stringify(f.notes)!==JSON.stringify(feed.notes)
- const linked=f.linked!==feed.linked,dates=JSON.stringify(f.pending)!==JSON.stringify(feed.pending);feed=f
+ const menuChanged=JSON.stringify(f.menu)!==JSON.stringify(feed.menu),linked=f.linked!==feed.linked,dates=JSON.stringify(f.pending)!==JSON.stringify(feed.pending);feed=chatFeed(f)
+ if(menuChanged&&page==='chat'&&$('#chat-hints'))$('#chat-hints').innerHTML=chatHints()
  if(linked&&f.linked&&$('#baleLink')){modal.close();toast('حساب بله متصل شد')}
  if(++tick%4===0&&!pending.length&&await pull()){remember();render()}
  else if(linked||dates||notesChanged&&['alerts','home'].includes(page))render()
@@ -189,7 +220,7 @@ function login(note=''){
 const nav=k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'','data-nav="'+k+'"')
 function shell(){
  root.innerHTML=`<div class="app"><aside class="side">${brand}${write?btn('new','کار جدید','plus','primary'):''}<button type="button" class="find" data-act="palette">${icon('search')}جست‌وجو<kbd dir="ltr">Ctrl K</kbd></button>
- <nav aria-label="منوی اصلی" style="display:grid;gap:2px">${['home','tasks','projects','calendar','sheets','docs','alerts','chat'].filter(allowed).map(nav).join('')}</nav><div class="gap"></div>${['team','prefs'].filter(allowed).map(nav).join('')}
+ <nav aria-label="منوی اصلی" style="display:grid;gap:2px">${['home','tasks','projects','calendar','sheets','docs','alerts','chat'].filter(allowed).map(nav).join('')}</nav><div class="gap"></div>${['team','disk','prefs'].filter(allowed).map(nav).join('')}
  <button type="button" class="meb" data-act="account">${avatar(me.name,me.id)}<span>${esc(me.name)}<br><small>${ROLES[me.role]}</small></span></button></aside>
  <main><div id="view"></div></main></div><aside id="peek" tabindex="-1" aria-label="جزئیات کار"></aside>
  <nav class="dock" aria-label="دسترسی سریع">${nav('home')}${nav('tasks')}${write?ibtn('new','کار جدید','plus','primary'):nav('alerts')}${nav('calendar')}${btn('more','بیشتر','more')}</nav>`
@@ -211,13 +242,17 @@ function keepFocus(box,draw){
 }
 function render(force){
  const v=$('#view');if(!me||!v)return
+ if(page==='chat'&&window.SimbaWebVoice?.active()){later=true;return}
+ if(page!=='chat')window.SimbaWebVoice?.cancel();
+ if(page==='docs'&&window.SimbaNativeDocs?.active(S.doc)&&$('#native-doc-holder')){later=true;return}
  if(!force&&(down||typing(v)||window.SimbaKanban?.active())){later=true;return}
  later=false
- const same=v.dataset.page===page,rects=new Map(),lanes=$('.lanes',v)?.scrollLeft,grid=$('.grid',v),gp=grid&&[grid.scrollLeft,grid.scrollTop]
+ const same=v.dataset.page===page,oldChat=same&&page==='chat'?chatAnchor($('#history')):null,rects=new Map(),lanes=$('.lanes',v)?.scrollLeft,grid=$('.grid',v),gp=grid&&[grid.scrollLeft,grid.scrollTop]
  if(same)$$('[data-flip]',v).forEach(e=>rects.set(e.dataset.flip,e.getBoundingClientRect()))
  window.SimbaKanban?.destroy();
  window.SimbaProjectCharts?.destroy();
  keepFocus(v,()=>{v.innerHTML=VIEW[page]();v.dataset.page=page})
+ if(page==='disk')drawDisk(v);
  if(page==='projects')window.SimbaProjectCharts?.draw(v,window.SimbaProjectCharts.data(db.tasks,people),STATES);
  if(page==='tasks'&&S.view==='board'&&write)window.SimbaKanban?.init(v,boardOrder==='manual',({id,state,prev,next,manual})=>{
   const t=task(id);if(!t)return render(true);
@@ -231,11 +266,12 @@ function render(force){
   const r=e.getBoundingClientRect(),x=o.left-r.left,y=o.top-r.top
   if(x||y)e.animate([{transform:`translate(${x}px,${y}px)`},{transform:'none'}],{duration:260,easing:'cubic-bezier(.2,.8,.2,1)'})
  })
- S.just='';live(true);drawPeek();paintNav()
+ S.just='';live(true);if(oldChat)restoreChat($('#history'),oldChat);drawPeek();paintNav();window.SimbaDecor3D?.mount(v,page);if(page==='docs'&&S.doc)window.SimbaNativeDocs?.mount($('#native-doc-holder'),{id:S.doc,editing:S.edit&&write,onSaved:async()=>{await pull();remember()}});else window.SimbaNativeDocs?.detach()
 }
 document.addEventListener('focusout',()=>setTimeout(()=>later&&render(),0))
 function go(p,push=true){
  if(!me||!allowed(p))return
+ if(page==='docs'&&p!=='docs'&&window.SimbaNativeDocs?.active(S.doc)){window.SimbaNativeDocs.finish().then(ok=>{if(ok)go(p,push)});return}
  if(modal.open)modal.close();closePeek();page=p;S.q='';S.edit=false;S.cell=null
  if(push)try{history.pushState(null,'','#'+p)}catch{}
  scrollTo(0,0);render(true)
@@ -266,6 +302,7 @@ function week(act,sel){
 
 /* ========== صفحه‌ها ========== */
 const VIEW={
+ disk(){return headerDisk()},
 home(){
  const n=today(),selected=S.homeDay||n,all=S.homeAll&&me.role!=='guest',mine=db.tasks.filter(t=>(all||t.uid===me.id)&&t.state!==2).sort(byDue)
  const over=mine.filter(late),now=mine.filter(t=>t.due===n),next=mine.filter(t=>t.due>n),free=mine.filter(t=>!t.due),orphans=db.tasks.filter(t=>!t.uid&&!t.owner&&t.state!==2)
@@ -318,8 +355,7 @@ docs(){
  const a=db.docs.filter(d=>has(d.title)||has(d.body)),d=find(db,'docs',S.doc)||a[0];S.doc=d?.id||''
  const list=`<nav aria-label="فهرست اسناد">${search('جست‌وجو در اسناد')}${a.map(x=>btn('doc:'+x.id,esc(x.title),'doc','',x===d?'aria-current="true"':'')).join('')}${a.length?'':'<small>سندی پیدا نشد.</small>'}</nav>`
  if(!d)return head('اسناد')+empty('هنوز سندی نیست. از یک صورت‌جلسه یا راهنمای کوتاه شروع کنید.',write?btn('docnew','سند جدید','plus','primary'):'')
- const tools=[['## ','تیتر'],['- ','فهرست'],['- [ ] ','چک‌لیست'],['> ','نقل‌قول'],['**','پررنگ']]
- return head('اسناد','',write?btn('docnew','سند جدید','plus','primary'):'')+`<div class="library">${list}<article class="doc">${S.edit?`<input class="title" id="doctitle" aria-label="عنوان سند" maxlength="300" value="${esc(d.title)}"><div class="tools">${btn('blocks8','بلوک‌ها','doc')}${tools.map(([k,t])=>`<button type="button" data-md="${k}">${t}</button>`).join('')}<span class="gap"></span>${btn('docedit','پایان ویرایش','check','primary')}</div><textarea id="docbody" dir="auto" aria-label="متن سند" placeholder="بنویسید…">${esc(d.body)}</textarea>`:`<div class="row"><h1>${esc(d.title)}</h1><span class="line">${write?btn('fullEditor','ویرایشگر بلوکی','pencil','primary')+btn('renameFull','تغییر عنوان','pencil','flat'):''}${del?ibtn('del:docs:'+d.id,'حذف سند','trash'):''}</span></div>${write&&projects.length?`<label class="line" style="margin:.4rem 0"><small>پروژه</small><select id="docproject" style="width:auto">${opts(projectList(),d.project)}</select></label>`:''}<div class="prose">${prose(d.body)}</div>`}${linked('doc',d.id)}</article></div>`
+ return head('اسناد','',write?btn('docnew','سند جدید','plus','primary'):'')+`<div class="library">${list}<article class="doc native-document"><div class="row doc-native-head">${S.edit?`<input class="title" id="native-doc-title" aria-label="عنوان سند" maxlength="300" value="${esc(d.title)}">`:`<h1>${esc(d.title)}</h1>`}<span class="line">${write?btn('docedit',S.edit?'پایان ویرایش':'ویرایش',S.edit?'check':'pencil','primary'):''}${write&&!S.edit?btn('originaldoc:'+d.id,'ویرایشگر کامل','','line-btn'):''}${manage&&!S.edit?btn('dochistory:'+d.id,'تاریخچه','','line-btn'):''}${del&&!S.edit?ibtn('del:docs:'+d.id,'حذف سند','trash'):''}</span></div>${write&&projects.length?`<label class="line doc-native-project"><small>پروژه</small><select id="docproject" style="width:auto">${opts(projectList(),d.project)}</select></label>`:''}<div id="native-doc-holder" class="native-doc-holder" aria-live="off"><p class="muted">در حال بارگذاری سند…</p></div><div class="native-doc-status" role="status" aria-live="polite"></div>${linked('doc',d.id)}</article></div>`
 },
 alerts(){
  const p=feed.pending,n=feed.notes.filter(x=>S.note==='all'||!x.seen),unread=feed.notes.some(x=>!x.seen)
@@ -327,10 +363,12 @@ alerts(){
  const item=x=>`<div class="note ${x.seen?'':'new'}"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)}${st[x.status]?' · '+st[x.status]:''}</small></div><div class="line">${x.task&&task(x.task)?btn('opennote:'+x.id+':'+x.task,'باز کردن','','line-btn'):''}${btn('snooze:'+x.id,'یک ساعت بعد')}${x.status==='failed'&&!x.task&&feed.linked?btn('retry:'+x.id,'ارسال دوباره'):''}${x.seen?'':ibtn('seen:'+x.id,'خواندم','check')}</div></div>`
  return `<div class="narrow">${head('صندوق','',btn('reminder','یادآوری جدید','plus','primary'))}${p.length?`<section class="group"><h2>یادآوری‌های پیش رو <small>${num(p.length)}</small></h2>${p.map(x=>`<div class="note"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${{1:'هر روز',7:'هر هفته'}[x.period]||'یک‌بار'}</small></div>${x.personal?btn('cancel:'+x.id,'لغو'):''}</div>`).join('')}</section>`:''}<div class="bar">${seg('نمایش',[['note:all','همه',S.note==='all'],['note:new','خوانده‌نشده',S.note==='new']])}<span class="push">${unread?btn('read','همه را خواندم','check'):''}</span></div>${n.map(item).join('')||empty(S.note==='new'?'همه را خوانده‌اید.':'ارجاع‌ها، تغییر وضعیت‌ها و یادآوری‌ها اینجا می‌آیند.')}</div>`
 },
-chat(){
- const own=me.role==='owner'?btn('aikey','کلید هوش مصنوعی')+btn('bot','ربات تیم'):''
- return `<div class="narrow">${head('دستیار',feed.linked?'این گفت‌وگو با ربات بله همگام است.':'از کارها بپرسید یا با یک جمله کار بسازید.',own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):''))}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints">${['کارهای من','امروز','فردا','عقب افتاده','خلاصه','گزارش پروژه‌ها','یادآوری‌ها','اتصال ChatGPT'].map(x=>btn('say:'+x,x)).join('')}</div><form id="message">${ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')}<textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form>${feed.voiceEnabled?'<small>🎙️ تبدیل صوت آفلاین فعال است.</small>':feed.messageEnabled?'<small>گفت‌وگوی متنی فعال است؛ برای ویس اشتراک صوت را برقرار کنید.</small>':''}</div>`
-},
+ chat(){
+  const own=me.role==='owner'?btn('aikey','کلید هوش مصنوعی')+btn('bot','ربات تیم'):''
+  const controls=own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):'')
+  const compact=controls?'<details class="chat-top-menu"><summary aria-label="تنظیمات دستیار" title="تنظیمات دستیار">'+icon('more')+'</summary><div class="chat-top-panel">'+controls+'</div></details>':''
+  return `<div class="narrow chat-screen ${S.chatQuick?'chat-quick-open':''}">${head('دستیار',feed.team_ai?'دستیار تیمی · ارسال متن به OpenAI':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها','<div class="chat-desktop-actions line">'+controls+'</div>'+compact)}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></div>`
+ },
 team(){
  const a=people.filter(p=>has(p.name)||has(p.username)||has(ROLES[p.role]))
  const st=p=>!p.active?'غیرفعال':!p.pending?'فعال':p.expires>Date.now()/1000?'منتظر پذیرش دعوت':'دعوت منقضی شده'
@@ -341,9 +379,10 @@ prefs(){
  const colors=[['iris','بنفش','#5b3fa8'],['teal','فیروزه‌ای','#00727f'],['amber','زعفرانی','#a14a00'],['sea','یشمی','#0f5c53'],['blue','لاجوردی','#2b4c9b'],['rose','ارغوانی','#9b2c5e']]
  const fonts=[['vazir','وزیرمتن'],['estedad','استعداد'],['pinar','پینار'],['sahel','ساحل'],['shabnam','شبنم'],['noto','نوتو'],['system','قلم دستگاه']]
  const look=()=>setting('حالت نمایش','',seg('حالت نمایش',[['light','روشن'],['dark','تاریک'],['system','مثل دستگاه']].map(([v,t])=>['pref:theme:'+v,t,me.theme===v])))+setting('رنگ اصلی','',`<div class="line" style="gap:.9rem">${colors.map(([v,t,c])=>`<button type="button" class="sw" style="--c:${c}" data-act="pref:accent:${v}" aria-pressed="${me.accent===v}" aria-label="${t}" title="${t}">${icon('check')}</button>`).join('')}</div>`)+setting('قلم','',`<select id="font" aria-label="قلم">${opts(fonts,me.font)}</select>`)+setting('اندازهٔ متن',num(me.size)+' پیکسل',`<span class="line">${btn('pref:size:'+Math.max(13,me.size-1),'کوچک‌تر','','line-btn')}${btn('pref:size:'+Math.min(21,me.size+1),'بزرگ‌تر','','line-btn')}</span>`)
+ const decor=()=>setting('جلوه‌های سه‌بعدی','فقط ظاهر؛ در این دستگاه',btn('decor-toggle',window.SimbaDecor3D?.enabled()?'خاموش کردن':'روشن کردن','','line-btn'))
  const profile=()=>`<div class="profile-picture-row">${avatar(me.name,me.id)}<div class="profile-picture-actions"><b>عکس پروفایل</b><div class="line">${btn('avatarpick',me.avatar?'تغییر عکس':'انتخاب عکس','pencil','line-btn')}${me.avatar?btn('avatarremove','حذف عکس','trash','danger'):''}</div><small>عکس برای اعضای مجاز تیم نمایش داده می‌شود.</small></div></div><form id="profile" class="stack" style="max-width:420px;padding-top:1rem">${field('نام نمایشی','name',me.name,'required maxlength="60"')}<details><summary>تغییر رمز عبور</summary><div class="stack" style="padding-top:.8rem">${field('رمز فعلی','old','','type="password" dir="ltr" autocomplete="current-password"')}${field('رمز جدید (دست‌کم ۱۲ کاراکتر)','password','','type="password" dir="ltr" minlength="12" maxlength="128" autocomplete="new-password"')}</div></details><div class="line"><button class="primary">ذخیرهٔ حساب</button>${btn('logout','خروج از حساب','exit','danger')}</div></form>`
- const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('ChatGPT و Codex','خواندن و ثبت کارها با مجوز حساب شما.',btn('plugin','راهنمای اتصال','','line-btn'))+setting('لغو دسترسی‌ها','همهٔ مجوزهای ChatGPT و Codex باطل می‌شوند.',btn('disconnect','لغو همه','','danger'))
- return `<div class="narrow">${head('تنظیمات')}<div class="tabs">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>btn('tab:'+k,t,'','',S.tab===k?'aria-current="true"':'')).join('')}</div>${({look,profile,device:devicePanel,links})[S.tab]()}</div>`
+ const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('ChatGPT و Codex','خواندن و ثبت کارها با مجوز حساب شما.',btn('plugin','وضعیت و اتصال','','line-btn'))+setting('حافظهٔ دستیار','تعداد پیام‌های قبلی و زمان استفاده از آن‌ها',btn('memory','مدیریت حافظه','','line-btn'))+setting('لغو دسترسی‌ها','همهٔ مجوزهای ChatGPT و Codex باطل می‌شوند.',btn('disconnect','لغو همه','','danger'))
+ return `<div class="narrow">${head('تنظیمات')}<div class="tabs">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>btn('tab:'+k,t,'','',S.tab===k?'aria-current="true"':'')).join('')}</div>${({look:()=>look()+decor(),profile,device:devicePanel,links})[S.tab]()}</div>`
 }}
 const linked=(k,id)=>{const a=db.tasks.filter(t=>t[k]===id);return a.length?`<div style="margin-top:2rem">${group('کارهای مرتبط',a)}</div>`:''}
 function prose(src){
@@ -365,16 +404,37 @@ function prose(src){
 /* گفت‌وگو: پیشنهادهای نیازمند تأیید به کارت تبدیل می‌شوند */
 function live(force){
  const h=$('#history');if(!h)return
- const snap=JSON.stringify(feed.chat);if(!force&&h._s===snap)return
- const stick=!h._s||h.scrollHeight-h.scrollTop-h.clientHeight<80;h._s=snap
- h.innerHTML=feed.chat.map((x,i)=>{
+ if(!h._olderBound){h._olderBound=true;h.addEventListener('scroll',()=>{if(h.scrollTop<25&&h.scrollHeight>h.clientHeight+30&&!chatPages.error)loadOlderChat()},{passive:true})}
+ const snap=JSON.stringify([feed.chat,chatPages.more,chatPages.loading,chatPages.error]);if(!force&&h._s===snap)return
+ const playing=new Map($$('audio[data-voice-id]',h).map(a=>[a.dataset.voiceId,{time:a.currentTime,playing:!a.paused&&!a.ended}]));
+ const anchor=h._s?chatAnchor(h):{stick:true};h._s=snap
+ const older=chatPages.more?`<div class="chat-older-row">${chatPages.loading?'<small role="status">در حال بارگیری پیام‌ها…</small>':btn('chat-older',chatPages.error?'تلاش دوباره':'پیام‌های قبلی','','line-btn')}</div>`:'';
+ h.innerHTML=older+(feed.chat.map((x,i)=>{
   const m=x.side==='bot'&&/^(🤖 پاسخ دستیار\n📋 پیش‌نمایش عملیات|ایجاد برای خودم|اتمام •|شروع •|پیشنهاد یادآوری •)/.test(x.text)&&x.text.match(/تا ۱۰ دقیقه بفرستید «تأیید (\d{6})» یا «انصراف»\.$/),open=m&&Date.now()/1000-x.ts<600&&!feed.chat.slice(i+1).some(y=>y.side!=='bot'&&/^(انصراف|تأیید|تایید)/.test(y.text))
   const text=m?x.text.replace(/\nتا ۱۰ دقیقه بفرستید «تأیید [0-9]{6}» یا «انصراف»\.$/,''):x.text
-  return `<div class="msg ${x.side==='bot'?'':'mine'} ${open?'offer':''}"><span dir="auto">${esc(text)}</span>${open?`<span class="line">${btn('say:تأیید '+m[1],'تأیید و ثبت','check','primary')}${btn('say:انصراف '+m[1],'انصراف','','line-btn')}</span>`:''}<small>${{bot:'سیمبا',web:'شما',bale:'شما در بله'}[x.side]||''} · ${stamp(x.ts)}</small></div>`
- }).join('')||empty('بنویسید «کارهای من» یا یکی از پیشنهادهای پایین را بزنید.')
- if(stick)h.scrollTop=h.scrollHeight
+  return `<div class="msg ${x.side==='bot'?'':'mine'} ${open?'offer':''}" ${x.id?'data-msg-id="'+esc(String(x.id))+'"':''}>${x.voice_id?window.SimbaWebVoice.player(x):`<span dir="auto">${esc(text)}</span>`}${open?`<span class="line">${btn('say:تأیید '+m[1],'تأیید و ثبت','check','primary')}${btn('say:انصراف '+m[1],'انصراف','','line-btn')}</span>`:''}<small>${{bot:'سیمبا',web:'شما',bale:'شما در بله'}[x.side]||''} · ${stamp(x.ts)}</small></div>`
+ }).join('')||empty('بنویسید «کارهای من» یا یکی از پیشنهادهای پایین را بزنید.'))
+ window.SimbaWebVoice?.wire(h);
+ for(const a of $$('audio[data-voice-id]',h)){const prev=playing.get(a.dataset.voiceId);if(!prev||!prev.time&&!prev.playing)continue;const restore=()=>{try{a.currentTime=prev.time;if(prev.playing)a.play().catch(()=>{})}catch{}};if(a.readyState)restore();else{a.addEventListener('loadedmetadata',restore,{once:true});a.load()}}
+ restoreChat(h,anchor)
 }
+function chatQuick(open){
+ const panel=$('.chat-screen'),h=$('#history'),button=$('.chat-quick-toggle');if(!panel||!button)return
+ const anchor=chatAnchor(h);S.chatQuick=!!open;panel.classList.toggle('chat-quick-open',S.chatQuick);button.setAttribute('aria-expanded',String(S.chatQuick));restoreChat(h,anchor)
+}
+let chatViewportFrame=0
+function fitChatViewport(){
+ cancelAnimationFrame(chatViewportFrame);chatViewportFrame=requestAnimationFrame(()=>{
+  const h=$('#history'),anchor=chatAnchor(h),height=window.visualViewport?.height||window.innerHeight
+  document.documentElement.style.setProperty('--simba-chat-height',Math.max(1,Math.floor(height))+'px')
+  if(h)restoreChat(h,anchor)
+ })
+}
+window.visualViewport?.addEventListener('resize',fitChatViewport,{passive:true})
+window.addEventListener('resize',fitChatViewport,{passive:true})
+fitChatViewport()
 async function say(text){
+ if(S.chatQuick)chatQuick(false)
  feed.chat.push({side:'web',text,ts:Date.now()/1000});live();const h=$('#history');if(h)h.scrollTop=h.scrollHeight
  await api('/message',{text});await poll();if(/^(تأیید|تایید) /.test(text)&&await pull())render()
  for(const s of [2500,6000])setTimeout(()=>poll().catch(()=>{}),s)
@@ -422,8 +482,12 @@ function selectCell(r,c){
 }
 // ردیف با محتوایش پیدا می‌شود تا تغییر هم‌زمان هم‌تیمی‌ها ردیف اشتباه را عوض نکند
 function rowEdit(r,fn,msg,undo){
- const id=S.sheet,key=JSON.stringify(sheet().rows[r])
- commit(d=>{const s=find(d,'sheets',id);if(!s)return false;let i=r;if(JSON.stringify(s.rows[i])!==key){const j=s.rows.findIndex(x=>JSON.stringify(x)===key);if(j>=0)i=j}if(!s.rows[i])return false;fn(s,i)},msg,undo)
+ const id=S.sheet,rid=sheet().rowIds[r],key=JSON.stringify(sheet().rows[r]),cols=JSON.stringify(sheet().colIds)
+ commit(d=>{
+  const s=find(d,'sheets',id),i=s?.rowIds.indexOf(rid)
+  if(!s||i<0||JSON.stringify(s.rows[i])!==key||JSON.stringify(s.colIds)!==cols){toast('ردیف یا ستون تغییر کرده است. دوباره بررسی کنید.',null,true);return false}
+  fn(s,i)
+ },msg,undo)
 }
 const setCell=(r,c,v)=>{if(write&&sheet().rows[r][c]!==v)rowEdit(r,(s,i)=>{s.rows[i][c]=v})}
 function editCell(td,start){
@@ -449,8 +513,13 @@ document.addEventListener('dblclick',e=>{const td=e.target.closest('.grid td:not
 document.addEventListener('paste',e=>{
  const td=document.activeElement;if(!write||!td?.matches?.('.grid td'))return
  e.preventDefault();const block=e.clipboardData.getData('text/plain').replace(/\r?\n$/,'').split(/\r?\n/).map(l=>l.split('\t')),id=S.sheet,c0=+td.dataset.c,from=S.order.slice(S.order.indexOf(+td.dataset.r))
- const s0=sheet();for(const l of block)for(let j=0;j<l.length&&c0+j<s0.cols.length;j++){if(s0.formats?.[c0+j]==='number')l[j]=latin(l[j]).trim().replace(/[,٬]/g,'').replace('٫','.');const bad=badCell(s0,c0+j,l[j]);if(bad)return toast('چسبانده نشد. '+bad,null,true)}
- commit(d=>{const s=find(d,'sheets',id);if(!s)return false;block.forEach((l,i)=>{let r=from[i];if(r===undefined||!s.rows[r])r=s.rows.push(s.cols.map(()=>''))-1;l.forEach((v,j)=>{if(c0+j<s.cols.length)s.rows[r][c0+j]=v})})},num(block.length)+' ردیف چسبانده شد')
+ const s0=sheet()
+ if(block.some(l=>l.length+c0>s0.cols.length)){
+   toast('ستون کافی نیست. '+num(block.reduce((m,l)=>Math.max(m,l.length),0)+c0-s0.cols.length)+' ستون اضافه کنید و دوباره بچسبانید. هیچ داده‌ای تغییر نکرد.',null,true);return
+ }
+ const snapshot=JSON.stringify(s0),added=new Map()
+ for(const l of block)for(let j=0;j<l.length&&c0+j<s0.cols.length;j++){if(s0.formats?.[c0+j]==='number')l[j]=latin(l[j]).trim().replace(/[,٬]/g,'').replace('٫','.');const bad=badCell(s0,c0+j,l[j]);if(bad)return toast('چسبانده نشد. '+bad,null,true)}
+ commit(d=>{const s=find(d,'sheets',id);if(!s)return false;if(JSON.stringify(s)!==snapshot){toast("شیت تغییر کرد. داده را دوباره بچسبانید.",null,true);return false}block.forEach((l,i)=>{let r=from[i];if(r===undefined||!s.rows[r]){if(!added.has(i))added.set(i,crypto.randomUUID());s.rowIds.push(added.get(i));r=s.rows.push(s.cols.map(()=>''))-1}l.forEach((v,j)=>{if(c0+j<s.cols.length)s.rows[r][c0+j]=v})})},num(block.length)+' ردیف چسبانده شد')
 })
 document.addEventListener('copy',e=>{const td=document.activeElement;if(td?.matches?.('.grid td')&&!String(getSelection())){e.clipboardData.setData('text/plain',sheet().rows[td.dataset.r][td.dataset.c]);e.preventDefault()}})
 function gridKeys(e,td){
@@ -470,7 +539,7 @@ function drawPeek(force){
  const p=$('#peek');if(!p)return
  const t=S.peek&&task(S.peek);if(!t){S.peek='';p.innerHTML='';return}
  if(!force&&typing(p))return
- const ppl=active().map(x=>[x.id,x.name]);if(t.uid&&!ppl.some(x=>x[0]===t.uid))ppl.push([t.uid,ownerOf(t)])
+ const ppl=active().map(x=>[x.id,x.name]),validOwner=!!t.uid&&ppl.some(x=>x[0]===t.uid),canRemind=validOwner&&!!t.due&&t.state!==2;if(t.uid&&!ppl.some(x=>x[0]===t.uid))ppl.push([t.uid,ownerOf(t)])
  const link=(k,l,a,i)=>`<div class="prop"><span>${l}</span><span class="line" style="flex-wrap:nowrap"><select data-f="${k}" aria-label="${l}">${opts([['','بدون '+l],...a.map(x=>[x.id,x.title])],t[k])}</select>${t[k]?ibtn('goto:'+k+':'+t[k],'باز کردن '+l,i):''}</span></div>`,checks=steps(t)
  const top=p.scrollTop
  keepFocus(p,()=>p.innerHTML=`<div class="row">${seg('وضعیت',STATES.map((s,i)=>['set:state:'+i,s,t.state===i]))}<span class="line">${del?ibtn('del:tasks:'+t.id,'حذف کار','trash'):''}${ibtn('closepeek','بستن','x')}</span></div>
@@ -478,7 +547,8 @@ function drawPeek(force){
  <div class="prop"><span>مسئول</span><select data-f="uid" aria-label="مسئول">${opts([['',t.uid||!t.owner?'بدون مسئول':t.owner+' (قبلی)'],...ppl],t.uid)}</select></div>
  <div class="prop"><span>مهلت</span>${btn('due:'+t.id,t.due?longDay(t.due)+(late(t)?' — عقب‌افتاده':''):'انتخاب تاریخ','calendar',late(t)?'danger':'')}</div>
  <div class="prop"><span>اولویت</span><div>${seg('اولویت',LEVELS.map((s,i)=>['set:level:'+i,s,t.level===i]))}</div></div>
- <div class="prop"><span>یادآوری</span><span><input type="time" data-f="remind" aria-label="ساعت یادآوری به وقت تهران" value="${esc(t.remind||'')}" ${t.uid&&t.due?'':'disabled'}>${t.uid&&t.due?'':'<small>اول مسئول و مهلت را تعیین کنید.</small>'}</span></div>
+ ${canRemind&&write?`<div class="prop"><span>هشدار زودتر</span><details><summary>${num((t.notifyBefore||[]).length)} زمان · پیش از ${esc(t.remind||'09:00')} روز مهلت</summary>${[[15,'۱۵ دقیقه'],[60,'یک ساعت'],[1440,'یک روز'],[2880,'دو روز'],[10080,'یک هفته']].map(([m,l])=>`<label class="todo"><input type="checkbox" data-early="${m}" ${(t.notifyBefore||[]).includes(m)?'checked':''}>${l} زودتر</label>`).join('')}<small>فقط زمان‌های آینده ارسال می‌شوند.</small></details></div>`:''}
+ <div class="prop"><span>یادآوری</span><span>${clockField('remind',t.remind,!canRemind)}${canRemind?'':!validOwner?'<small>نام قبلی، مسئول فعال نیست.</small><button type="button" data-act="remind-owner" class="line-btn">انتخاب مسئول فعال</button>':!t.due?btn('due:'+t.id,'تعیین مهلت','calendar','line-btn'):'<small>کار انجام شده است.</small>'}</span></div>
  ${me.role==='guest'?'':`<div class="prop"><span>پروژه</span><select data-f="project" aria-label="پروژه">${opts(projectList(),t.project)}</select></div>`}<div class="prop"><span>برچسب‌ها</span><input data-f="tags" maxlength="200" dir="auto" aria-label="برچسب‌ها" placeholder="با ویرگول جدا کنید" value="${esc(t.tags||'')}"></div>
  ${me.role==='guest'?'':link('doc','سند',db.docs,'doc')+link('sheet','شیت',db.sheets,'table')}
  <h3>چک‌لیست ${checks.length?`<small>${num(checks.filter(c=>c.d).length)} از ${num(checks.length)}</small>`:''}</h3>${checks.map((c,i)=>`<div class="todo ${c.d?'on':''}"><input type="checkbox" data-check="${i}" aria-label="${esc(c.t)}" ${c.d?'checked':''}><span dir="auto">${esc(c.t)}</span>${write?ibtn('uncheck:'+i,'حذف مورد','x'):''}</div>`).join('')}${write?'<form id="addcheck"><input name="t" maxlength="300" placeholder="مورد جدید و Enter" aria-label="مورد جدید چک‌لیست" style="width:100%" autocomplete="off"></form>':''}
@@ -545,22 +615,34 @@ function showParsed(){
  +field('مهلت','calendar',`<input type="hidden" name="taskdue" value="${esc(o.due||'')}">${btn('quickdue',o.due?longDay(o.due):'بدون مهلت','calendar','line-btn')}`)
  +field('اولویت','up',`<select name="tasklevel">${opts(LEVELS.map((x,i)=>[i,x]),o.level)}</select>`)
  +field('وضعیت','check',`<select name="taskstate">${opts(STATES.map((x,i)=>[i,x]),o.state)}</select>`)
- +field('ساعت یادآوری (اختیاری)','bell',`<input type="time" name="taskremind" value="${esc(o.remind||'')}" dir="ltr">`)+o.warnings.map(x=>`<small class="quick-full quick-confidence">${esc(x)}</small>`).join('')
+ +field('ساعت یادآوری (اختیاری)','bell',clockField('taskremind',o.remind))+o.warnings.map(x=>`<small class="quick-full quick-confidence">${esc(x)}</small>`).join('')
 }
 
 function palette(){
  pop('','');modal.className='palette';modal.innerHTML=`<input type="search" id="pq" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="جست‌وجو در همه‌چیز" placeholder="کار، سند، شیت یا دستور…" autocomplete="off"><div class="hits" id="hits" role="listbox"></div>`
  $('#pq').focus();hits()
 }
+let searchTimer
 function hits(){
+ clearTimeout(searchTimer)
  const q=$('#pq').value.trim(),m=s=>window.SimbaSearch?window.SimbaSearch.matches(s,q):!q||s.toLowerCase().includes(q.toLowerCase()),a=[]
  if(write&&q)a.push(['create','ثبت کار: '+$('#pq').value,'plus','']);if(write&&!q)a.push(['new','کار جدید','plus','C'])
  for(const k in PAGES)if(allowed(k)&&m(PAGES[k][0]))a.push(['go:'+k,PAGES[k][0],PAGES[k][1],'صفحه'])
  if(q){
   const rank=(rows,n)=>window.SimbaSearch?window.SimbaSearch.rank(rows,q,n):rows.filter(x=>m(x.title)||m(x.body)||m(x.extra)).slice(0,n)
   for(const t of rank(db.tasks.map(t=>({...t,extra:[ownerOf(t),t.tags,project(t.project)?.title,t.steps].filter(Boolean).join(' ')})),8))a.push(['jump:'+t.id,t.title,'check',STATES[t.state]]);
+  if(allowed('docs')&&q.length<=120)searchTimer=setTimeout(async()=>{
+   try{
+    const r=await api('/doc-find',{q})
+    if(!modal.open||$('#pq')?.value.trim()!==q)return
+    for(const id of r.ids){
+     const x=find(db,'docs',id)
+     if(x&&!a.some(x=>x[0]==='goto:doc:'+id))$('#hits').insertAdjacentHTML('beforeend',btn('goto:doc:'+id,esc(x.title)+' · متن سند','doc'))
+    }
+   }catch{}
+  },320)
   if(allowed('docs'))for(const d of rank(db.docs,5))a.push(['goto:doc:'+d.id,d.title,'doc','سند']);
-  if(allowed('sheets'))for(const s of rank(db.sheets,5))a.push(['goto:sheet:'+s.id,s.title,'table','شیت']);
+  if(allowed('sheets'))for(const s of rank(db.sheets.map(s=>({...s,extra:[...s.cols,...s.rows.map(r=>r.join(' '))].join(' ')})),5))a.push(['goto:sheet:'+s.id,s.title,'table','شیت']);
   if(allowed('projects'))for(const p of rank(projects,5))a.push(['scope:'+p.id,p.title,'folder','پروژه'])
  }
  if(m('حالت تاریک روشن'))a.push(['pref:theme:'+(document.documentElement.classList.contains('dark')?'light':'dark'),'عوض کردن حالت روشن و تاریک','sun','ظاهر'])
@@ -568,7 +650,7 @@ function hits(){
 }
 let prefTimer
 function pref(k,v){me[k]=k==='size'?+v:v;theme();render(true);clearTimeout(prefTimer);const {theme:t,font,size,accent}=me;prefTimer=setTimeout(()=>api('/prefs',{theme:t,font,size,accent}).catch(fail),500)}
-async function team(d){const r=await api('/team',d);modal.close();await load();r.key?pop('لینک دعوت',`<div class="stack"><p>این لینک یک‌بارمصرف است و ۲۴ ساعت اعتبار دارد. فقط برای خود عضو بفرستید.</p><input readonly dir="ltr" id="link" value="${esc(location.origin+'/#join='+r.key)}">${btn('copy','کپی لینک','','primary')}</div>`):toast('تغییرات ذخیره شد')}
+async function team(d){const r=await api('/team',d);modal.close();await load();r.key?pop('لینک دعوت',`<div class="stack"><p>این لینک یک‌بارمصرف است و ۲۴ ساعت اعتبار دارد. فقط برای خود عضو بفرستید.</p><input readonly dir="ltr" id="link" value="${esc('https://simba.example.invalid/#join='+r.key)}">${btn('copy','کپی لینک','','primary')}</div>`):toast('تغییرات ذخیره شد')}
 const copyField=(l,v)=>`<label>${l}<input readonly dir="ltr" value="${esc(v)}"></label>`
 
 /* ========== دستورها ========== */
@@ -578,9 +660,25 @@ const A={
  boardorder(v){if(['due','manual'].includes(v)){boardOrder=v;render(true)}},closepeek:closePeek,task(id){if(modal.open)modal.close();openPeek(id)},
  scope(id){go('tasks');S.project=id;S.quick='all';S.owner='';render(true)},
  newproject(){pop('پروژهٔ جدید',form('projectform',field('نام پروژه','title','','required maxlength="100" autofocus')+picks('privacy','دسترسی',[['shared','همهٔ اعضای داخلی'],['private','فقط اعضای منتخب و مدیران']],'shared')+memberPicks('اعضای پروژهٔ خصوصی')+picks('notify','وقتی کاری تمام شد',[['no','اعلان معمول'],['yes','به من هم خبر بده']],'no')+picks('promote','وقتی کار عادی شروع شد',[['no','اولویت را عوض نکن'],['yes','اولویت را «مهم» کن']],'no'),'ساخت پروژه'))},
- rules(id){const p=project(id);pop(esc(p.title),form('rulesform',`<input type="hidden" name="pid" value="${p.id}">`+picks('notify','وقتی کاری تمام شد',[['no','اعلان معمول'],['yes','به سازندهٔ پروژه خبر بده']],p.notify_done?'yes':'no')+picks('promote','وقتی کار عادی شروع شد',[['no','اولویت را عوض نکن'],['yes','اولویت را «مهم» کن']],p.promote?'yes':'no')+(p.restricted?memberPicks('افزودن عضو به پروژه'):''),'ذخیرهٔ قواعد'))},
- report(){pop('گزارش سفارشی',form('reportform',`<div class="two">${picks('project','پروژه',[['*','همه'],...projectList()],'*')}${picks('person','مسئول',[['','همه'],...people.map(p=>[p.id,p.name])],'')}${picks('status','وضعیت',[['','همه'],...STATES.map((s,i)=>[i,s])],'')}${picks('level','اولویت',[['','همه'],...LEVELS.map((s,i)=>[i,s])],'')}${picks('period','مهلت',[['','همه'],['late','گذشته و باز'],['soon','هفت روز آینده'],['empty','بدون مهلت']],'')}</div>`,'مشاهدهٔ گزارش'))},
- more(){pop('بیشتر',`<div class="stack">${btn('palette','جست‌وجو','search','line-btn')}<div class="two" style="grid-template-columns:1fr 1fr">${['projects','calendar','sheets','docs','alerts','chat','team','prefs'].filter(allowed).map(k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'line-btn')).join('')}</div></div>`)},
+ async removepm(pair){
+  const [project,uid]=pair.split('_')
+  if(!await ask('دسترسی این عضو به پروژه قطع شود؟','قطع دسترسی'))return
+  try{await api('/remove-member',{project,uid});modal.close();await load();toast('عضویت لغو شد')}
+  catch(e){if(e.status===409)toast('ابتدا مسئول کارهای این عضو را تغییر دهید.',null,true);else fail(e)}
+ },
+ rules(id){const p=project(id);pop(esc(p.title),form('rulesform',`<input type="hidden" name="pid" value="${p.id}">`+picks('notify','وقتی کاری تمام شد',[['no','اعلان معمول'],['yes','به سازندهٔ پروژه خبر بده']],p.notify_done?'yes':'no')+picks('promote','وقتی کار عادی شروع شد',[['no','اولویت را عوض نکن'],['yes','اولویت را «مهم» کن']],p.promote?'yes':'no')+(p.members||[]).filter(uid=>uid!=p.created_by&&!['owner','admin'].includes(people.find(x=>x.id==uid)?.role)).map(uid=>btn('removepm:'+p.id+'_'+uid,'قطع عضویت '+esc(people.find(x=>x.id==uid)?.name||uid),'','line-btn')).join('')+(p.restricted?memberPicks('افزودن عضو به پروژه'):''),'ذخیرهٔ قواعد')+'<details id="rule-runs"><summary>تاریخچهٔ قواعد · ۳۰ رویداد اخیر</summary><div>در حال دریافت…</div></details>')
+ const box=$('#rule-runs div')
+ api('/rule-history',{pid:p.id}).then(({runs})=>{
+  if(!box.isConnected)return
+  box.innerHTML=runs.map(r=>{
+   const t=r.task&&task(r.task),who=people.find(u=>u.id===r.actor)
+   return `<p><b>${esc(r.detail)}</b>${t&&String(t.project)===String(p.id)?'<br>'+esc(t.title):''}<br><small>${stamp(r.ts)} · ${esc(who?.name||'کاربر پیشین')}</small></p>`
+  }).join('')||'<p>هنوز رویدادی برای این پروژه ثبت نشده است.</p>'
+ }).catch(()=>{box.textContent='تاریخچه دریافت نشد.'})
+},
+ report(){pop('گزارش سفارشی',form('reportform',`<div class="two">${picks('project','پروژه',[['*','همه'],...projectList()],'*')}${picks('person','مسئول',[['','همه'],['none','بدون مسئول'],...people.map(p=>[p.id,p.name])],'')}${picks('status','وضعیت',[['','همه'],...STATES.map((s,i)=>[i,s])],'')}${picks('level','اولویت',[['','همه'],...LEVELS.map((s,i)=>[i,s])],'')}${picks('period','مهلت',[['','همه'],['late','گذشته و باز'],['soon','هفت روز آینده'],['empty','بدون مهلت']],'')}</div>`,'مشاهدهٔ گزارش'));if(S.report?.uid===me.id)for(const [k,v] of Object.entries(S.report.filters)){const el=$('#reportform').elements.namedItem(k);if(el&&Array.from(el.options).some(o=>o.value===v))el.value=v}},
+ resetreport(){delete S.report;A.report()},
+ more(){pop('بیشتر',`<div class="stack">${btn('palette','جست‌وجو','search','line-btn')}<div class="two" style="grid-template-columns:1fr 1fr">${['projects','calendar','sheets','docs','alerts','chat','team','disk','prefs'].filter(allowed).map(k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'line-btn')).join('')}</div></div>`)},
  account(){S.tab='profile';go('prefs')},
  quickdue(){const o=quickDraft();pickDate(this,o.due||today(),v=>{S.quickOverrides.due=v||'';showParsed()})},
  async quickassist(){
@@ -607,7 +705,11 @@ const A={
   finally{if(f.isConnected)b.disabled=false}
  },
  quickvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد.');window.SimbaWebVoice.open(async result=>{const t=$('#quick textarea[name=text]');if(!t)return;delete S.quickOverrides.title;t.value=result.text;showParsed();const e=$('#quick .quick-confidence');if(e)e.textContent=typeof result.confidence==='number'&&result.confidence<.75?'متن را با دقت بررسی کنید؛ بخشی از گفتار نامطمئن بود.':'متن ویس تبدیل شد. پیش‌نمایش را بررسی کنید.';t.focus()},{quick:true})},
- webvoice(){if(!feed.voiceEnabled)throw Error('ابتدا اشتراک صوت ChatGPT را فعال کنید.');if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaWebVoice.open(async()=>{await poll();live(true);for(const s of [2500,6000])setTimeout(()=>poll().catch(()=>{}),s)})},
+ 'chat-quick'(){chatQuick(!S.chatQuick)},
+ 'chat-older'(){return loadOlderChat()},
+ 'decor-toggle'(){window.SimbaDecor3D?.toggle();render(true)},
+ 'remind-owner'(){const input=$('#peek select[data-f=uid]');if(!input)return;input.focus();try{input.showPicker?.()}catch{}},
+ webvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaWebVoice.recordInline($('#message'),async()=>{await poll();live(true);for(const s of [2500,6000])setTimeout(()=>poll().catch(()=>{}),s)})},
  avatarpick(){if(!window.SimbaAvatarCrop)throw Error('ابزار برش عکس بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaAvatarCrop.choose(async jpeg=>{await api('/avatar',{jpeg});await load();toast('عکس پروفایل ذخیره شد')},e=>fail(Error(e)))},
  async avatarremove(){if(!await ask('عکس پروفایل حذف شود؟','حذف عکس'))return;await api('/avatar',{remove:true});await load();toast('عکس پروفایل حذف شد')},
 
@@ -625,20 +727,30 @@ const A={
  pick(d){if(page==='home'){S.quick=d;go('tasks')}else{S.quick=S.quick===d?'all':d;render(true)}},
  quick(k){S.quick=k;render(true)},view(k){S.view=k;render(true)},day(d){S.day=d;render(true)},note(k){S.note=k;render(true)},tab(k){S.tab=k;render(true)},
  pref(k,v){if(modal.open)modal.close();pref(k,v)},
- doc(id){S.doc=id;S.edit=false;render(true)},renameFull(){const doc=find(db,'docs',S.doc);const title=prompt('عنوان سند',doc.title)?.trim();if(title&&title.length<=300)commit(x=>{find(x,'docs',doc.id).title=title})},fullEditor(){location.assign('/editor.html?id='+encodeURIComponent(S.doc))},blocks8,docedit(){saveDoc();S.edit=!S.edit;render(true);$('#docbody')?.focus()},
- docnew(){const d={id:crypto.randomUUID(),title:'سند بدون عنوان',body:''};commit(x=>{if(!find(x,'docs',d.id))x.docs.unshift({...d})});S.doc=d.id;S.edit=false;S.q='';render(true)},
+ async originaldoc(id){
+  const state=await api('/native-doc?id='+encodeURIComponent(id))
+  if(state.blocks!==null)return toast('این سند در ویرایشگر داخلی ذخیره شده است. از دکمهٔ ویرایش استفاده کنید.')
+  if(id===S.doc&&!S.edit)location.assign('/editor.html?id='+encodeURIComponent(id))
+ },
+ async dochistory(id){
+  const {rows}=await api('/document-history?id='+encodeURIComponent(id))
+  if(id!==S.doc||S.edit)return
+  pop('تاریخچهٔ سند',rows.map(r=>`<details><summary>${stamp(r.ts)} · ${num(r.block_count)} بلوک</summary><p>${esc(r.title)} · نسخهٔ ${num(r.rev)}</p><p dir="auto">${esc(r.preview)}</p></details>`).join('')||'<p>هنوز نسخه‌ای جایگزین نشده است.</p>')
+ },
+ async doc(id){if(window.SimbaNativeDocs?.active(S.doc)&&!await window.SimbaNativeDocs.finish())return;S.doc=id;S.edit=false;render(true)},renameFull(){const doc=find(db,'docs',S.doc);const title=prompt('عنوان سند',doc.title)?.trim();if(title&&title.length<=300)commit(x=>{find(x,'docs',doc.id).title=title})},fullEditor(){S.edit=true;render(true)},blocks8,async docedit(){if(S.edit&&!await window.SimbaNativeDocs.finish())return;S.edit=!S.edit;render(true)},
+ async docnew(){if(window.SimbaNativeDocs?.active(S.doc)&&!await window.SimbaNativeDocs.finish())return;const d={id:crypto.randomUUID(),title:'سند بدون عنوان',body:''};commit(x=>{if(!find(x,'docs',d.id))x.docs.unshift({...d})});S.doc=d.id;S.edit=true;S.q='';render(true)},
  sheet(id){S.sheet=id;S.cell=null;S.cq='';S.rows=200;render(true)},morerows(){S.rows+=300;render(true)},
  sheetnew(){pop('شیت جدید',form('sheetform',field('نام شیت','title','','required maxlength="300" autofocus placeholder="مثلاً: بانک باگ‌ها"')+`<label>پروژه<select name="project">${opts(projectList(),'')}</select></label>`,'ساخت شیت'))},
  sheetedit(){const s=sheet();pop('تنظیمات شیت',form('sheetform',`<input type="hidden" name="id" value="${s.id}">`+field('نام شیت','title',s.title,'required maxlength="300"')+`<label>پروژه<select name="project">${opts(projectList(),s.project)}</select></label>`,'ذخیره')+(del?btn('del:sheets:'+s.id,'حذف شیت','trash','danger'):''))},
- addrow(){const id=S.sheet;S.cq='';commit(d=>{const s=find(d,'sheets',id);if(!s)return false;s.rows.push(s.cols.map(()=>''))});S.rows=Math.max(S.rows,sheet().rows.length);render(true);selectCell(sheet().rows.length-1,0)},
- async rowmenu(r){const row=[...sheet().rows[r]],id=S.sheet;if(await ask('این ردیف حذف شود؟','حذف ردیف'))rowEdit(+r,(s,i)=>{s.rows.splice(i,1)},'ردیف حذف شد',()=>commit(d=>{const s=find(d,'sheets',id);if(!s||row.length!==s.cols.length)return false;s.rows.splice(r,0,[...row])},'برگردانده شد'))},
+ addrow(){const id=S.sheet,rid=crypto.randomUUID();S.cq='';commit(d=>{const s=find(d,'sheets',id);if(!s)return false;s.rowIds.push(rid);s.rows.push(s.cols.map(()=>''))});S.rows=Math.max(S.rows,sheet().rows.length);render(true);selectCell(sheet().rows.length-1,0)},
+ async rowmenu(r){const row=[...sheet().rows[r]],id=S.sheet,rid=sheet().rowIds[r],cols=JSON.stringify(sheet().colIds),snapshot=JSON.stringify(sheet());if(await ask('این ردیف حذف شود؟','حذف ردیف')&&id===S.sheet&&snapshot===JSON.stringify(sheet()))rowEdit(+r,(s,i)=>{s.rowIds.splice(i,1);s.rows.splice(i,1)},'ردیف حذف شد',()=>commit(d=>{const s=find(d,'sheets',id);if(!s||cols!==JSON.stringify(s.colIds)||s.rowIds.includes(rid))return false;s.rowIds.splice(r,0,rid);s.rows.splice(r,0,[...row])},'برگردانده شد'))},
  col(i){const s=sheet(),old=i!==undefined;if(old&&!write)return A.sort(i,1);pop(old?'ستون «'+esc(s.cols[i])+'»':'ستون جدید',(old?`<div class="line" style="margin-bottom:1rem">${btn('sort:'+i+':1','صعودی','up','line-btn')}${btn('sort:'+i+':-1','نزولی','down','line-btn')}${S.sort[s.id]?btn('sort','بدون ترتیب'):''}</div>`:'')+form('colform',`<input type="hidden" name="i" value="${i??''}">${field('نام ستون','name',old?s.cols[i]:'','required maxlength="120"')}<label>نوع ستون<select name="type">${opts(Object.entries(TYPES),old?s.formats?.[i]||'text':'text')}</select></label>`,old?'ذخیرهٔ ستون':'افزودن ستون')+(old&&del&&s.cols.length>1?btn('dropcol:'+i,'حذف ستون','trash','danger'):''))},
  sort(c,d){if(modal.open)modal.close();c===undefined?delete S.sort[S.sheet]:S.sort[S.sheet]={c:+c,d:+d};render(true)},
- async dropcol(i){const id=S.sheet,name=sheet().cols[i];if(!await ask('ستون «'+name+'» و همهٔ داده‌هایش حذف شود؟','حذف ستون'))return;modal.close();delete S.sort[id];S.cell=null;commit(d=>{const s=find(d,'sheets',id);if(!s||s.cols[i]!==name||s.cols.length<2)return false;s.cols.splice(i,1);s.formats?.splice(i,1);s.rows.forEach(r=>r.splice(i,1))},'ستون حذف شد')},
+ async dropcol(i){const id=S.sheet,name=sheet().cols[i],cid=sheet().colIds[i];if(!await ask('ستون «'+name+'» و همهٔ داده‌هایش حذف شود؟','حذف ستون'))return;modal.close();delete S.sort[id];S.cell=null;commit(d=>{const s=find(d,'sheets',id);if(!s||s.colIds[i]!==cid||s.cols[i]!==name||s.cols.length<2)return false;s.colIds.splice(i,1);s.cols.splice(i,1);s.formats?.splice(i,1);s.rows.forEach(r=>r.splice(i,1))},'ستون حذف شد')},
  say,async seen(id){await api('/seen',{id:+id});await poll();render()},async read(){await api('/read',{});await poll();render()},async retry(id){await api('/retry',{id:+id});await poll();render()},async cancel(id){await api('/cancel',{id:+id});await poll();render();toast('یادآوری لغو شد')},
  async opennote(id,t){openPeek(t);await api('/seen',{id:+id});await poll();render()},
  async snooze(id){const n=feed.notes.find(x=>x.id==id);await api('/reminder',{ts:Math.floor(Date.now()/1000)+3600,text:n.text.replace(/^یادآوری • /,'').slice(0,500),period:0});await api('/seen',{id:+id});await poll();render();toast('یک ساعت دیگر یادآوری می‌شود')},
- reminder(d){S.rday=d&&d>=today()?d:shift(today(),1);pop('یادآوری جدید',form('reminder',`${field('چه چیزی را یادآوری کنم؟','text','','required maxlength="500" autofocus')}<div class="two"><label>روز${btn('rday',longDay(S.rday),'calendar','line-btn')}</label>${field('ساعت به وقت تهران','time','09:00','type="time" required')}</div><label>تکرار<select name="period">${opts([[0,'یک‌بار'],[1,'هر روز'],[7,'هر هفته']],0)}</select></label>`,'ثبت یادآوری'))},
+ reminder(d){S.rday=d&&d>=today()?d:shift(today(),1);pop('یادآوری جدید',form('reminder',`${field('چه چیزی را یادآوری کنم؟','text','','required maxlength="500" autofocus')}<div class="two"><label>روز${btn('rday',longDay(S.rday),'calendar','line-btn')}</label><label>ساعت به وقت تهران${clockField('time','09:00')}</label></div><label>تکرار<select name="period">${opts([[0,'یک‌بار'],[1,'هر روز'],[7,'هر هفته']],0)}</select></label>`,'ثبت یادآوری'))},
  rday(){pickDate(this,S.rday,v=>{S.rday=v;$('[data-act=rday] span',modal).textContent=longDay(v)},false)},
  person(id){const p=people.find(x=>x.id==id),r=Object.entries(ROLES).filter(([k])=>k!=='owner'&&(k!=='admin'||me.role==='owner'));pop(p?'مدیریت '+esc(p.name):'دعوت عضو',form('personform',`<input type="hidden" name="id" value="${id||''}">${field('نام نمایشی','name',p?.name,'required maxlength="60"')}${field('نام کاربری (انگلیسی، دست‌کم ۳ کاراکتر)','username',p?.username,'required dir="ltr" autocapitalize="none" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,31}" '+(p?'readonly':''))}<label>نقش<select name="role">${opts(r,p?.role||'member')}</select></label><small id="rights">${RIGHTS[p?.role||'member']}</small>`,p?'ذخیرهٔ تغییرات':'ساخت لینک دعوت')+(p?`<div class="line" style="margin-top:1rem">${p.active?btn('op:invite:'+id,p.pending?'دعوت دوباره':'لینک تغییر رمز','','line-btn')+btn('op:signout:'+id,'خروج از دستگاه‌ها'):''}${p.expires>Date.now()/1000?btn('op:revoke:'+id,'لغو لینک'):''}${p.active?btn('op:disable:'+id,'غیرفعال کردن','','danger'):btn('op:enable:'+id,'فعال کردن')}</div>`:''))},
  async op(op,id){const q={invite:['لینک قبلی باطل و لینک تازه ساخته شود؟','ساخت لینک'],signout:['همهٔ نشست‌ها و مجوزهای این عضو لغو شوند؟','خروج از دستگاه‌ها'],disable:['دسترسی این عضو قطع شود؟','غیرفعال کردن'],enable:['این عضو دوباره فعال شود؟','فعال کردن'],revoke:['لینک فعلی باطل شود؟','لغو لینک']}[op];if(await ask(...q))await team({op,id:+id})},
@@ -647,11 +759,28 @@ const A={
  async push(v){await changePush(v==='on');render(true);toast(v==='on'?'اعلان این دستگاه روشن شد':'اعلان این دستگاه خاموش شد')},
  async offline(){if(enabled()){if((readLocal(queueKey(me.id))||[]).length&&!await ask('پیش‌نویس‌های ارسال‌نشده پاک شوند؟','پاک کردن'))return;dropLocal(queueKey(me.id));clearDevice()}else{localStorage.setItem('simba-allow',JSON.stringify(me.id));remember()}render(true)},
  async logout(){if(pending.length&&!await ask('تغییرهای ذخیره‌نشده از بین می‌روند. خارج می‌شوید؟','خروج'))return;pending=[];if(readLocal('simba-push')===me.id)try{await changePush(false)}catch{dropLocal('simba-push')}clearDevice();dropLocal(queueKey(me.id));await api('/logout',{});location.replace('/')},
+ async memory(){
+  const cfg=await api('/assistant-memory')
+  const times=[...new Set([1800,7200,21600,86400,cfg.seconds])].sort((a,b)=>a-b).map(n=>[n,num(n/60)+' دقیقه'])
+  pop('حافظهٔ دستیار',form('memoryform',picks('depth','تعداد گفت‌وگوهای اخیر',Array.from({length:17},(_,i)=>[i,i?num(i):'خاموش']),cfg.depth)+picks('seconds','بازهٔ زمانی',times,cfg.seconds)+'<p>فقط پیام‌های همین حساب و همین اتصال همراه درخواست بعدی فرستاده می‌شوند.</p><label><input type="checkbox" name="reset" value="yes"> حافظه از همین لحظه شروع شود</label><small>شروع دوباره یا خاموش کردن حافظه، استفاده از پیام‌های قبلی را متوقف می‌کند. تاریخچهٔ گفت‌وگو باقی می‌ماند.</small>','ذخیره'))
+ },
  async disconnect(){if(await ask('همهٔ مجوزهای ChatGPT و Codex لغو شوند؟','لغو همه')){await api('/disconnect',{});toast('دسترسی‌ها لغو شدند')}},
- plugin(){pop('اتصال به ChatGPT و Codex',`<div class="stack"><ol style="margin:0;padding-inline-start:1.2rem"><li>در بخش Plugins یک سرور MCP با نام Simba بسازید.</li><li>آدرس زیر را وارد و OAuth را انتخاب کنید.</li><li>روش ثبت را Dynamic Client Registration بگذارید.</li></ol><label>آدرس سرور<input readonly id="link" dir="ltr" value="${esc('https://simba-mcp.example.invalid')}/mcp"></label>${btn('copy','کپی آدرس','','primary')}${btn('manual','ثبت خودکار کار نکرد؟ تنظیم دستی')}</div>`)},
+ plugin(){pop('اتصال به ChatGPT و Codex',`<div class="stack"><section class="group"><b>دستیار تیمی</b><p>${feed.team_ai?'فعال برای این حساب؛ متن و متن تبدیل‌شدهٔ صوت به OpenAI ارسال می‌شود.':feed.ai?'خاموش برای این حساب.':'منتظر تنظیم کلید توسط مالک تیم.'}</p>${feed.ai?btn('say:'+(feed.team_ai?'خاموش کردن دستیار تیمی':'فعال کردن دستیار تیمی'),feed.team_ai?'خاموش کردن':'فعال کردن','','line-btn'):''}</section><section id="substatus" aria-live="polite">در حال بررسی اشتراک‌ها…</section><ol style="margin:0;padding-inline-start:1.2rem"><li>در بخش Plugins یک سرور MCP با نام Simba بسازید.</li><li>آدرس زیر را وارد و OAuth را انتخاب کنید.</li><li>روش ثبت را Dynamic Client Registration بگذارید.</li></ol><label>آدرس سرور<input readonly id="link" dir="ltr" value="${esc('https://simba.example.invalid')}/mcp"></label>${btn('copy','کپی آدرس','','primary')}${btn('manual','ثبت خودکار کار نکرد؟ تنظیم دستی')}</div>`)
+ const box=$('#substatus')
+ api('/connection-status').then(({subscriptions,connected,recent=[]})=>{
+  if(!box.isConnected)return
+  box.innerHTML='<strong>اتصال به دامنهٔ اصلی · '+(connected?'مجوز فعال':'در انتظار ورود')+'</strong><p>مسیر ارسال رویدادهای این حساب</p>'+[['sub_','درخواست کار'],['msg_','پیام متنی'],['voc_','پیام صوتی']].map(([key,title])=>{
+   const rows=subscriptions.filter(r=>r.event===key)
+   const status=!rows.length?'غیرفعال':rows.length>1?'چند اشتراک فعال · ارسال متوقف است':(rows[0].current?'simba.example.invalid':'اتصال قبلی')+' · تا '+stamp(rows[0].expires)
+   const last=recent.find(r=>r.event===key)
+   const phase=last&&({done:'پردازش شد',queued:'در صف',sending:'در حال ارسال',sent:'منتظر پاسخ',failed:'ناموفق'}[last.state]||'پایان نیافته')
+   return '<p><b>'+title+'</b> · '+esc(status)+(last?'<br><small>آخرین درخواست · <bdi>'+esc(last.domain)+'</bdi> · '+stamp(last.created)+' · '+esc(phase)+'</small>':'')+'</p>'
+  }).join('')+btn('plugin','بررسی دوباره','refresh','line-btn')
+ }).catch(()=>{box.textContent='وضعیت اشتراک در دسترس نیست.'})
+},
  manual(){pop('تنظیم دستی اتصال',form('pluginform','<p>در User-Defined OAuth Client آدرس Callback URL را کپی کنید و اینجا بگذارید.</p>'+field('Callback URL','callback','','required type="url" dir="ltr"'),'دریافت شناسهٔ اتصال'))},
  bot(){pop('ربات بلهٔ تیم',form('bot',field('توکن ربات','token','','required type="password" dir="ltr" autocomplete="off"')+'<small>فقط توکن همین ربات قابل جایگزینی است.</small>','بررسی و ذخیره'))},
- aikey(){pop('کلید هوش مصنوعی',form('aikey','<small>درخواست کاربرانی که خودشان دستیار را فعال کرده‌اند به OpenAI ارسال می‌شود و هزینه دارد. کلید فقط روی سرور می‌ماند.</small>'+field('کلید OpenAI','key','','type="password" dir="ltr" autocomplete="off" required'),'ذخیرهٔ کلید')+(feed.ai?btn('aioff','حذف کلید و توقف پردازش','','danger'):''))},
+ aikey(){pop('کلید هوش مصنوعی',form('aikey','<small>با ذخیرهٔ کلید، دستیار تیمی برای همه حساب‌های فعال پیش‌فرض می‌شود؛ متن درخواست آزاد و متن حاصل از Vosk به OpenAI ارسال می‌شود و هزینه مصرف دارد. تغییر وظایف فقط با تأیید کاربر انجام می‌شود. اعضا می‌توانند دستیار تیمی را خاموش کنند. کلید فقط روی سرور می‌ماند.</small>'+field('کلید OpenAI','key','','type="password" dir="ltr" autocomplete="off" required'),'ذخیرهٔ کلید')+(feed.ai?btn('aioff','حذف کلید و توقف پردازش','','danger'):''))},
  async aioff(){if(await ask('پردازش هوش مصنوعی برای کل تیم متوقف شود؟','توقف')){await api('/ai-key',{key:''});modal.close();await load()}},
  async pair(){const w=window.open('about:blank','_blank');if(w)w.opener=null;let r;try{r=await api('/pair',{})}catch(e){w?.close();throw e}const url='https://ble.ir/'+encodeURIComponent(feed.bot)+'?start='+r.code;if(w)w.location.replace(url);pop('اتصال به بله',`<div class="stack"><a id="baleLink" href="${url}" target="_blank" rel="noopener noreferrer">باز کردن ربات در بله</a><p>در بله «شروع» را بزنید. اگر متصل نشد، تا ۱۰ دقیقه این دستور را در گفت‌وگوی خصوصی ربات بفرستید و به کسی ندهید.</p><input readonly dir="ltr" id="link" value="/start ${r.code}">${btn('copy','کپی دستور','','primary')}</div>`)},
  async unlink(){if(await ask('همگام‌سازی با بله قطع شود؟','قطع اتصال')){await api('/unlink',{});await load()}}
@@ -661,15 +790,20 @@ const F={
  async auth(d){const join=location.hash.startsWith('#join='),r=await api(join?'/accept':'/login',{...d,key:location.hash.slice(6)});if(join)history.replaceState(null,'','/');await load();if(join)pop('به سیمبا خوش آمدید','<p>نام کاربری شما برای ورودهای بعدی: <b dir="ltr">'+esc(r.username)+'</b></p>')},
  quick(d){if(!write)return;const title=d.tasktitle.trim();if(!title)throw Error('عنوان کار را هم بنویسید.');const uid=d.taskuid?+d.taskuid:null,due=d.taskdue||'',remind=d.taskremind||'';if(remind&&(!uid||!due))throw Error('برای یادآوری، مسئول و تاریخ مهلت را انتخاب کنید.');if(remind&&Date.parse(due+'T'+remind+':00+03:30')<=Date.now())throw Error('زمان یادآوری باید در آینده باشد.');const o={title,uid,due,remind,project:d.taskproject||'',level:+d.tasklevel,state:+d.taskstate};modal.close();create(o)},
  addcheck(d,f){const v=d.t.trim();if(!v)return;const next=packSteps([...steps(task(S.peek)),{t:v,d:false}]);if(next.length>5000)throw Error('چک‌لیست بیش از حد بلند شده است.');f.reset();document.activeElement.blur();patch(S.peek,{steps:next});drawPeek(true);$('#addcheck input')?.focus()},
- sheetform(d){const t=d.title.trim();if(!t)throw Error('نام شیت لازم است.');modal.close();if(d.id)commit(x=>{const s=find(x,'sheets',d.id);if(!s)return false;s.title=t;s.project=d.project||''},'تنظیمات شیت ذخیره شد');else{const s={id:crypto.randomUUID(),title:t,project:d.project||'',cols:['عنوان','وضعیت','مسئول','مهلت'],formats:['text','text','text','text'],rows:[['','','','']]};commit(x=>{if(!find(x,'sheets',s.id))x.sheets.unshift(structuredClone(s))},'شیت ساخته شد');A.sheet(s.id)}},
- colform(d){const id=S.sheet,n=d.name.trim();if(!n)throw Error('نام ستون لازم است.');const old=d.i===''?null:sheet().cols[d.i]
+ sheetform(d){const t=d.title.trim();if(!t)throw Error('نام شیت لازم است.');modal.close();if(d.id)commit(x=>{const s=find(x,'sheets',d.id);if(!s)return false;s.title=t;s.project=d.project||''},'تنظیمات شیت ذخیره شد');else{const s={id:crypto.randomUUID(),title:t,project:d.project||'',cols:['عنوان','وضعیت','مسئول','مهلت'],formats:['text','text','text','text'],rowIds:[crypto.randomUUID()],colIds:Array.from({length:4},()=>crypto.randomUUID()),rows:[['','','','']]};commit(x=>{if(!find(x,'sheets',s.id))x.sheets.unshift(structuredClone(s))},'شیت ساخته شد');A.sheet(s.id)}},
+ colform(d){const id=S.sheet,n=d.name.trim();if(!n)throw Error('نام ستون لازم است.');const old=d.i===''?null:sheet().cols[d.i],cid=old===null?crypto.randomUUID():sheet().colIds[d.i]
   if(old!==null&&sheet().rows.some(r=>badCell({formats:{[d.i]:d.type}},d.i,r[d.i])))throw Error('بعضی مقدارهای این ستون با نوع انتخاب‌شده سازگار نیستند. اول آن‌ها را اصلاح کنید.')
-  modal.close();commit(x=>{const s=find(x,'sheets',id);if(!s)return false;s.formats=s.cols.map((_,i)=>s.formats?.[i]||'text');if(old===null){s.cols.push(n);s.formats.push(d.type);s.rows.forEach(r=>r.push(''))}else{const i=s.cols[d.i]===old?+d.i:s.cols.indexOf(old);if(i<0)return false;s.cols[i]=n;s.formats[i]=d.type}})},
+  modal.close();commit(x=>{const s=find(x,'sheets',id);if(!s)return false;s.formats=s.cols.map((_,i)=>s.formats?.[i]||'text');if(old===null){s.colIds.push(cid);s.cols.push(n);s.formats.push(d.type);s.rows.forEach(r=>r.push(''))}else{const i=s.colIds.indexOf(cid);if(i<0||s.cols[i]!==old)return false;s.cols[i]=n;s.formats[i]=d.type}})},
  async projectform(d){await api('/project',d);modal.close();await load();toast('پروژه ساخته شد')},
  async rulesform(d){await api('/rules',d);modal.close();await load();toast('قواعد پروژه ذخیره شد')},
  reportform(d){
-  const n=today(),a=db.tasks.filter(t=>(d.project==='*'||String(t.project||'')===d.project)&&(!d.person||+d.person===t.uid)&&(!d.status||+d.status===t.state)&&(!d.level||+d.level===t.level)&&(!d.period||(d.period==='late'?late(t):d.period==='soon'?t.due>=n&&t.due<shift(n,7):!t.due))).sort(byDue)
-  pop(num(a.length)+' کار',btn('report','تغییر فیلترها','','line-btn')+(STATES.map((s,i)=>group(s,a.filter(t=>t.state===i))).join('')||empty('کاری با این شرایط نیست.')))
+  const n=today(),a=db.tasks.filter(t=>(d.project==='*'||String(t.project||'')===d.project)&&(!d.person||(d.person==='none'?!t.uid:+d.person===t.uid))&&(!d.status||+d.status===t.state)&&(!d.level||+d.level===t.level)&&(!d.period||(d.period==='late'?late(t):d.period==='soon'?t.due>=n&&t.due<shift(n,7):!t.due))).sort(byDue)
+  S.report={uid:me.id,filters:{...d}}
+  const done=a.filter(t=>t.state===2).length
+  const info=a.length?`<p class="report-totals">پیشرفت ${num(Math.round(100*done/a.length))}٪ · ${num(a.filter(late).length)} عقب‌افتاده · ${num(a.filter(t=>!t.uid).length)} بدون مسئول</p>`:''
+  const members=window.SimbaProjectCharts?.data(a,people)?.members||[]
+  const breakdown=members.length?`<details><summary>تفکیک بر اساس مسئول و وضعیت</summary>${members.map(m=>`<p><b>${esc(m.name)}</b><br><small>${STATES.map((v,i)=>v+' '+num(m.counts[i])).join(' · ')}</small></p>`).join('')}</details>`:''
+  pop(num(a.length)+' کار',btn('report','تغییر فیلترها','','line-btn')+btn('resetreport','پاک کردن فیلترها')+info+breakdown+(STATES.map((s,i)=>group(s,a.filter(t=>t.state===i))).join('')||empty('کاری با این شرایط نیست.')))
  },
  async message(d,f){const t=d.text.trim();if(!t)return;f.reset();await say(t)},
  async reminder(d){const ts=Date.parse(S.rday+'T'+d.time+':00+03:30')/1000;if(!(ts>Date.now()/1000))throw Error('زمانی در آینده انتخاب کنید.');await api('/reminder',{ts,text:d.text,period:+d.period});modal.close();await poll();render();toast('یادآوری ثبت شد')},
@@ -677,6 +811,10 @@ const F={
  async profile(d){await api('/profile',d);await load();toast('حساب ذخیره شد')},
  async bot(d){await api('/bot',d);modal.close();await load();toast('ربات تأیید شد')},
  async aikey(d){await api('/ai-key',d);modal.close();await load();toast('کلید ذخیره شد')},
+ async memoryform(d){
+  await api('/assistant-memory',{depth:+d.depth,seconds:+d.seconds,reset:d.reset==='yes'})
+  modal.close();toast('تنظیمات حافظه ذخیره شد')
+ },
  async pluginform(d){const r=await api('/register',{redirect_uris:[d.callback.trim()]}),o='https://simba.example.invalid';pop('تنظیمات اتصال',`<div class="stack"><label>OAuth client ID<input readonly id="link" dir="ltr" value="${esc(r.client_id)}"></label>${btn('copy','کپی شناسه','','primary')}<p>Client secret را خالی، Token endpoint auth method را none و PKCE (S256) را روشن بگذارید. OIDC خاموش باشد.</p>${copyField('Default scopes','tasks.read offline_access')}${[['Server URL','/mcp'],['Auth URL','/authorize'],['Token URL','/token'],['Authorization server base',''],['Resource','/mcp']].map(([l,p])=>copyField(l,o+p)).join('')}</div>`)}
 }
 
@@ -728,15 +866,20 @@ document.addEventListener('change',e=>{
  if(t.id==='docbody'||t.id==='doctitle')saveDoc()
  if(t.dataset.line){const id=S.doc,i=+t.dataset.line,on=t.checked,l=find(db,'docs',id).body.split('\n')[i];commit(d=>{const x=find(d,'docs',id),a=x?.body.split('\n');if(!a||a[i]!==l)return false;a[i]=l.replace(/^- \[[ x]\]/,on?'- [x]':'- [ ]');x.body=a.join('\n')})}
  if(t.dataset.check)patch(S.peek,{steps:packSteps(steps(task(S.peek)).map((c,i)=>i==t.dataset.check?{...c,d:t.checked}:c))})
+ if(t.dataset.early&&S.peek){
+  const current=task(S.peek),values=new Set(current.notifyBefore||[]),m=+t.dataset.early
+  if(t.checked&&Date.parse(current.due+'T'+(current.remind||'09:00')+':00+03:30')-60000*m<=Date.now()){t.checked=false;return toast('این زمان گذشته است.',null,true)}
+  t.checked?values.add(m):values.delete(m);patch(S.peek,{notifyBefore:[...values]});drawPeek(true)
+ }
  if(f&&S.peek){
   let v=t.value;if(f==='title'){v=v.replace(/\s*\n\s*/g,' ').trim();if(!v){t.value=task(S.peek).title;return toast('عنوان نمی‌تواند خالی باشد.')}}
   if(f==='uid'){const p=people.find(p=>p.id===+v);patch(S.peek,{uid:p?.id??null,owner:p?.name||''},p?'مسئول: '+p.name:'مسئول برداشته شد')}
   else{patch(S.peek,{[f]:v});if(f==='remind'&&v&&!task(S.peek).remind){t.value='';toast('این زمان گذشته است. ساعت دیگری انتخاب کنید.',null,true)}}
-  if(t.tagName==='SELECT')drawPeek(true)
+  if(t.tagName==='SELECT'||f==='remind')drawPeek(true)
  }
 })
 document.addEventListener('keydown',e=>{
- if(!me||e.isComposing||$('.web-voice-dialog[open]'))return
+ if(!me||e.isComposing||document.querySelector(".sim-clock[open]")||$('.web-voice-dialog[open]'))return
  const t=e.target,free=!t.matches('input,textarea,select')
  if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'){e.preventDefault();return palette()}
  if(t.id==='pq'){
@@ -885,9 +1028,10 @@ function time9(scope){
  const box=$('#pop'),[h,m]=(input.value||'09:00').split(':')
  const values=(n,v)=>Array.from({length:n},(_,i)=>`<option value="${String(i).padStart(2,'0')}" ${i===+v?'selected':''}>${time(String(i).padStart(2,'0'))}</option>`).join('')
  box.setAttribute('aria-label','ساعت یادآوری')
- box.innerHTML=`<div class="clock9"><div class="row"><strong>ساعت یادآوری</strong><small>به وقت تهران</small></div><div class="line" dir="ltr"><select size="5" aria-label="ساعت">${values(24,h)}</select><b>:</b><select size="5" aria-label="دقیقه">${values(60,m)}</select></div><div class="row">${['09:00','12:00','16:00','20:00'].map(t=>`<button type="button" data-at="${t}">${time(t)}</button>`).join('')}</div><div class="row"><button type="button" data-reset>${input.required?'انصراف':'پاک کردن'}</button><button type="button" class="primary" data-save>تأیید ساعت</button></div></div>`
+ box.innerHTML=`<div class="clock9"><div class="row"><strong>ساعت یادآوری</strong><small>به وقت تهران</small></div><div class="line" dir="ltr"><select aria-label="ساعت">${values(24,h)}</select><b>:</b><select aria-label="دقیقه">${values(60,m)}</select></div><div class="row time-presets" aria-label="ساعت‌های پیشنهادی">${['09:00','12:00','16:00','20:00'].map(t=>`<button type="button" data-at="${t}" aria-pressed="false">${time(t)}</button>`).join('')}</div><div class="row"><button type="button" data-reset>${input.required?'انصراف':'پاک کردن'}</button><button type="button" class="primary" data-save>تأیید ساعت</button></div></div>`
  const [hour,min]=box.querySelectorAll('select')
- function center(){for(const el of [hour,min])el.scrollTop=el.selectedIndex*el.options[0].offsetHeight-el.clientHeight/2+el.options[0].offsetHeight/2}
+ function center(){box.querySelectorAll('[data-at]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.at===hour.value+':'+min.value)))}
+ hour.onchange=min.onchange=center
  box.onclick=ev=>{
  const el=ev.target.closest('button')
  if(!el)return
@@ -901,3 +1045,71 @@ function time9(scope){
  align8(b,box);center()
  }
 }
+
+function headerDisk(){return head('فضای ذخیره‌سازی','سرور سیمبا',btn('go:disk','تازه‌سازی','refresh','line-btn'))+'<div class="ds" aria-live="polite">در حال دریافت اطلاعات…</div>'}
+async function drawDisk(v){
+ const el=v.querySelector('.ds')
+ try{
+ const d=await api('/disk-summary')
+ if(!el.isConnected)return
+ const fmt=n=>n.toLocaleString('fa-IR',{maximumFractionDigits:2}),pct=n=>fmt(n*100)+'٪',bytes=n=>{const i=Math.min(4,Math.max(0,Math.floor(Math.log(Math.abs(n)||1)/Math.log(1024))));return '<bdi dir="ltr">'+fmt(n/1024**i)+' '+['B','KiB','MiB','GiB','TiB'][i]+'</bdi>'},dt=t=>new Date(t*1000).toLocaleString('fa-IR',{timeZone:'Asia/Tehran',dateStyle:'short',timeStyle:'short'})
+ const parts=[['مصرف‌شده',d.used,'var(--accent)'],['رزرو',d.reserved,'#d59b46'],['قابل استفاده',d.available,'#29a687']]
+ const table=(title,labels,rows,open=false)=>'<details '+(open?'open':'')+'><summary>'+title+'</summary><div class="dswrap"><table><thead><tr>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>'
+ const ratio=d.used/(d.used+d.available),health=ratio>=.95?'اضطراری':ratio>=.9?'بحرانی':ratio>=.8?'هشدار':ratio>=.7?'نیازمند توجه':'عادی'
+ const growth=[7,30,90].map(days=>{
+ const h=d.trend.filter(x=>x[0]>=d.ts-days*86400-3600)
+ if(h.length<days||d.ts-h[0][0]<(days-1)*86400)return [num(days)+' روز','داده کافی نیست','—']
+ const daily=(h[0][2]-d.available)*86400/(d.ts-h[0][0])
+ return [num(days)+' روز',bytes(daily),ratio>=.9?'از آستانه گذشته':daily<=0?'رشد مثبت ندارد':num(Math.ceil((d.available-.1*(d.used+d.available))/daily))+' روز']
+ })
+ el.innerHTML='<section><div class="dslabel"><strong>'+bytes(d.available)+' آزاد از '+bytes(d.total)+'</strong><span>'+pct(ratio)+' مصرف قابل تخصیص · '+health+'</span></div><div class="dsmeter">'+parts.map(([k,n,c])=>'<i style="width:'+n/d.total*100+'%;background:'+c+'"></i>').join('')+'</div><div class="dslabel">'+parts.map(([k,n,c])=>'<span><i style="background:'+c+'"></i>'+k+' '+bytes(n)+'</span>').join('')+'</div><p>مصرف inode '+pct(1-d.ifree/d.inodes)+' · آخرین نمونه به وقت تهران '+dt(d.ts)+(d.stale?' · داده قدیمی است':'')+'</p></section>'+
+ table('فضای مصرفی منتخب',['بخش','اندازه'],[['دیتابیس PostgreSQL',bytes(d.database)],['برنامه',bytes(d.app)],['پشتیبان‌های زمان‌بندی‌شده',bytes(d.backup)],['ابزارها و نسخه‌های کاری بدون پوشه پشتیبان',bytes(Math.max(0,d.tools-d.backup))]],true)+
+ table('روند رشد و تخمین خطی تا آستانه ۹۰٪',['بازه','رشد روزانه','زمان تقریبی'],growth,true)+
+ table('پایگاه داده · ایندکس در کل لحاظ شده',['جدول','حجم کل','ایندکس','تعداد تقریبی'],d.tables.map(t=>['<bdi>'+esc(t.relname)+'</bdi>',bytes(t.bytes),bytes(t.idx),num(t.rows)]))+
+ table('پروژه‌ها · حجم منطقی داده پایه، بدون بلوک‌ها و پیوست‌ها',['پروژه','موجودیت','حجم JSON'],d.projects.map(p=>[esc(p.name),num(p.items),bytes(p.bytes)]))+
+ table('۲۵ سند حجیم‌تر · اندازهٔ بلوک‌های ذخیره‌شده بدون ایندکس',['سند','پروژه','ویرایشگر داخلی','ویرایشگر پیشین'],(d.documents||[]).map(x=>[esc(x.title),esc(x.project),bytes(x.native),bytes(x.legacy)]))+
+ table('پشتیبان‌ها · '+num(d.count)+' نسخه، نمایش حداکثر ۳۰ مورد اخیر',['ایجاد به وقت تهران','اندازه'],d.copies.map(c=>[dt(c.time),bytes(c.bytes)]))+
+ '<p>اندازه‌های منطقی پروژه‌ها بخشی از محتوای پایگاه داده‌اند. در محاسبه دیسک آن‌ها را دوباره جمع نکنید.</p>'
+ }catch(e){el.textContent='دریافت وضعیت دیسک ناموفق بود. '+e.message}
+}
+
+async function openAlert(id,refresh=false){
+ if(refresh){
+  if(modal.open||S.peek||page==='docs')return toast('اعلان تازه در صندوق شماست.')
+  try{await pull();feed=chatFeed(await api('/feed'))}catch{return toast('دریافت اعلان ممکن نشد.',null,true)}
+ }
+ if(!me||modal.open||S.peek)return
+ const target=feed.notes?.find(n=>String(n.id)===String(id))?.task
+ if(target&&task(target))openPeek(target)
+ else go('alerts')
+}
+function clockField(key,value='',disabled=false){
+ return `<input type="hidden" ${key==='remind'?'data-f="remind"':'name="'+key+'"'} value="${esc(value||'')}"><button class="sim-time line-btn" type="button" aria-haspopup="dialog" ${disabled?'disabled':''}>${value?digits(value):'انتخاب ساعت'}</button>`
+}
+document.addEventListener('click',e=>{
+ const button=e.target.closest('.sim-time')
+ if(!button||button.disabled)return
+ e.preventDefault()
+ const input=button.previousElementSibling,dlg=document.createElement('dialog')
+ dlg.className='sim-clock'
+ dlg.setAttribute('aria-label','ساعت یادآوری به وقت تهران')
+ const pad=i=>String(i).padStart(2,'0')
+ const list=(text,n)=>'<label>'+text+'<select aria-label="'+text+'">'+Array.from({length:n},(_,i)=>'<option value="'+pad(i)+'">'+digits(pad(i))+'</option>').join('')+'</select></label>'
+ dlg.innerHTML='<header>ساعت تهران · ۲۴ ساعته<button type="button" aria-label="بستن">×</button></header><section dir="ltr">'+list('ساعت',24)+'<b>:</b>'+list('دقیقه',60)+'</section><div>'+['08:00','09:00','12:00','16:30'].map(t=>'<button type="button" dir="ltr" data-hour="'+t+'">'+digits(t)+'</button>').join('')+'</div><footer><button type="button" class="primary">تأیید ساعت</button>'+(input.name!=='time'?'<button type="button">پاک کردن</button>':'')+'</footer>'
+ const [h,m]=dlg.querySelectorAll('select')
+ function set(v){[h.value,m.value]=v.split(':')}
+ set(input.value||'09:00')
+ dlg.onclick=event=>{
+  const b=event.target.closest('button')
+  if(!b)return
+  if(b.dataset.hour)return set(b.dataset.hour)
+  dlg.close()
+  if(!b.closest('footer')||!input.isConnected)return
+  input.value=b.classList.contains('primary')?h.value+':'+m.value:''
+  button.textContent=digits(input.value||'انتخاب ساعت')
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+ }
+ dlg.addEventListener('close',()=>dlg.remove(),{once:true})
+ document.body.append(dlg);dlg.showModal();h.focus()
+})

@@ -1,0 +1,13 @@
+.ds{max-width:980px;margin-inline:auto;display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.ds section,.ds details{padding:16px;border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:12px}
+.dslabel{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.dslabel strong{font-size:1.28em}
+.dsmeter{height:16px;display:flex;overflow:hidden;border-radius:6px;margin:20px 0}
+.dslabel i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:6px}
+.ds summary{cursor:pointer;font-weight:650}
+.dswrap{overflow:auto}
+.ds table{width:100%;margin-top:10px;border-collapse:collapse;font-size:.92em}
+.ds td,.ds th{padding:10px;text-align:start;white-space:nowrap;border-bottom:1px solid color-mix(in srgb,currentColor 9%,transparent)}
+.ds td:last-child,.ds th:last-child{text-align:end}
+.ds p,.ds th{color:var(--sub);font-size:.88em}
+@media(max-width:600px){.ds section,.ds details{padding:10px}.dslabel{font-size:.93em}}

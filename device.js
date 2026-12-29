@@ -25,7 +25,7 @@ async function drafts(uid){
 }
 if('serviceWorker' in navigator){
  navigator.serviceWorker.register('/sw.js').catch(()=>{})
- navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='alerts'&&me)go('alerts')})
+ navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='alerts'&&me)go('alerts');else if(me&&e.data?.alertId)openAlert(e.data.alertId,true)})
 }
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e})
 addEventListener('offline',()=>document.body.classList.add('lost'))

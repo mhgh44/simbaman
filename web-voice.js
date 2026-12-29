@@ -1,6 +1,26 @@
 /* Browser recording/File API; audio only sent after explicit Send. */
 (()=>{
  const MAX=20*1024*1024;
+ async function micTrouble(error){
+  const n=error?.name||'';
+  if(n==='InsecureContext')return 'ضبط صوت فقط با HTTPS امکان‌پذیر است.';
+  if(n==='UnsupportedRecorder')return 'مرورگر از ضبط صوت پشتیبانی نمی‌کند؛ با Chrome یا مرورگر دیگری امتحان کنید.';
+  if(n==='NotAllowedError'||n==='PermissionDeniedError'||n==='SecurityError'){
+   let state='unknown';
+   try{if(navigator.permissions?.query)state=await Promise.race([navigator.permissions.query({name:'microphone'}).then(p=>p.state),new Promise(resolve=>setTimeout(()=>resolve('unknown'),800))])}catch{}
+   if(state==='denied')return 'میکروفون مسدود است. کنار آدرس سایت، مجوزها ← میکروفون ← اجازه دادن را انتخاب کنید. اگر لازم بود در تنظیمات گوشی مجوز میکروفون مرورگر را فعال کنید.';
+   return 'اجازه میکروفون داده نشد. دوباره تلاش کنید و درخواست مرورگر را تأیید کنید؛ اگر نمایش داده نشد از مجوزهای سایت اجازه میکروفون را فعال کنید.';
+  }
+  if(n==='NotFoundError'||n==='DevicesNotFoundError'||n==='OverconstrainedError')return 'میکروفون قابل‌استفاده پیدا نشد؛ اتصال یا تنظیمات صوت دستگاه را بررسی کنید.';
+  if(n==='NotReadableError'||n==='TrackStartError'||n==='AbortError')return 'میکروفون در دسترس نیست یا برنامه دیگری از آن استفاده می‌کند. آن برنامه را ببندید و دوباره تلاش کنید.';
+  return 'شروع ضبط ناموفق بود. مجوز و تنظیمات میکروفون را بررسی کنید و دوباره تلاش کنید.';
+ }
+ function checkMicSupport(){if(!window.isSecureContext)throw Object.assign(new Error('secure context required'),{name:'InsecureContext'});if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Object.assign(new Error('recorder unsupported'),{name:'UnsupportedRecorder'});}
+ async function acquireMic(closed,onRetry){
+  checkMicSupport();
+  try{return await navigator.mediaDevices.getUserMedia({audio:true})}
+  catch(e){if(closed()||!['NotReadableError','TrackStartError','AbortError'].includes(e?.name))throw e;onRetry();await new Promise(r=>setTimeout(r,450));if(closed())throw e;return await navigator.mediaDevices.getUserMedia({audio:true})}
+ }
  function open(onDone,options={}){
   const dialog=document.createElement('dialog');dialog.className='web-voice-dialog';dialog.dir='rtl';dialog.setAttribute('aria-labelledby','webvoice-title');
   dialog.innerHTML='<header><h2 id="webvoice-title">پیام صوتی</h2><button class="voice-close" type="button" aria-label="بستن">×</button></header><p class="voice-help">ویس ضبط یا فایل صوتی انتخاب کنید. فقط متن حاصل از تبدیل آفلاین به دستیار ChatGPT داده می‌شود.</p><div class="voice-buttons"><button type="button" class="voice-record line-btn">🎙️ شروع ضبط</button><button type="button" class="voice-pick line-btn">📎 انتخاب فایل</button><input type="file" accept="audio/*,.ogg,.webm,.m4a,.mp3,.wav,.flac,.amr" hidden></div><div class="voice-state" role="status">هنوز صوتی انتخاب نشده است.</div><audio controls hidden></audio><p class="voice-error" role="alert"></p><footer><button type="button" class="voice-send primary" disabled>ارسال ویس</button><button type="button" class="voice-cancel">انصراف</button></footer>';
@@ -24,10 +44,10 @@
   input.onchange=()=>{error.textContent='';if(rec?.state==='recording')stop();const f=input.files[0];if(f)select(f);input.value=''};
   record.onclick=async()=>{
    if(rec?.state==='recording'){stop();return}
-   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){error.textContent='مرورگر اجازه ضبط نمی‌دهد؛ از گزینه انتخاب فایل استفاده کنید.';return}
+
    error.textContent='';clearAudio();record.disabled=true;pick.disabled=true;state.textContent='در انتظار اجازه میکروفون…';
    try{
-    stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    stream=await acquireMic(()=>closed,()=>state.textContent='تلاش دوباره برای اتصال میکروفون…');
     if(closed){stopTracks();return}
     const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(m=>MediaRecorder.isTypeSupported?.(m));
     rec=new MediaRecorder(stream,mime?{mimeType:mime,audioBitsPerSecond:64000}:{audioBitsPerSecond:64000});
@@ -37,7 +57,7 @@
     rec.onerror=()=>{stop();error.textContent='ضبط صدا ناموفق بود.'};
     rec.start(500);record.textContent='⏹️ پایان ضبط';record.disabled=false;state.textContent='در حال ضبط…';
     timer=setInterval(()=>state.textContent='در حال ضبط • '+Math.floor((Date.now()-start)/1000).toLocaleString('fa-IR')+' ثانیه',500);
-   }catch(e){stopTracks();error.textContent='دسترسی به میکروفون برقرار نشد؛ اجازه مرورگر را بررسی کنید یا فایل صوتی انتخاب کنید.';state.textContent='ضبط شروع نشد';record.disabled=false;pick.disabled=false}
+   }catch(e){stopTracks();error.textContent=await micTrouble(e);state.textContent='ضبط شروع نشد';record.textContent='تلاش مجدد';record.disabled=false;pick.disabled=false}
   };
   send.onclick=async()=>{
    if(!blob||busy)return;busy=true;send.disabled=true;pick.disabled=true;record.disabled=true;error.textContent='';state.textContent='در حال تبدیل آفلاین صوت به متن…';
@@ -50,5 +70,61 @@
    }catch(e){busy=false;error.textContent=e.message||'ارتباط با سرور برقرار نشد.';state.textContent='ویس آماده ارسال است.';send.disabled=false;pick.disabled=false;record.disabled=false}
   };
  }
- window.SimbaWebVoice={open};
+ let current=null;
+ function recordInline(form,onDone){
+  if(!form||current)return;
+
+  const box=document.createElement('div');box.className='voice-inline';
+  box.innerHTML='<button type="button" class="voice-discard" aria-label="لغو ضبط"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><span class="voice-clock">00:00</span><canvas aria-hidden="true"></canvas><span class="voice-state" role="status" hidden></span><button type="button" class="voice-mic-retry" aria-label="تلاش مجدد برای میکروفون">تلاش مجدد</button><button type="button" class="voice-send-now" aria-label="ارسال ویس" disabled><svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg></button>';
+  form.classList.add('voice-recording');form.append(box);
+  const q=x=>box.querySelector(x),send=q('.voice-send-now'),cancel=q('.voice-discard'),canvas=q('canvas'),clock=q('.voice-clock'),status=q('.voice-state'),retry=q('.voice-mic-retry');
+  let stream=null,rec=null,ctx=null,raf=0,timer=0,chunks=[],size=0,start=0,finalBlob=null,cancelled=false,sending=false,closed=false,observer=null,analyser=null,values=null,history=[],samples=[],lastSample=0,lastPaint=0,smoothAmp=0,requesting=false;
+  function release(){if(raf)cancelAnimationFrame(raf);clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;ctx?.close().catch(()=>{});ctx=null;}
+  function clear(){if(closed)return;closed=true;observer?.disconnect();release();form.classList.remove('voice-recording');box.remove();if(current?.box===box)current=null;}
+  function discard(){if(sending)return;cancelled=true;if(rec?.state==='recording')rec.stop();clear();}
+  function show(t){status.hidden=false;status.textContent=t;canvas.hidden=true;}
+  function tick(){let sec=Math.floor((Date.now()-start)/1000);clock.textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');}
+  function draw(){
+   if(closed||sending)return;
+   const now=performance.now(),w=Math.max(1,canvas.clientWidth),h=Math.max(28,canvas.clientHeight),d=Math.min(devicePixelRatio||1,2),interval=120;
+   const width=Math.round(w*d),height=Math.round(h*d);
+   if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
+   const c=canvas.getContext('2d');if(!c)return;
+   c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
+   let amp=0;if(analyser&&values){analyser.getByteTimeDomainData(values);let sum=0;for(const value of values)sum+=((value-128)/128)**2;amp=Math.min(1,Math.sqrt(sum/values.length)*5)}
+   const elapsed=lastPaint?Math.min(250,now-lastPaint):16;lastPaint=now;
+   const tau=amp>smoothAmp?55:175;smoothAmp+=(amp-smoothAmp)*(1-Math.exp(-elapsed/tau));
+   if(!lastSample||now-lastSample>=interval){
+    if(samples.length<18000)samples.push(amp);
+    history.push(smoothAmp);if(history.length>90)history.shift();lastSample=now;
+   }
+   const count=Math.max(1,Math.min(70,Math.floor(w/5.7))),step=w/count,shift=Math.min(1,(now-lastSample)/interval)*step;
+   const color=getComputedStyle(canvas).color;c.strokeStyle=color;c.fillStyle=color;c.lineCap='round';c.lineWidth=Math.min(3,step*.55);
+   for(let i=0;i<=count;i++){
+    const a=history[history.length-count+i]??0,x=(i+.5)*step-shift,half=Math.max(0,Math.min(h*.42,a*h*.42)-1);
+    c.globalAlpha=.45+.45*Math.min(1,a*1.6);c.beginPath();
+    if(half<1){c.arc(x,h/2,c.lineWidth/2,0,2*Math.PI);c.fill()}
+    else {c.moveTo(x,h/2-half);c.lineTo(x,h/2+half);c.stroke()}
+   }
+   c.globalAlpha=1;raf=requestAnimationFrame(draw);
+  }
+  function waveform(){const n=Math.min(40,samples.length);return Array.from({length:n},(_,i)=>{const a=samples.slice(Math.floor(i*samples.length/n),Math.max(Math.floor(i*samples.length/n)+1,Math.floor((i+1)*samples.length/n)));return Math.round(Math.min(1,Math.max(...a))*100)})}
+  async function deliver(){if(!finalBlob||sending||closed)return;sending=true;cancel.disabled=true;send.disabled=true;show('در حال ارسال ویس…');try{const data=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]);reader.onerror=no;reader.readAsDataURL(finalBlob)});const r=await fetch('/web-voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:data,waveform:waveform()})});const result=await r.json().catch(()=>({}));if(!r.ok||!result.queued){if(result.transcribed){clear();await onDone(result);return}throw Error(result.error||'ارسال ویس انجام نشد.')}clear();await onDone(result)}catch(e){if(closed)return;sending=false;cancel.disabled=false;send.disabled=false;show(e.message||'ارسال ناموفق بود، دوباره بزنید.')}}
+  current={box,discard};observer=new MutationObserver(()=>{if(!box.isConnected&&!sending)discard()});observer.observe(document.body,{childList:true,subtree:true});cancel.onclick=discard;send.onclick=()=>{if(rec?.state==='recording'){send.disabled=true;rec.stop()}else deliver()};
+  async function startCapture(){if(requesting||closed||sending)return;requesting=true;box.classList.remove('mic-failed');retry.disabled=true;send.disabled=true;
+   try{show('در انتظار میکروفون…');stream=await acquireMic(()=>closed,()=>show('تلاش دوباره برای اتصال میکروفون…'));if(closed){release();return}const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(m=>MediaRecorder.isTypeSupported?.(m));rec=new MediaRecorder(stream,mime?{mimeType:mime,audioBitsPerSecond:64000}:{audioBitsPerSecond:64000});try{const C=window.AudioContext||window.webkitAudioContext;if(C){ctx=new C();await ctx.resume();analyser=ctx.createAnalyser();analyser.fftSize=256;ctx.createMediaStreamSource(stream).connect(analyser);values=new Uint8Array(analyser.fftSize)}}catch{}
+   rec.ondataavailable=e=>{if(!e.data.size)return;size+=e.data.size;if(size>MAX){cancelled=true;rec.stop();show('حجم صوت بیش از ظرفیت انتقال است.');return}chunks.push(e.data)};
+   rec.onstop=()=>{release();if(cancelled||closed)return;finalBlob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});chunks=[];if(!finalBlob.size){show('صوتی ثبت نشد.');return}deliver()};rec.onerror=()=>{release();show('ضبط ناموفق بود؛ لغو کنید و دوباره امتحان کنید.');send.disabled=true};
+   if(closed){release();return}rec.start(250);start=Date.now();status.hidden=true;canvas.hidden=false;send.disabled=false;tick();timer=setInterval(tick,250);draw();
+  }catch(e){release();if(!closed){const advice=await micTrouble(e);if(!closed){box.classList.add('mic-failed');show(advice);retry.disabled=false;}}}finally{requesting=false}}
+  retry.onclick=()=>{startCapture()};startCapture();
+ }
+ const fmt=t=>{const n=Math.max(0,Math.floor(Number(t)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};
+ function player(x){const id=Number(x.voice_id);if(!Number.isSafeInteger(id)||id<1)return '';const duration=Math.max(0,Number(x.voice_duration)||0);const wave=Array.isArray(x.voice_waveform)?x.voice_waveform.slice(0,48).filter(Number.isFinite):[];
+  const bars=wave.length?'<div class="voice-bars" aria-hidden="true">'+wave.map(v=>'<i style="--bar:'+Math.round(4+Math.max(0,Math.min(100,v))*.23)+'px"></i>').join('')+'</div>':'<div class="voice-trackline" aria-hidden="true"></div>';
+  return `<div class="voice-player" data-duration="${duration}" dir="ltr"><button type="button" class="voice-play" aria-label="پخش پیام صوتی"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="play-shape" d="M8 5l12 7-12 7z"/><path class="pause-shape" d="M8 5h3v14H8zM14 5h3v14h-3z"/></svg></button><div class="voice-track"><div class="voice-wave">${bars}<input type="range" class="voice-seek" aria-label="موقعیت پخش" min="0" max="1000" value="0"></div><span class="voice-time">0:00 <span> / </span>${duration?fmt(duration):'--:--'}</span></div><audio preload="none" data-voice-id="${id}" src="/voice-media?id=${id}"></audio></div>`;
+ }
+ function wire(container){for(const p of container.querySelectorAll('.voice-player')){if(p._voiceWired)continue;p._voiceWired=true;const a=p.querySelector('audio'),b=p.querySelector('button'),seek=p.querySelector('input'),time=p.querySelector('.voice-time'),bars=[...p.querySelectorAll('.voice-bars i')];const duration=()=>Number(p.dataset.duration)|| (Number.isFinite(a.duration)?a.duration:0);const update=()=>{const d=duration(),f=d?Math.min(1,a.currentTime/d):0;seek.value=Math.round(f*1000);p.style.setProperty('--played',(f*100)+'%');bars.forEach((v,i)=>v.classList.toggle('played',i<Math.ceil(f*bars.length)));time.textContent=fmt(a.currentTime)+' / '+(d?fmt(d):'--:--');p.classList.toggle('playing',!a.paused&&!a.ended);b.setAttribute('aria-label',a.paused?'پخش پیام صوتی':'توقف پخش')};
+  b.onclick=()=>{if(a.paused){container.querySelectorAll('audio').forEach(other=>{if(other!==a)other.pause()});a.play().catch(()=>{time.textContent='پخش ناموفق بود'})}else a.pause()};seek.oninput=()=>{const d=duration();if(d){try{a.currentTime=Number(seek.value)/1000*d}catch{}}update()};for(const event of ['timeupdate','playing','pause','ended','loadedmetadata','durationchange'])a.addEventListener(event,update);a.addEventListener('error',()=>{time.textContent='پخش ناموفق بود'});update();}}
+ window.SimbaWebVoice={open,recordInline,player,wire,active:()=>!!current,cancel:()=>current?.discard()};
 })();

@@ -12,10 +12,12 @@ def handle(h,c,check,derive,checkstate):
     domain=h.headers.get('X-Simba-External')=='simba-nip'
     if urlsplit(h.path).path=='/authorize':
         domain=dict(parse_qsl(urlsplit(h.path).query,max_num_fields=40)).get('client_id','').startswith('simba.')
-    BASE='https://simba-mcp.example.invalid' if domain else 'https://simba.example.invalid'
+    own=h.headers.get('X-Simba-External')=='simba-ir'
+    if own:domain=False
+    BASE='https://simba.example.invalid' if own else 'https://simba.example.invalid' if domain else 'https://simba.example.invalid'
     RESOURCE=BASE+'/mcp'
     def valid_client(cid):
-        return isinstance(cid,str) and cid.startswith('simba.')==domain
+        return isinstance(cid,str) and cid.startswith('ir.')==own and cid.startswith('simba.')==domain
     url=urlsplit(h.path)
     path=url.path
     post=h.command=='POST'
@@ -51,7 +53,7 @@ def handle(h,c,check,derive,checkstate):
             or not isinstance(scope,str) or 'tasks.read' not in scope.split()
             or not set(scope.split())<=set(SCOPES)):
             return reject('invalid_client_metadata')
-        client=('simba.' if domain else '')+secrets.token_urlsafe(24)
+        client=('ir.' if own else 'simba.' if domain else '')+secrets.token_urlsafe(24)
         meta=dict(client_name=name,redirect_uris=list(dict.fromkeys(uris)),
                   token_endpoint_auth_method='none',grant_types=grants,
                   response_types=['code'],scope=' '.join(scope.split()))
@@ -75,7 +77,12 @@ def handle(h,c,check,derive,checkstate):
         meta=json.loads(row['metadata']) if row['metadata'] else dict(redirect_uris=[row['redirect']],scope='tasks.read offline_access',grant_types=['authorization_code','refresh_token'])
         check(redirect in meta['redirect_uris'])
         scopes=set((q.get('scope') or 'tasks.read').split())
-        if 'tasks.read' not in scopes or not scopes<=set(meta['scope'].split()):return error('invalid_scope')
+        registered=set(meta['scope'].split())
+        # A client may request every advertised tool scope at login.
+        # Only grant the registered subset, never add write on its behalf.
+        if own and row['metadata'] and scopes-registered=={'tasks.write'}:
+            scopes=scopes & registered
+        if 'tasks.read' not in scopes or not scopes<=registered:return error('invalid_scope')
         refresh_allowed='refresh_token' in meta['grant_types']
         offline='offline_access' in scopes and refresh_allowed
         writable='tasks.write' in scopes
@@ -85,7 +92,7 @@ def handle(h,c,check,derive,checkstate):
             if writable:
                 page=page[:page.index('<p>')]+'<p>با تأیید شما، ChatGPT می‌تواند وظایف مجاز را بخواند، وظیفه بسازد و عنوان، مهلت، اولویت و وضعیت را تغییر دهد. دسترسی حذف، اسناد و چت ندارد.</p>'+page[page.index('<label>'):]
                 page=page.replace('اجازه خواندن وظایف','اجازه خواندن، ایجاد و ویرایش وظایف')
-            if refresh_allowed:
+            if offline:
                 page=page.replace('<button class="primary">','<label><input type="checkbox" name="renew_access" value="yes" checked> اجازه تمدید خودکار اتصال تا ۳۰ روز، فقط در همین سطح دسترسی؛ قابل لغو از تنظیمات حساب.</label><button class="primary">',1)
             return h.send(page.encode(),200,'text/html; charset=utf-8')
         check(h.headers.get('Origin')=='https://simba.example.invalid',403)
@@ -94,7 +101,7 @@ def handle(h,c,check,derive,checkstate):
         if not u or not hmac.compare_digest(digest,u['digest']):return error('access_denied',403)
         if writable and u['role'] not in ('owner','admin','manager','member'):return error('access_denied',403)
         # Refresh tokens are optional OAuth 2.0 credentials. Renew only with explicit consent and a registered refresh grant.
-        offline=refresh_allowed and d.get('renew_access')=='yes'
+        offline=offline and d.get('renew_access')=='yes'
         scope_text=' '.join(s for s in SCOPES if s in scopes and (s!='offline_access' or offline))
         code=secrets.token_urlsafe(32)
         c.execute('INSERT INTO grants VALUES(%s,%s,%s,%s,%s,%s,%s)',(sha(code),u['id'],client,'authorization_code',json.dumps([challenge,redirect,offline,scope_text]),now+120,writable))
@@ -151,6 +158,7 @@ def handle(h,c,check,derive,checkstate):
     if path!='/mcp':return error('not_found',404)
     known=('initialize','server/discover','tools/list','tools/call','events/list','events/subscribe','events/unsubscribe','notifications/initialized','ping')
     h.rpc_method=d.get('method') if d.get('method') in known else 'unknown'
+    h.rpc_target='main' if own else 'legacy'
     auth=h.headers.get('Authorization','')
     write_call=d.get('method')=='tools/call' and isinstance(d.get('params'),dict) and d['params'].get('name') in ('create_task','update_task')
     if write_call:c.execute('SELECT pg_advisory_xact_lock(735126)')

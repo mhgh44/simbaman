@@ -59,13 +59,37 @@ def rpc(c,u,method,p,msg):
             return msg.update(error=dict(code=-32015,message='CallbackEndpointError',data=dict(reason='timeout' if isinstance(e,TimeoutError) else 'challenge_failed')))
         verified=now()
     c.execute('INSERT INTO simba_hooks VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO UPDATE SET secret=excluded.secret,expires=excluded.expires,verified=excluded.verified',(sid,uid,client,url,key,exp,verified))
+    if client.startswith('ir.'):
+        c.execute('INSERT INTO simba_event_domain(uid,event,activated) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING',(uid,sid[:4],now()))
     msg.update(result=dict(id=sid,refreshBefore=iso(exp),cursor=None,truncated=False))
 ACTIVE="""h.expires>EXTRACT(EPOCH FROM now()) AND EXISTS(SELECT 1 FROM grants g JOIN users u ON g.uid=u.id WHERE u.active=1 AND g.uid=h.uid AND g.client=h.client AND g.kind IN ('access','refresh_token') AND g.expires>EXTRACT(EPOCH FROM now()))"""
+PRIMARY_ROUTE="""(left(h.client,3)='ir.' OR NOT EXISTS (SELECT 1 FROM simba_event_domain ed WHERE ed.uid=h.uid AND ed.event=left(h.id,4)))"""
 def hooks(c,uid,event=NAME):
     prefix={MESSAGE:'msg_',VOICE:'voc_',NAME:'sub_'}[event]
-    return c.execute('SELECT h.id FROM simba_hooks h WHERE h.uid=%s AND left(h.id,4)=%s AND '+ACTIVE,(uid,prefix)).fetchall()
+    return c.execute('SELECT h.id FROM simba_hooks h WHERE h.uid=%s AND left(h.id,4)=%s AND '+ACTIVE+' AND '+PRIMARY_ROUTE,(uid,prefix)).fetchall()
+def routing_report(c,uid):
+    lines=['مسیر فعلی ارتباط با ChatGPT']
+    for label,kind in [('پیام متنی',MESSAGE),('درخواست /gpt',NAME),('پیام صوتی',VOICE)]:
+        rows=hooks(c,uid,kind)
+        if not rows:route='اشتراک فعال نیست'
+        elif len(rows)>1:route='چند اشتراک فعال · ارسال متوقف است'
+        else:
+            domain=c.execute("SELECT CASE WHEN left(client,3)='ir.' THEN 'simba.example.invalid' WHEN left(client,6)='simba.' THEN 'example.invalid' ELSE 'IP' END AS domain FROM simba_hooks WHERE id=%s AND uid=%s",(rows[0]['id'],uid)).fetchone()
+            route=domain['domain'] if domain else 'اشتراک منقضی شد'
+        lines.append(label+' · '+route)
+    return '\n'.join(lines)
+def context_settings(c,uid):
+    row=c.execute('SELECT depth,seconds,since_ts FROM simba_context_settings WHERE uid=%s',(uid,)).fetchone()
+    if row:return row
+    def bounded(name,default,maximum):
+        try:return min(maximum,max(0,int(os.getenv(name,str(default)))))
+        except ValueError:return default
+    return dict(depth=bounded('SIMBA_CONTEXT_COUNT',6,16),seconds=bounded('SIMBA_CONTEXT_SEC',7200,86400),since_ts=0)
 def recent_context(c,uid,client,eid):
-    rows=c.execute("SELECT d.input_text,d.reply_text FROM simba_dispatch d JOIN simba_hooks h ON h.id=d.hook WHERE h.uid=%s AND h.client=%s AND d.id<>%s AND left(h.id,4) IN ('msg_','voc_') AND d.state='done' AND d.created>%s AND d.input_text<>'' ORDER BY d.created DESC LIMIT 2",(uid,client,eid,now()-1800)).fetchall()
+    cfg=context_settings(c,uid)
+    if not cfg['depth'] or not cfg['seconds']:return []
+    cutoff=max(cfg['since_ts'],now()-cfg['seconds'])
+    rows=c.execute("SELECT d.input_text,d.reply_text FROM simba_dispatch d JOIN simba_hooks h ON h.id=d.hook WHERE h.uid=%s AND h.client=%s AND d.id<>%s AND left(h.id,4) IN ('msg_','voc_') AND d.state='done' AND d.created>%s AND d.input_text<>'' ORDER BY d.created DESC,d.id DESC LIMIT %s",(uid,client,eid,cutoff,cfg['depth'])).fetchall()
     return [dict(user=r['input_text'][:1800],assistant=r['reply_text'][:1800]) for r in reversed(rows)]
 def dismiss_progress(c,eid):
     c.execute("UPDATE events SET dismissed=true WHERE ephemeral AND id=(SELECT progress_event FROM simba_dispatch WHERE id=%s)",(eid,))

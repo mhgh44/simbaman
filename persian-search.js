@@ -5,7 +5,7 @@
  function matches(value,q){const a=norm(value),b=norm(q);return !b||a.includes(b)||compact(a).includes(compact(b))}
  function rank(rows,q,limit=8){
   const n=norm(q);if(!n)return rows.slice(0,limit);
-  const items=rows.map((r,i)=>({r,i,title:norm(r.title),body:norm(r.body).slice(0,10000),extra:norm(r.extra),id:r.id}));
+  const items=rows.map((r,i)=>({r,i,title:norm(r.title),body:norm(r.body),extra:norm(r.extra),id:r.id}));
   const exact=items.filter(x=>matches(x.title,n)||matches(x.body,n)||matches(x.extra,n)).sort((a,b)=>Number(matches(b.title,n))-Number(matches(a.title,n))||a.i-b.i);
   const result=exact.slice(0,limit).map(x=>x.r);
   if(result.length>=limit||n.length<3||!window.Fuse)return result;

@@ -1,6 +1,6 @@
 import voice_core
 import bridge
-import assistant,flow
+import assistant,flow,team_ai
 import datetime as dt,time,json,secrets,hashlib,threading,urllib.request,re,logging,os
 from zoneinfo import ZoneInfo
 TZ=ZoneInfo('Asia/Tehran')
@@ -23,6 +23,9 @@ def emit(c,uid,text,side='note',task=None,ephemeral=False):
     if side=='note':
         c.execute('INSERT INTO phone_jobs(endpoint,event,due) SELECT endpoint,%s,%s FROM phone_subs WHERE uid=%s',(inserted,now(),uid))
     return inserted
+def log_rule(c,pid,kind,actor,detail,task=None):
+    c.execute('INSERT INTO project_rule_runs(project,kind,actor,detail,task,ts) VALUES(%s,%s,%s,%s,%s,%s)',(int(pid),kind,actor,detail,task,now()))
+
 def changed(c,old,new,actor):
     prior={x['id']:x for x in old['tasks']}
     private={str(x['id']) for x in c.execute('SELECT id FROM projects WHERE restricted')}
@@ -32,7 +35,9 @@ def changed(c,old,new,actor):
         pid=item.get('project','')
         prev=prior.get(item['id'],{})
         if item==prev:continue
-        if pid in rules and item['state']==1 and prev.get('state')!=1 and item['level']==0:item['level']=1
+        if pid in rules and item['state']==1 and prev.get('state')!=1 and item['level']==0:
+            item['level']=1
+            log_rule(c,pid,'promote',actor,'اولویت از عادی به مهم تغییر کرد',item['id'])
         if pid in private and item.get('uid'):
             if not c.execute("SELECT id FROM users WHERE id=%s AND (role IN ('admin','owner') OR id IN (SELECT uid FROM project_members WHERE project=%s))",(item['uid'],pid)).fetchone():raise ValueError('assignment')
     for item in new['tasks']:
@@ -52,10 +57,23 @@ def changed(c,old,new,actor):
             recipients={uid,actor}
             if t['state']==2 and t.get('project'):
                 watcher=c.execute("SELECT created_by FROM projects p JOIN users u ON p.created_by=u.id WHERE p.id=%s AND notify_done AND u.active=1 AND u.role IN ('owner','manager','admin')",(t['project'],)).fetchone()
-                if watcher:recipients.add(watcher['created_by'])
+                if watcher:
+                    recipients.add(watcher['created_by'])
+                    log_rule(c,t['project'],'notify',actor,'اعلان تکمیل برای سازنده ثبت شد',t['id'])
             for who in recipients:
                 emit(c,who,t['title']+' • '+['برای انجام','در حال انجام','انجام شده'][t['state']],task=t['id'])
         key=t['id']
+        offsets=t.get('notifyBefore',[])
+        if not isinstance(offsets,list) or len(offsets)>12 or any(type(i)!=int or not 1<=i<=525600 for i in offsets) or len(set(offsets))!=len(offsets):raise ValueError()
+        if t['state']==2 or not uid or not t['due'] or not offsets:
+            c.execute('DELETE FROM reminders WHERE extra_task=%s',(key,))
+        elif any(t.get(k)!=p.get(k) for k in ('uid','due','remind','notifyBefore')) or p.get('state')==2:
+            c.execute('DELETE FROM reminders WHERE extra_task=%s',(key,))
+            anchor=int(dt.datetime.fromisoformat(t['due']+'T'+(t.get('remind') or '09:00')).replace(tzinfo=TZ).timestamp())
+            for minutes in offsets:
+                if anchor-minutes*60>now():
+                    c.execute('INSERT INTO reminders(uid,text,ts,extra_task) VALUES(%s,%s,%s,%s)',(uid,t['title'],anchor-minutes*60,key))
+        else:c.execute('UPDATE reminders SET text=%s WHERE extra_task=%s',(t['title'],key))
         r=t.get('remind')
         if r and (not uid or not t['due'] or not re.fullmatch('[0-2][0-9]:[0-5][0-9]',r)):raise ValueError()
         if t['state']==2 or not r:
@@ -66,27 +84,60 @@ def changed(c,old,new,actor):
             c.execute('INSERT INTO reminders(uid,text,ts,task) VALUES(%s,%s,%s,%s) ON CONFLICT(task) DO UPDATE SET uid=excluded.uid,text=excluded.text,ts=excluded.ts',(uid,t['title'],ts,key))
         else:c.execute('UPDATE reminders SET text=%s WHERE task=%s',(t['title'],key))
     for k in prior:
-        c.execute('DELETE FROM reminders WHERE task=%s',(k,))
+        c.execute('DELETE FROM reminders WHERE task=%s OR extra_task=%s',(k,k))
         c.execute("UPDATE events SET status='local' WHERE task=%s AND status='queued'",(k,))
 def fire(c):
     for r in c.execute('SELECT * FROM reminders WHERE ts<=%s',(now(),)).fetchall():
-        emit(c,r['uid'],'یادآوری • '+r['text'],task=r['task'])
+        emit(c,r['uid'],'یادآوری • '+r['text'],task=r['task'] or r['extra_task'])
         if r['period']:
             interval=r['period']*86400
             due=r['ts']+((now()-r['ts'])//interval+1)*interval
             c.execute('UPDATE reminders SET ts=%s WHERE id=%s',(due,r['id']))
         else:c.execute('DELETE FROM reminders WHERE id=%s',(r['id'],))
-def message(c,uid,text,side,local=False):
+def identity_answer(c,uid,text):
+    # Only explicit first-person identity questions; no write, no other user's name.
+    q=assistant.norm(text)
+    q=re.sub(r'^سلام(?: و وقت بخیر)? ','',q)
+    subject=r'(?:نام کاربری|نام حساب|یوزرنیم|اسم|نام) من'
+    where=r'(?: (?:در|توی|داخل) (?:سامانه|سیمبا))?'
+    question=r'(?: چی| چیه| چیست| چه هست| چه است)?'
+    pattern=subject+where+question+(r'(?: یا '+subject+where+question+r')?')
+    linked_account=r'(?:من )?با (?:چه|کدام|کدوم) (?:ا?کانت(?:ی)?|حساب(?:ی)?|نام کاربری)(?: (?:به|در|توی|داخل) (?:سامانه|سیمبا))? (?:وصل(?:م|ه| هستم| شده ام)?|متصل(?:م| هستم)?|وارد(?: شدم| شده ام| هستم)?)'
+    if not (re.fullmatch(pattern,q) or re.fullmatch(linked_account,q) or re.fullmatch(r'(?:اسمم|نامم|نام کاربریم|یوزرنیمم) (?:چیه|چیست|چی)|من کی هستم|من کیم',q)):
+        return None
+    row=c.execute('SELECT name,username FROM users WHERE id=%s AND active=1',(uid,)).fetchone()
+    if not row:return None
+    name=' '.join((row['name'] or 'کاربر').split())
+    username=row['username'] or 'ثبت نشده'
+    return '🤖 پاسخ دستیار\n👤 نام شما در سیمبا: '+name+'\nنام کاربری: '+username
+def message(c,uid,text,side,local=False,record=True):
     text=text.strip()
-    emit(c,uid,text,side)
+    if record:emit(c,uid,text,side)
     cmd=assistant.norm(text)
-    security_control=(cmd in ('انصراف','فعال کردن gpt','خاموش کردن gpt') or bool(re.fullmatch(r'(?:تایید|تأیید|انصراف) [0-9]{6}',cmd)))
+    identity=identity_answer(c,uid,text)
+    if identity:emit(c,uid,identity,'bot');return
+    security_control=(cmd in ('انصراف','فعال کردن gpt','خاموش کردن gpt','فعال کردن دستیار تیمی','خاموش کردن دستیار تیمی') or bool(re.fullmatch(r'(?:تایید|تأیید|انصراف) [0-9]{6}',cmd)))
     if side=='bale' and cmd in ('منو','نمایش منو','شروع مجدد','/start','شروع'):
         emit(c,uid,'منوی سیمبا • دستورات سریع در کیبورد پایین هستند.','bot')
         return
+    if cmd in ('خاموش کردن gpt','خاموش کردن دستیار تیمی'):
+        team_ai.set_enabled(c,uid,False);emit(c,uid,'دستیار تیمی برای حساب شما خاموش شد.','bot');return
+    if cmd in ('فعال کردن gpt','فعال کردن دستیار تیمی'):
+        team_ai.set_enabled(c,uid,True);emit(c,uid,'دستیار تیمی '+('فعال است؛ متن برای پردازش به OpenAI ارسال می‌شود.' if flow.ready() else 'پس از تنظیم کلید تیم فعال می‌شود.'),'bot');return
+    if cmd=='انصراف':team_ai.cancel(c,uid)
+    if side in ('bale','web') and cmd in ('اتصال chatgpt','دستیار chatgpt','دستیار gpt','/ai'):
+        status='فعال · متن به OpenAI ارسال می‌شود' if team_ai.enabled(c,uid) else ('خاموش برای این حساب' if flow.ready() else 'منتظر تنظیم کلید تیم')
+        emit(c,uid,'دستیار تیمی • '+status+'\n'+bridge.routing_report(c,uid),'bot')
+        return
+    explicit=cmd=='/gpt' or cmd.startswith('/gpt ')
+    if explicit:
+        if team_ai.queue(c,uid,text[4:].strip()):return
+        emit(c,uid,bridge.queue(c,uid,text[4:].strip(),bridge.NAME),'bot')
+        return
     local_menu=side in ('bale','web') and cmd in {assistant.norm(x) for row in assistant.KEYS for x in row}
+    if side in ('bale','web') and not local and not local_menu and not security_control and team_ai.queue(c,uid,text):return
     if side in ('bale','web') and not local and not local_menu and not security_control and bridge.hooks(c,uid,bridge.MESSAGE):
-        payload=text[4:].strip() if cmd=='/gpt' or cmd.startswith('/gpt ') else text
+        payload=text
         emit(c,uid,bridge.queue(c,uid,payload,bridge.MESSAGE),'bot')
         return
     today=dt.datetime.now(TZ).date().isoformat()
@@ -95,9 +146,6 @@ def message(c,uid,text,side,local=False):
     if cmd=='گزارش پروژه ها':
         rows=c.execute("SELECT CASE WHEN u.role='guest' THEN 'کارهای من' ELSE coalesce(p.title,'بدون پروژه') END AS title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN users u ON u.id=t.assignee LEFT JOIN projects p ON p.id=t.project WHERE t.assignee=%s GROUP BY 1 ORDER BY 1 LIMIT 25",(uid,))
         ans='\n'.join(f"{r['title']} · {r['done']} از {r['total']} انجام شده" for r in rows) or 'وظیفه‌ای به شما سپرده نشده است.'
-    elif cmd=='/gpt' or cmd.startswith('/gpt '):ans=bridge.queue(c,uid,text[4:].strip())
-    elif cmd in ('اتصال chatgpt','دستیار chatgpt'):
-        ans='گفت‌وگوی هوشمند فعال است؛ متن آزاد بفرستید. دکمه‌ها محلی هستند.' if bridge.hooks(c,uid,bridge.MESSAGE) else 'اشتراک وظایف فعال است. مثال\n/gpt برای فردا کار بررسی گزارش بساز' if bridge.hooks(c,uid) else 'اشتراک فعال نیست. در ChatGPT ابری از سیمبا بخواهید مشترک رویداد simba.task_requested شود و فقط از propose_task برای پیشنهاد کار استفاده کند.'
     else:ans=flow.control(c,uid,cmd,None)
     if ans:pass
     elif cmd in ('تاریخچه','/history','حافظه'):
@@ -109,24 +157,31 @@ def message(c,uid,text,side,local=False):
     elif cmd in ('آخرین پیام' ,'پیام قبلی'):
         prev=c.execute("SELECT text FROM events WHERE uid=%s AND side IN ('bale','web') ORDER BY id DESC LIMIT 1 OFFSET 1",(uid,)).fetchone()
         ans=prev['text'] if prev else 'پیام قبلی ندارید.'
-    elif flow.ready() and flow.opted(c,uid) and cmd not in ('/start','/help','راهنما','خلاصه','گزارش','کارهای من','امروز','فردا','عقب افتاده','فوری ها','ثبت یادآوری','/tasks','/today') and not re.fullmatch(r'(?:جزئیات )?(?:اولی|دومی|سومی|[0-9]{1,3})',cmd) and not cmd.startswith(('یادآوری ','یادم بنداز')):
-        ans=flow.control(c,uid,cmd,dict(text=text))
     else:ans=assistant.answer(c,uid,cmd,tasks)
     emit(c,uid,ans,'bot')
 def unlink(c,uid):
+    team_ai.cancel(c,uid)
     flow.clear(c,uid)
     c.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
     c.execute('DELETE FROM links WHERE uid=%s',(uid,))
     c.execute("UPDATE events SET status='local' WHERE uid=%s AND status='queued'",(uid,))
+def chat_page(c,uid,before=None):
+    cursor=' AND e.id<%s' if before is not None else ''
+    params=(uid,before) if before is not None else (uid,)
+    sql="SELECT e.id,e.side,e.text,e.ts,e.status,e.ephemeral,CASE WHEN a.event IS NOT NULL THEN e.id ELSE NULL END AS voice_id,a.duration AS voice_duration,a.waveform AS voice_waveform FROM events e LEFT JOIN web_voice_audio a ON e.id=a.event WHERE e.uid=%s AND e.side!='note' AND NOT e.dismissed"+cursor+' ORDER BY e.id DESC LIMIT 31'
+    rows=[dict(x) for x in c.execute(sql,params)]
+    return dict(messages=rows[:30][::-1],has_more=len(rows)>30)
+
 def handle(c,u,path,d,check):
     uid=u['id']
     if path=='/feed':
         def rows(sql):return [dict(x) for x in c.execute(sql,(uid,))]
         bot=c.execute('SELECT bot FROM bale').fetchone()
-        return dict(eventCount=len(bridge.hooks(c,uid)),voiceEnabled=len(bridge.hooks(c,uid,bridge.VOICE))==1,messageEnabled=len(bridge.hooks(c,uid,bridge.MESSAGE))==1,ai=flow.ready(),bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
-          chat=rows("SELECT side,text,ts,status FROM events WHERE uid=%s AND side!='note' AND NOT dismissed ORDER BY id DESC LIMIT 200")[::-1],
+        history=chat_page(c,uid)
+        return dict(menu=assistant.KEYS,eventCount=len(bridge.hooks(c,uid)),voiceEnabled=len(bridge.hooks(c,uid,bridge.VOICE))==1,messageEnabled=len(bridge.hooks(c,uid,bridge.MESSAGE))==1,ai=flow.ready(),team_ai=team_ai.enabled(c,uid),bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
+          chat=history['messages'],chat_more=history['has_more'],
           notes=rows("SELECT id,text,ts,seen,status,task FROM events WHERE uid=%s AND side='note' ORDER BY id DESC LIMIT 100"),
-          pending=rows("SELECT id,text,ts,period,task IS NULL AS personal FROM reminders WHERE uid=%s ORDER BY ts"))
+          pending=rows("SELECT id,text,ts,period,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s ORDER BY ts"))
     if path=='/pair':
         check(not linked(c,uid) and c.execute('SELECT id FROM bale').fetchone())
         code=secrets.token_hex(16)
@@ -139,7 +194,7 @@ def handle(c,u,path,d,check):
         check(linked(c,uid))
         check(c.execute("UPDATE events SET status='queued',tries=0,retry=0 WHERE uid=%s AND id=%s AND side='note' AND status='failed' AND task IS NULL",(uid,d['id'])).rowcount)
     elif path=='/read':c.execute("UPDATE events SET seen=1 WHERE uid=%s AND side='note'",(uid,))
-    elif path=='/cancel':c.execute('DELETE FROM reminders WHERE uid=%s AND id=%s AND task IS NULL',(uid,d['id']))
+    elif path=='/cancel':c.execute('DELETE FROM reminders WHERE uid=%s AND id=%s AND task IS NULL AND extra_task IS NULL',(uid,d['id']))
     elif path=='/message':
         check(0<len(d['text'].strip())<=1500)
         message(c,uid,d['text'],'web')
@@ -152,7 +207,7 @@ def handle(c,u,path,d,check):
         check(u['role']=='owner',403)
         flow.configure(d,check)
         if not d["key"].strip():
-            c.execute("DELETE FROM ai_plan")
+            team_ai.cancel(c)
             c.execute("DELETE FROM ai_jobs")
             c.execute("DELETE FROM ai_opt")
     elif path=='/bot':
@@ -161,7 +216,7 @@ def handle(c,u,path,d,check):
         check(re.fullmatch('[0-9]+:[a-zA-Z0-9_-]+',token))
         try:bot=api(token,'getMe')['username']
         except Exception:check(False,502)
-        check(bot.lower()=='simba_example_bot')
+        check(bot.lower()=='simbamanbot')
         c.execute('INSERT INTO bale(id,token,bot) VALUES(1,%s,%s) ON CONFLICT(id) DO UPDATE SET token=excluded.token',(token,bot))
     else:check(False,404)
     return {}
@@ -198,23 +253,25 @@ def incoming(c,up,token=None):
     voice=msg.get('voice') or msg.get('audio')
     if voice and not photo:
         uid=row['uid']
-        if not bridge.hooks(c,uid,bridge.VOICE):
-            emit(c,uid,'پردازش ویس هنوز فعال نیست. ابتدا اشتراک صوت ChatGPT را در سیمبا برقرار کنید.','bot')
-            return
-        emit(c,uid,'پیام صوتی','bale')
+        emit(c,uid,'🎙️ پیام صوتی','bale')
         try:
             job=voice_core.voice_job(voice,msg.get('caption'))
         except ValueError:
             emit(c,uid,'شناسه فایل ویس از بله دریافت نشد؛ دوباره ویس بفرستید.','bot')
             return
-        emit(c,uid,bridge.queue(c,uid,json.dumps(job,ensure_ascii=False),bridge.VOICE),'bot')
-        return
-    if photo or voice:
+        team_route=team_ai.enabled(c,uid)
+        if not team_route and len(bridge.hooks(c,uid,bridge.VOICE))==1:
+            emit(c,uid,bridge.queue(c,uid,json.dumps(job,ensure_ascii=False),bridge.VOICE),'bot')
+            return
+        # The local ASR engine does not require the sender to have a GPT subscription.
+        # Return a bounded, sender-scoped job to tick after its transaction commits.
+        progress=emit(c,uid,'⏳ در حال تبدیل صوت…','bot',ephemeral=True)
+        job['team_route']=team_route
+        return (uid,cid,job,progress)
+    if photo:
         uid=row['uid']
-        f=photo[-1] if photo else voice
-        job=dict(kind='photo' if photo else 'voice',file=f['file_id'],size=f.get('file_size') or 0,duration=f.get('duration') or 0,text=(msg.get('caption') or '')[:1500])
-        emit(c,uid,('عکس' if photo else 'پیام صوتی')+' '+job['text'],'bale')
-        emit(c,uid,flow.control(c,uid,'',job),'bot')
+        emit(c,uid,'عکس دریافت شد','bale')
+        emit(c,uid,'تحلیل تصویر در اتصال فعلی سیمبا فعال نیست. عکس برای پردازش ارسال نشد. لطفاً درخواست را به صورت متن یا ویس بفرستید.','bot')
     elif text:message(c,row['uid'],text,'bale')
 def tick(connect):
     with connect() as c:
@@ -225,13 +282,87 @@ def tick(connect):
     try:
         updates=api(token,'getUpdates',offset=bot['update_offset'],timeout=1,limit=50)
         if updates:
+            local_jobs=[]
             with connect() as c:
                 c.execute('SELECT pg_advisory_xact_lock(735126)')
                 for up in sorted(updates,key=lambda x:x['update_id']):
                     if up['update_id']<bot['update_offset']:continue
-                    incoming(c,up,token)
+                    work=incoming(c,up,token)
+                    if work is not None:local_jobs.append(work)
                     c.execute('UPDATE bale SET update_offset=%s',(up['update_id']+1,))
+            for work in local_jobs:enqueue_local_bale_voice(connect,work)
     except Exception as e:logging.warning('Polling: %s',type(e).__name__)
+# One bounded worker; no database lock during download or recognition.
+import queue
+_local_bale_queue=queue.Queue(maxsize=12)
+_local_bale_recent={}
+_local_bale_lock=threading.Lock()
+_local_bale_read={'کارهای من','امروز','فردا','عقب افتاده','فوری ها','خلاصه','گزارش پروژه ها','یادآوری ها','راهنما'}
+def _same_bale_sender(c,uid,cid):
+    return bool(flow.person(c,uid) and str(linked(c,uid))==str(cid))
+def _finish_local_bale_voice(connect,work,envelope=None,error=None):
+    uid,cid,job,progress=work
+    with connect() as c:
+        c.execute('SELECT pg_advisory_xact_lock(735126)')
+        if progress is not None:
+            c.execute("UPDATE events SET dismissed=TRUE WHERE id=%s AND uid=%s AND ephemeral",(progress,uid))
+            c.execute("NOTIFY simba_delivery")
+        if not _same_bale_sender(c,uid,cid):return
+        if error:
+            emit(c,uid,'🤖 پاسخ دستیار\n'+error,'bot');return
+        tx=envelope.get('text','')
+        if envelope.get('status')!='ok' or not isinstance(tx,str) or not tx.strip():
+            emit(c,uid,'🤖 پاسخ دستیار\n'+('گفتار واضحی تشخیص داده نشد.' if envelope.get('status')=='no_speech' else 'تبدیل صوت کامل نشد؛ دوباره امتحان کنید.'),'bot');return
+        for i in range(0,len(tx),2700):emit(c,uid,'🎙️ متن ویس شما:\n'+tx[i:i+2700],'bot')
+        confident=float(envelope.get('mean_confidence',0))>=0.65
+        identity=identity_answer(c,uid,tx) if confident else None
+        if identity:
+            emit(c,uid,identity,'bot')
+        elif assistant.norm(tx) in _local_bale_read and confident:
+            message(c,uid,tx,'bale',local=True,record=False)
+        elif confident and job.get('team_route') and team_ai.queue(c,uid,tx):
+            pass
+        elif job.get('team_route') and not confident:
+            emit(c,uid,'🤖 پاسخ دستیار\nبخشی از ویس نامطمئن تشخیص داده شد؛ لطفاً متن را اصلاح کنید یا دوباره بفرستید.','bot')
+        else:
+            emit(c,uid,'🤖 پاسخ دستیار\nمتن ویس به‌صورت آفلاین آماده شد. سرویس هوشمند تیم فعلاً در دسترس نیست.','bot')
+def enqueue_local_bale_voice(connect,work):
+    uid=work[0]
+    with _local_bale_lock:
+        t=time.monotonic()
+        for key,times in list(_local_bale_recent.items()):
+            fresh=[x for x in times if t-x<3600]
+            if fresh:_local_bale_recent[key]=fresh
+            else:_local_bale_recent.pop(key,None)
+        times=_local_bale_recent.setdefault(uid,[])
+        if len(times)>=20:problem='سقف تبدیل صوت در این ساعت پر شده است.'
+        else:
+            try:
+                _local_bale_queue.put_nowait(work);times.append(t);return
+            except queue.Full:problem='موتور تبدیل صوت مشغول است؛ کمی بعد دوباره امتحان کنید.'
+    _finish_local_bale_voice(connect,work,error=problem)
+def process_local_bale_voice(connect,work):
+    uid,cid,job,progress=work
+    with connect() as c:
+        authorized=_same_bale_sender(c,uid,cid)
+        bot=c.execute('SELECT token FROM bale WHERE id=1').fetchone() if authorized else None
+    if not authorized:
+        _finish_local_bale_voice(connect,work,error='نشست معتبر نیست.');return
+    if not bot:
+        _finish_local_bale_voice(connect,work,error='ربات بله در دسترس نیست.');return
+    try:
+        raw,_=voice_core.load_audio(bot['token'],job)
+        envelope=json.loads(voice_core.transcribe_voice(raw)['content'][0]['text'])
+    except Exception as e:
+        logging.warning('Local Bale voice: %s',type(e).__name__)
+        _finish_local_bale_voice(connect,work,error='دریافت یا تبدیل ویس کامل نشد؛ دوباره امتحان کنید.');return
+    _finish_local_bale_voice(connect,work,envelope=envelope)
+def local_bale_voice_worker(connect):
+    while True:
+        work=_local_bale_queue.get()
+        try:process_local_bale_voice(connect,work)
+        except Exception as e:logging.warning('Local Bale worker: %s',type(e).__name__)
+        finally:_local_bale_queue.task_done()
 def outbound(connect):
     with connect() as c:
         bot=c.execute('SELECT token FROM bale').fetchone()
@@ -251,7 +382,7 @@ def outbound(connect):
             name=' '.join(r['sender_name'].split())
             prefix={'web':f'🕵️‍♀️ {name} نوشت: ','bot':'','note':'🔔 '}[r['side']]
             payload=dict(chat_id=int(r['chat']),text=prefix+r['text'])
-            markup=assistant.markup(r['side']=='note',r['text'] if r['side']=='bot' else '')
+            markup=assistant.markup(r['side']=='note',r['text'] if r['side']=='bot' else '',r['task'])
             if markup is None and not r['ephemeral'] and r['side'] in ('web','bot'):
                 markup=assistant.menu_keyboard()
             if markup is not None:payload['reply_markup']=markup
@@ -299,7 +430,7 @@ def reminders(connect):
         time.sleep(2)
 
 def worker(connect):
-    for job in (listen,outbound_worker,reminders):
+    for job in (listen,outbound_worker,reminders,local_bale_voice_worker):
         threading.Thread(target=job,args=(connect,),daemon=True).start()
     while True:
         try:tick(connect)
