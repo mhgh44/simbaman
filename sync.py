@@ -142,10 +142,17 @@ def identity_answer(c,uid,text):
     username=row['username'] or 'ثبت نشده'
     return '🤖 پاسخ دستیار\n👤 نام شما در سیمبا: '+name+'\nنام کاربری: '+username
 def message(c,uid,text,side,local=False,record=True):
+    import ai_tools,ai_chat
+    c.execute("SELECT pg_advisory_xact_lock(735126)")
     if not c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(uid,)).fetchone():return
     text=text.strip()
     if record:emit(c,uid,text,side)
     cmd=assistant.norm(text)
+    if side in ("web","bale"):
+        ans=ai_tools.route_user_text(c,uid,text,side)
+        if ans is not None:emit(c,uid,ans,"bot");return
+        if re.fullmatch(r"(?:تایید|تأیید|انصراف) [0-9]{6} .+",cmd):
+            emit(c,uid,"کد یا شماره عملیات معتبر نیست.","bot");return
     identity=identity_answer(c,uid,text)
     if identity:emit(c,uid,identity,'bot');return
     security_control=(cmd=='انصراف' or bool(re.fullmatch(r'(?:تایید|تأیید|انصراف) [0-9]{6}',cmd)))
@@ -155,9 +162,15 @@ def message(c,uid,text,side,local=False,record=True):
     if cmd=='انصراف':
         import local_llm
         local_llm.cancel(c,uid)
+        ai_tools.cancel_pending(c,uid)
         team_ai.cancel(c,uid)
     local_menu=side in ('bale','web') and cmd in {assistant.norm(x) for row in assistant.KEYS for x in row}
     intent=assistant.local_intent(text)
+    det=ai_chat.fallback(text)
+    if det and not security_control:emit(c,uid,ai_chat.read(c,uid,text,det),"bot");return
+    deterministic_ops=ai_chat.infer_plan(text)
+    if deterministic_ops and not security_control:
+        emit(c,uid,ai_chat.plan(c,uid,text,deterministic_ops,"local-"+secrets.token_hex(16),side),"bot");return
     if intent and not security_control:
         import command_core
         command,args=intent
@@ -171,7 +184,7 @@ def message(c,uid,text,side,local=False,record=True):
             ans='کاربرگ‌های قابل مشاهده:\n'+'\n'.join('• '+r['title'] for r in rows) if rows else 'کاربرگ قابل مشاهده‌ای ندارید.'
             emit(c,uid,ans,'bot');return
         if command_core.validate(command,args):
-            ans=flow.plan_batch(c,uid,[dict(command=command,arguments=args)]) if command_core.COMMANDS[command][2] else command_core.execute(c,uid,command,args)
+            ans=ai_chat.legacy(c,uid,[dict(command=command,arguments=args)],'local-'+secrets.token_hex(16),side) if command_core.COMMANDS[command][2] else command_core.execute(c,uid,command,args)
             emit(c,uid,ans,'bot');return
     if cmd=='ثبت یادآوری':
         emit(c,uid,'مثلاً «یادم بنداز فردا ساعت ۹ جلسه».','bot');return

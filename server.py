@@ -2,7 +2,7 @@ import bridge
 import profile_avatar
 import flow
 import threading,phone
-import sync,local_llm,ntf_engine,pwa_device
+import sync,local_llm,ntf_engine,pwa_device,ai_tool_routes
 import web_voice
 import native_docs
 import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports
@@ -86,7 +86,7 @@ class App(BaseHTTPRequestHandler):
             data={}
             if self.command!='GET':
                 check(self.headers.get('Origin')==('https://simba.example.invalid' if self.external else 'http://'+host),403)
-                if path.startswith('/api/v1/') or path in ('/web-voice','/quick-transcribe','/web-image-ocr','/native-doc','/editor-state','/state','/workbook-action','/doc-import') or path in task_routes.WRITES or path in relation_routes.WRITES:
+                if path.startswith('/api/v1/') or path in ('/web-voice','/quick-transcribe','/web-image-ocr','/native-doc','/editor-state','/state','/workbook-action','/doc-import') or path in task_routes.WRITES or path in relation_routes.WRITES or path in ai_tool_routes.WRITES:
                     check(self.command==('PUT' if path=='/state' else 'POST'),404)
                     jar=SimpleCookie(self.headers.get('Cookie',''))
                     token=sha(jar['simba'].value if 'simba' in jar else '')
@@ -94,7 +94,7 @@ class App(BaseHTTPRequestHandler):
                         check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
                     if path=='/editor-state':return self.send(None,409)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(256*1024 if path.startswith('/api/v1/') else 50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action','/calendar-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 3400000 if path=='/web-image-ocr' else 8192),413)
+                check(0<=n<=(256*1024 if path.startswith('/api/v1/') else 50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 180000 if path in ai_tool_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action','/calendar-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 3400000 if path=='/web-image-ocr' else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
@@ -114,7 +114,7 @@ class App(BaseHTTPRequestHandler):
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/calendar-ui.js','/calendar-ui.css','/app.js','/task-filter.js','/task-filter.css','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/automation-ui.js','/automation-ui.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/file-preview.js','/file-preview.css','/assets/preview-pdf-6.5.438.mjs','/assets/preview-pdf-worker-6.5.438.mjs','/assets/preview-mammoth-1.13.1.js','/assets/preview-marked-18.4.5.js','/assets/preview-purify-3.5.2.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/calendar-ui.js','/calendar-ui.css','/app.js','/task-filter.js','/task-filter.css','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/automation-ui.js','/automation-ui.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/ai-proposal-ui.js','/ai-proposal-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/file-preview.js','/file-preview.css','/assets/preview-pdf-6.5.438.mjs','/assets/preview-pdf-worker-6.5.438.mjs','/assets/preview-mammoth-1.13.1.js','/assets/preview-marked-18.4.5.js','/assets/preview-purify-3.5.2.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
@@ -157,6 +157,7 @@ class App(BaseHTTPRequestHandler):
         if path.startswith('/api/v1/'):return arc_api.route(self,db,u,path,d)
         if path in task_routes.ROUTES:return task_routes.handle(self,db,u,path,d)
         if path in relation_routes.ROUTES:return relation_routes.handle(self,db,u,path,d)
+        if path in ai_tool_routes.ROUTES:return ai_tool_routes.handle(self,db,u,path,d)
         if path in ('/workbook','/workbook-action','/workbook-record','/workbook-export','/workbook-file'):
             return workbook.handle(self,db,u,path,d)
         if path in ('/notification-settings','/notification-history','/notification-event','/notification-read','/notification-retry','/notification-reminders','/notification-snooze','/notification-groups','/notification-group-send'):

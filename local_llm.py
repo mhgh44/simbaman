@@ -2,7 +2,7 @@
 import datetime as dt,json,logging,re,secrets,time,urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
-import assistant,command_core,flow,project_hub,local_memory
+import assistant,command_core,flow,project_hub,local_memory,ai_chat,ai_tools
 TZ=ZoneInfo("Asia/Tehran")
 FALLBACK="درخواست را با اطمینان تشخیص ندادم. لطفاً دقیق‌تر بنویسید."
 DOWN="دستیار هوشمند فعلاً در دسترس نیست؛ دوباره تلاش کنید."
@@ -14,6 +14,7 @@ def ensure(c):
       created bigint NOT NULL, started bigint, finished bigint, lease text, attempts integer NOT NULL DEFAULT 0)""")
     c.execute("CREATE INDEX IF NOT EXISTS local_llm_pending_idx ON simba_local_llm_queue(state,id)")
     local_memory.ensure(c)
+    ai_tools.ensure(c)
 def enqueue(c,uid,text,side):
     if side not in ('web','bale') or not c.execute("SELECT id FROM users WHERE id=%s AND active=1 FOR UPDATE",(uid,)).fetchone():
         return FALLBACK
@@ -35,7 +36,7 @@ def claim(connect):
         c.execute("UPDATE simba_local_llm_queue SET state='running',started=%s,lease=%s,attempts=attempts+1 WHERE id=%s",(now,lease,r['id']))
         return dict(r,lease=lease)
 def predict(text,context=None):
-    prompt=PROMPT.read_text().replace('{now}',dt.datetime.now(TZ).isoformat(timespec='seconds'))
+    prompt=PROMPT.read_text().replace('{now}',dt.datetime.now(TZ).isoformat(timespec='seconds'))+ai_chat.prompt(text)
     data=dict(messages=[dict(role='system',content=prompt),dict(role='user',content=json.dumps(dict(protocol='simba.dialogue.v1',message=text,context=context or []),ensure_ascii=False))],temperature=0,max_tokens=256,chat_template_kwargs=dict(enable_thinking=False))
     req=urllib.request.Request('http://127.0.0.1:8899/v1/chat/completions',json.dumps(data,ensure_ascii=False).encode(),{'Content-Type':'application/json'})
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=100) as r:
@@ -75,11 +76,18 @@ def scope(c,uid,user):
 def own_tasks(c,uid,allowed):
     import user_access as ua
     return ua.assigned_tasks(c,uid)
-def answer(c,uid,text,result,knowledge=None):
+def answer(c,uid,text,result,knowledge=None,request_id=None,channel="assistant"):
     user=flow.person(c,uid)
     if not user:return None
     if not isinstance(result,dict) or set(result)!={'command','arguments'} or not isinstance(result['command'],str):return FALLBACK
     cmd,args=result['command'],result['arguments']
+    deterministic=ai_chat.fallback(text)
+    if deterministic:return ai_chat.read(c,uid,text,deterministic)
+    rid=request_id or 'assistant-'+secrets.token_hex(16)
+    if cmd=='tools.read':return ai_chat.read(c,uid,text,args)
+    if cmd=='tools.propose':
+        if not isinstance(args,dict) or set(args)!={'operations'}:return FALLBACK
+        return ai_chat.plan(c,uid,text,args['operations'],rid,channel)
     if cmd=='knowledge.search':
         query=local_memory.search_args(text,args)
         if not query:return FALLBACK
@@ -114,7 +122,7 @@ def answer(c,uid,text,result,knowledge=None):
             if name=='reminder.create':
                 local=assistant.local_intent(text)
                 if local is None or local[0]!=name or local[1]!=a:return "لطفاً زمان یادآوری را دقیق و همراه ساعت مشخص کنید."
-        return flow.plan_batch(c,uid,ops)
+        return ai_chat.legacy(c,uid,ops,rid,channel)
     if cmd=='system.capabilities':return command_core.execute(c,uid,cmd,args)
     if cmd=='task.list':
         return assistant.answer(c,uid,{'all':'کارهای من','today':'امروز','next':'فردا','late':'عقب افتاده','hot':'فوری ها','doing':'در حال انجام'}[args['filter']],own_tasks(c,uid,allowed))
@@ -136,6 +144,7 @@ def answer(c,uid,text,result,knowledge=None):
 def deliver(connect,job,result,error=False,knowledge=None):
     import sync
     with connect() as c:
+        c.execute("SELECT pg_advisory_xact_lock(735126)")
         user=c.execute("SELECT active FROM users WHERE id=%s FOR UPDATE",(job['uid'],)).fetchone()
         r=c.execute("SELECT * FROM simba_local_llm_queue WHERE id=%s AND state='running' AND lease=%s FOR UPDATE",(job['id'],job['lease'])).fetchone()
         if not r:return
@@ -145,7 +154,7 @@ def deliver(connect,job,result,error=False,knowledge=None):
             state='failed' if error else 'done'
             try:
                 with c.transaction():
-                    msg=DOWN if error else answer(c,r['uid'],r['body'],result,knowledge)
+                    msg=DOWN if error else answer(c,r['uid'],r['body'],result,knowledge,'llm-queue-'+str(r['id']),r['channel'])
                     if msg:sync.emit(c,r['uid'],msg,'bot')
                     # Keep own user text, never results from tools, data retrieval,
                     # confirmations or model replies that could contain stale records.
@@ -176,6 +185,8 @@ def run_once(connect,predictor=predict,synthesizer=synthesize):
             except (TypeError,ValueError):result=predictor(job['body'])
             else:result=predictor(job['body'],context)
         knowledge=None
+        det=ai_chat.fallback(job['body'])
+        if det and (not isinstance(result,dict) or result.get('command')=='chat.reply'):result=dict(command='tools.read',arguments=det)
         fallback=local_memory.infer_search(job['body'])
         if fallback and (not isinstance(result,dict) or result.get('command')=='chat.reply' or result.get('command')=='knowledge.search' and not local_memory.search_args(job['body'],result.get('arguments'))):
             result=dict(command='knowledge.search',arguments=fallback)
