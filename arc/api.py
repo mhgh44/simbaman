@@ -31,7 +31,10 @@ def sheet(c,u,x,d,get):
         check(u['role'] in wb.DELETE,403)
         if c.execute('SELECT 1 FROM task_index WHERE sheet=%s',(x,)).fetchone():raise store.Conflict(None,'linked')
         wb.guard_legacy(c,u,{'sheets':[s]},{'sheets':[]})
+        import relation_lifecycle as rel_life
+        rel_life.before_delete(c,'sheets',x,u)
         c.execute("DELETE FROM entities WHERE kind='sheets' AND id=%s",(x,))
+        rel_life.refresh(c)
         c.execute("UPDATE arc.objects SET archived=%s WHERE kind='sheets' AND scope='' AND id=%s",(store.Jsonb(s),x))
         rev=store.bump(c)
     else:

@@ -507,7 +507,7 @@ def answer(text,now=None):
         if m:return calculate("countdown",target=m[2],unit=_UNITS[m[1]],now=now)
         # Speech transcripts often omit the final verb. Only accept this
         # shorter form for a registry-recognized calendar event, not arbitrary prose.
-        m=re.fullmatch(r"چند ("+_UNIT_RE+r") (?:دیگه|دیگر) (.+)",q)
+        m=re.fullmatch(r"چند ("+_UNIT_RE+r") (?:دیگه|دیگر) (.+?)(?: (?:باشه|بشه|خواهد بود|میاد|می یاد|میرسه|می رسه|فرا می رسد))?",q)
         if m and event_ref(m[2],now.date(),default_next=True) is not None:
             return calculate("countdown",target=m[2],unit=_UNITS[m[1]],now=now)
         # Convert/describe a date; a calendar suffix here is output preference, not input reinterpretation.

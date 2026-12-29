@@ -382,6 +382,8 @@ def action(c,u,d):
         require(u['role'] in DELETE_ROLES,403,'مجوز بایگانی یا حذف ندارید.')
         parent=nodes.get(n['parent'])
         if parent:require(parent['status']=='active',409,'ابتدا والد را از بایگانی یا سطل بازیابی کنید.')
+        import relation_lifecycle as rel_life
+        rel_life.before_doc_tree(c,u,nodes,n,op)
         if op=='archive':
             require(n['own_status']!='trash',409,'ابتدا از سطل بازیابی کنید.');n['own_status']='archived'
         elif op=='trash':
@@ -404,6 +406,9 @@ def action(c,u,d):
             require(ancestry+depth<MAX_DEPTH,400,'عمق درخت بیش از اندازه است.')
             stack.extend((x['id'],depth+1) for x in children.get(k,[]))
         _place(c,n,nodes,parent,d.get('position'),uid)
+        if n['kind']=='document':
+            import relation_lifecycle as rel_life
+            rel_life.refresh(c)
         return dict(id=id_,parent=n['parent'],position=n['position'])
     if op=='category':
         n['category']=_text(d.get('category',''),120,False);_persist(c,n,uid)

@@ -523,7 +523,10 @@ def _project_change(c,a,pid,d):
     _project(c,a,pid,manage=True,active=action=="project_update")
     prior=_project_plan(c,pid);_rev(d.get("rev"),prior["rev"])
     archived=prior["archived"]
-    if action=="project_archive":archived=True
+    if action=="project_archive":
+        import relation_lifecycle as rel_life
+        rel_life.before_delete(c,"project",str(pid),a,archive=True)
+        archived=True
     elif action=="project_restore":archived=False
     elif action!="project_update":raise ValueError("invalid project planning action")
     if action=="project_update":

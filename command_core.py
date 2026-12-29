@@ -1,9 +1,11 @@
+import user_access as ua
 import json,datetime as dt
 import bridge,flow,assistant,project_hub
 COMMANDS={
  'form.draft':('پیشنهاد فقط برای فرم وب؛ عنوان، موعد، شناسه مسئول و پروژه، اولویت و ساعت یادآوری؛ بدون ایجاد وظیفه',('title','due','assignee','project','level','remind','text'),False),
  'batch.propose':('پیشنهاد چند عملیات تغییردهنده، با تأیید یکجای کاربر؛ operations',('operations',),True),
  'chat.reply':('پاسخ متنی عادی یا سؤال روشن‌کننده',('text',),False),
+ 'system.capabilities':('فهرست بخش‌ها و قابلیت‌های قابل استفاده با نقش فعلی',(),False),
  'task.list':('فهرست وظایف خودم؛ filter: all,today,next,late,hot,doing',('filter',),False),
  'project.summary':('خلاصه پروژه‌های مرتبط با وظایف خودم',(),False),
  'reminder.list':('یادآوری‌های شخصی فعال',(),False),
@@ -33,21 +35,31 @@ def validate(command,args):
     except (ValueError,TypeError,OverflowError):return False
     return True
 def execute(c,uid,command,args):
+    if not c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(uid,)).fetchone():return 'مجوز دسترسی ندارید.'
     if COMMANDS[command][2]:
         ops=args['operations'] if command=='batch.propose' else [dict(command=command,arguments=args)]
         return flow.plan_batch(c,uid,ops)
+    if command=='system.capabilities':
+        person=flow.person(c,uid)
+        if not person:return 'مجوز دسترسی ندارید.'
+        role=person['role']
+        modules=['امروز و کارهای شخصی','تقویم و یادآوری‌ها','صندوق اعلان','دستیار هوشمند']
+        if role!='guest':modules[1:1]=['پروژه‌ها و گزارش پیشرفت','کاربرگ‌ها و رکوردها','اسناد و دانش تیم','تیم و تنظیمات حساب']
+        if role in ('owner','admin'):modules+=['مدیریت اعضا و تنظیمات مدیریتی']
+        note='امکان تغییر براساس نقش و مجوز شماست؛ دستیار پیش از تغییر داده تأیید می‌گیرد.'
+        return 'بخش‌های سیمبا برای حساب شما:\n'+'\n'.join('• '+x for x in modules)+'\n'+note
     if command=='chat.reply':
         person=flow.person(c,uid)
         name=' '.join((person['name'] if person and isinstance(person['name'],str) else 'کاربر').split())[:120]
         return '🤖 پاسخ دستیار\n'+args['text'].strip().replace('{{user_name}}',name)
     if command=='task.list':
-        tasks=[x for x in [r['payload'] for r in c.execute("SELECT payload FROM entities e JOIN task_index t ON t.id=e.id WHERE kind='tasks' AND assignee=%s AND status<>2 ORDER BY position",(uid,))] if x.get('uid')==uid and x['state']!=2]
+        tasks=ua.assigned_tasks(c,uid)
         return assistant.answer(c,uid,{'all':'کارهای من','today':'امروز','next':'فردا','late':'عقب افتاده','hot':'فوری ها','doing':'در حال انجام'}[args['filter']],tasks)
     if command=='project.summary':
-        rows=c.execute("SELECT CASE WHEN u.role='guest' THEN 'کارهای من' ELSE coalesce(p.title,'بدون پروژه') END AS title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN users u ON u.id=t.assignee LEFT JOIN projects p ON p.id=t.project WHERE t.assignee=%s GROUP BY 1 ORDER BY 1 LIMIT 25",(uid,))
+        rows=ua.project_summary(c,uid)
         return '\n'.join(f"{r['title']} • {r['done']} از {r['total']} انجام شده" for r in rows) or 'وظیفه‌ای به شما سپرده نشده است.'
     if command=='reminder.list':
-        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
+        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" AND "+ua.REMINDER_VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
         return '\n'.join(dt.datetime.fromtimestamp(r['ts'],assistant.TZ).strftime('%Y-%m-%d %H:%M')+' • '+r['text'][:150] for r in rows) or 'یادآوری فعالی ندارید.'
     if command=='reminder.create':return flow.plan_reminder(c,uid,args['title'],args['when'])
     return flow.plan(c,uid,dict(action=command.split('.')[1],title=args['title'],due=args.get('due','')))

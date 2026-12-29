@@ -1,3 +1,4 @@
+import user_access as ua
 import voice_core
 import bridge
 import assistant,flow,team_ai,project_hub,correlation_lab
@@ -54,7 +55,7 @@ def changed(c,old,new,actor,task_statuses=None,channel='unknown'):
         if t==p:continue
         uid=t.get('uid')
         if p.get('uid') and p.get('uid')!=uid:
-            emit(c,p['uid'],'تغییر مسئول • '+p['title'])
+            emit(c,p['uid'],'تغییر مسئول • '+p['title'],task=t['id'])
             c.execute("UPDATE events SET status='local' WHERE task=%s AND status IN ('queued','failed')",(t['id'],))
         if uid and p.get('uid')!=uid:emit(c,uid,'وظیفه جدید برای شما • '+t['title'],task=t['id'])
         if p and p['state']!=t['state']:
@@ -100,6 +101,10 @@ def fire(c):
         if r.get('project') is not None and r['task'] is None and r['extra_task'] is None and not project_hub.can_access(c,r['uid'],r['project']):
             c.execute('DELETE FROM reminders WHERE id=%s',(r['id'],))
             continue
+        bound=r['task'] or r['extra_task']
+        if bound and not ua.native_task_allowed(c,r['uid'],bound):
+            c.execute('DELETE FROM reminders WHERE id=%s',(r['id'],))
+            continue
         emit(c,r['uid'],'یادآوری • '+r['text'],task=r['task'] or r['extra_task'])
         if r['period']:
             interval=r['period']*86400
@@ -123,6 +128,7 @@ def identity_answer(c,uid,text):
     username=row['username'] or 'ثبت نشده'
     return '🤖 پاسخ دستیار\n👤 نام شما در سیمبا: '+name+'\nنام کاربری: '+username
 def message(c,uid,text,side,local=False,record=True):
+    if not c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(uid,)).fetchone():return
     text=text.strip()
     if record:emit(c,uid,text,side)
     cmd=assistant.norm(text)
@@ -159,25 +165,26 @@ def message(c,uid,text,side,local=False,record=True):
         import local_llm
         emit(c,uid,local_llm.enqueue(c,uid,text,side),'bot');return
     today=dt.datetime.now(TZ).date().isoformat()
-    tasks=[x for x in [r['payload'] for r in c.execute("SELECT payload FROM entities e JOIN task_index t ON t.id=e.id WHERE kind='tasks' AND assignee=%s AND status<>2 ORDER BY position",(uid,))] if x.get('uid')==uid and x['state']!=2]
+    tasks=ua.assigned_tasks(c,uid)
     cmd=assistant.norm(text)
     if cmd=='گزارش پروژه ها':
-        rows=c.execute("SELECT CASE WHEN u.role='guest' THEN 'کارهای من' ELSE coalesce(p.title,'بدون پروژه') END AS title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN users u ON u.id=t.assignee LEFT JOIN projects p ON p.id=t.project WHERE t.assignee=%s GROUP BY 1 ORDER BY 1 LIMIT 25",(uid,))
+        rows=ua.project_summary(c,uid)
         ans='\n'.join(f"{r['title']} · {r['done']} از {r['total']} انجام شده" for r in rows) or 'وظیفه‌ای به شما سپرده نشده است.'
     else:ans=flow.control(c,uid,cmd,None,channel=side if side in ('web','bale') else 'assistant')
     if ans:pass
     elif cmd in ('تاریخچه','/history','حافظه'):
-        rows=c.execute("SELECT text,side FROM events WHERE uid=%s AND side IN ('bale','web') ORDER BY id DESC LIMIT 10 OFFSET 1",(uid,)).fetchall()
+        rows=c.execute("SELECT e.text,e.side FROM events e WHERE e.uid=%s AND e.side IN ('bale','web') AND "+ua.EVENT_CONTEXT_SQL+" ORDER BY e.id DESC LIMIT 10 OFFSET 1",(uid,)).fetchall()
         ans='\n'.join(('بله' if r['side']=='bale' else 'سیمبا')+' • '+r['text'][:250] for r in reversed(rows)) or 'پیام قبلی ندارید.'
     elif cmd in ('یادآوری ها','/reminders'):
-        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
+        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" AND "+ua.REMINDER_VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
         ans='\n'.join(dt.datetime.fromtimestamp(r['ts'],TZ).strftime('%Y-%m-%d %H:%M')+' • '+r['text'][:150] for r in rows) or 'یادآوری فعالی ندارید.'
     elif cmd in ('آخرین پیام' ,'پیام قبلی'):
-        prev=c.execute("SELECT text FROM events WHERE uid=%s AND side IN ('bale','web') ORDER BY id DESC LIMIT 1 OFFSET 1",(uid,)).fetchone()
+        prev=c.execute("SELECT e.text FROM events e WHERE e.uid=%s AND e.side IN ('bale','web') AND "+ua.EVENT_CONTEXT_SQL+" ORDER BY e.id DESC LIMIT 1 OFFSET 1",(uid,)).fetchone()
         ans=prev['text'] if prev else 'پیام قبلی ندارید.'
     else:ans=assistant.answer(c,uid,cmd,tasks)
     emit(c,uid,ans,'bot')
 def unlink(c,uid,disconnect_ai=False):
+    c.execute('SELECT id FROM users WHERE id=%s FOR UPDATE',(uid,))
     # Disconnecting Bale is not disconnecting other independently managed account services.
     if disconnect_ai:
         team_ai.cancel(c,uid)
@@ -189,7 +196,7 @@ def unlink(c,uid,disconnect_ai=False):
 def chat_page(c,uid,before=None):
     cursor=' AND e.id<%s' if before is not None else ''
     params=(uid,before) if before is not None else (uid,)
-    sql="SELECT e.id,e.side,e.text,e.ts,e.status,e.ephemeral,CASE WHEN a.event IS NOT NULL THEN e.id ELSE NULL END AS voice_id,a.duration AS voice_duration,a.waveform AS voice_waveform FROM events e LEFT JOIN web_voice_audio a ON e.id=a.event WHERE e.uid=%s AND e.side!='note' AND NOT e.dismissed"+cursor+' ORDER BY e.id DESC LIMIT 31'
+    sql="SELECT e.id,e.side,e.text,e.ts,e.status,e.ephemeral,CASE WHEN a.event IS NOT NULL THEN e.id ELSE NULL END AS voice_id,a.duration AS voice_duration,a.waveform AS voice_waveform FROM events e LEFT JOIN web_voice_audio a ON e.id=a.event WHERE e.uid=%s AND e.side!='note' AND NOT e.dismissed AND "+ua.EVENT_VISIBLE_SQL+cursor+' ORDER BY e.id DESC LIMIT 31'
     rows=[dict(x) for x in c.execute(sql,params)]
     return dict(messages=rows[:30][::-1],has_more=len(rows)>30)
 
@@ -201,8 +208,8 @@ def handle(c,u,path,d,check):
         history=chat_page(c,uid)
         return dict(menu=assistant.KEYS,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
           chat=history['messages'],chat_more=history['has_more'],
-          notes=rows("SELECT id,text,ts,seen,status,task FROM events WHERE uid=%s AND side='note' ORDER BY id DESC LIMIT 100"),
-          pending=rows("SELECT id,text,ts,period,project,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" ORDER BY ts"))
+          notes=rows("SELECT e.id,e.text,e.ts,e.seen,e.status,e.task FROM events e WHERE e.uid=%s AND e.side='note' AND "+ua.EVENT_VISIBLE_SQL+" ORDER BY e.id DESC LIMIT 100"),
+          pending=rows("SELECT id,text,ts,period,project,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" AND "+ua.REMINDER_VISIBLE_SQL+" ORDER BY ts"))
     if path=='/pair':
         check(not linked(c,uid) and c.execute('SELECT id FROM bale').fetchone())
         code=secrets.token_hex(16)
@@ -384,25 +391,33 @@ def outbound(connect):
             logging.warning('Progress cleanup: %s',type(e).__name__)
             with connect() as c:c.execute('UPDATE events SET retry=%s WHERE id=%s AND ephemeral AND dismissed',(now()+60,r['id']))
     for r in rows:
-        try:
-            name=' '.join(r['sender_name'].split())
-            prefix={'web':f'🕵️‍♀️ {name} نوشت: ','bot':'','note':'🔔 '}[r['side']]
-            payload=dict(chat_id=int(r['chat']),text=prefix+r['text'])
-            markup=assistant.markup(r['side']=='note',r['text'] if r['side']=='bot' else '',r['task'])
-            if markup is None and not r['ephemeral'] and r['side'] in ('web','bot'):
-                markup=assistant.menu_keyboard()
-            if markup is not None:payload['reply_markup']=markup
-            result=api(token,'sendMessage',**payload)
-            if r['ephemeral'] and isinstance(result,dict):
-                mid=result.get('message_id')
-                if isinstance(mid,(str,int)) and str(mid).isdigit():
-                    with connect() as c:c.execute('UPDATE events SET remote_id=%s,remote_chat=%s WHERE id=%s AND ephemeral',(int(mid),str(r['chat']),r['id']))
-            status='sent'
-        except Exception as e:
-            logging.warning('Delivery: %s',type(e).__name__)
-            status='queued' if r['tries']<5 else 'failed'
+        # Membership/role revocation and outgoing transmission serialize on
+        # this account's row. Never send a prefetched stale event.
         with connect() as c:
-            c.execute('UPDATE events SET status=%s,tries=tries+1,retry=%s WHERE id=%s',(status,0 if status=='sent' and r['ephemeral'] else now()+15*2**r['tries'],r['id']))
+            fresh=ua.delivery_event(c,r['uid'],r['id'],chat=r['chat'])
+            if not fresh:
+                c.execute("UPDATE events SET status='local' WHERE id=%s AND uid=%s AND status='queued'",(r['id'],r['uid']))
+                continue
+            try:
+                current=c.execute("SELECT name FROM users WHERE id=%s",(r['uid'],)).fetchone()
+                name=' '.join(current['name'].split())
+                prefix={'web':f'🕵️‍♀️ {name} نوشت: ','bot':'','note':'🔔 '}[fresh['side']]
+                payload=dict(chat_id=int(r['chat']),text=prefix+fresh['text'])
+                markup=assistant.markup(fresh['side']=='note',fresh['text'] if fresh['side']=='bot' else '',fresh['task'])
+                if markup is None and not fresh['ephemeral'] and fresh['side'] in ('web','bot'):
+                    markup=assistant.menu_keyboard()
+                if markup is not None:payload['reply_markup']=markup
+                result=api(token,'sendMessage',**payload)
+                if fresh['ephemeral'] and isinstance(result,dict):
+                    mid=result.get('message_id')
+                    if isinstance(mid,(str,int)) and str(mid).isdigit():
+                        c.execute('UPDATE events SET remote_id=%s,remote_chat=%s WHERE id=%s AND ephemeral',(int(mid),str(r['chat']),r['id']))
+                status='sent'
+            except Exception as e:
+                logging.warning('Delivery: %s',type(e).__name__)
+                status='queued' if fresh['tries']<5 else 'failed'
+            c.execute('UPDATE events SET status=%s,tries=tries+1,retry=%s WHERE id=%s',(status,0 if status=='sent' and fresh['ephemeral'] else now()+15*2**fresh['tries'],r['id']))
+
 bale_ready=threading.Event()
 def listen(connect):
     import phone

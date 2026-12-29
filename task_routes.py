@@ -38,7 +38,11 @@ def handle(h,c,u,path,d):
             return h.send(out)
         if h.command!='POST' or path not in WRITES:return h.send(None,404)
         with c.transaction():
-            if path=='/task-core-action':out=runtime.core_action(c,u,d)
+            if path=='/task-core-action':
+                out=runtime.core_action(c,u,d)
+                if d.get('op') in ('parent_set','parent_move','detach','dependency_add','dependency_remove','temporal_add','temporal_update','temporal_remove','people_set','follow','project_move'):
+                    import relation_lifecycle as rel_life
+                    rel_life.refresh(c)
             elif path=='/task-discussion':
                 runtime.authorize(c,u,d.get('task'),True)
                 out=discussion.action(c,u,d,channel='web')

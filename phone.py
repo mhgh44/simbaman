@@ -1,3 +1,4 @@
+import user_access as ua
 import os,json,time,re,threading,subprocess,logging,base64,secrets
 from urllib.parse import urlsplit
 from pathlib import Path
@@ -38,14 +39,23 @@ def deliver(connect):
         jobs=c.execute("SELECT j.*,s.payload FROM phone_jobs j JOIN phone_subs s USING(endpoint) JOIN users u ON u.id=s.uid JOIN events e ON e.id=j.event WHERE u.active=1 AND e.uid=s.uid AND due<=%s ORDER BY due LIMIT 10",(int(time.time()),)).fetchall()
     for j in jobs:
         ep,idx=j['endpoint'],j['event']
-        try:
-            r=subprocess.run(['/opt/simba-tools/bin/node','push.cjs'],input=json.dumps(dict(sub=json.loads(j['payload']),id=idx)),text=True,capture_output=True,timeout=12)
-            status=int(r.stdout.strip())
-        except Exception:status=0
         with connect() as c:
-            if status in (404,410):c.execute('DELETE FROM phone_subs WHERE endpoint=%s AND payload=%s',(ep,j['payload']))
+            scope=c.execute("SELECT uid FROM phone_subs WHERE endpoint=%s",(ep,)).fetchone()
+            fresh=scope and ua.delivery_event(c,scope['uid'],idx,endpoint=ep)
+            if not fresh:
+                c.execute('DELETE FROM phone_jobs WHERE endpoint=%s AND event=%s',(ep,idx))
+                continue
+            sub=c.execute("SELECT payload FROM phone_subs WHERE endpoint=%s AND uid=%s",(ep,scope['uid'])).fetchone()
+            if not sub:
+                c.execute('DELETE FROM phone_jobs WHERE endpoint=%s AND event=%s',(ep,idx));continue
+            try:
+                r=subprocess.run(['/opt/simba-tools/bin/node','push.cjs'],input=json.dumps(dict(sub=json.loads(sub['payload']),id=idx)),text=True,capture_output=True,timeout=12)
+                status=int(r.stdout.strip())
+            except Exception:status=0
+            if status in (404,410):c.execute('DELETE FROM phone_subs WHERE endpoint=%s AND payload=%s',(ep,sub['payload']))
             elif 200<=status<300 or j['attempts']>=4:c.execute('DELETE FROM phone_jobs WHERE endpoint=%s AND event=%s',(ep,idx))
             else:c.execute('UPDATE phone_jobs SET attempts=attempts+1,due=%s WHERE endpoint=%s AND event=%s',(int(time.time())+30*2**j['attempts'],ep,idx))
+
 ready=threading.Event()
 def worker(connect):
     while True:

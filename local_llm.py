@@ -73,7 +73,8 @@ def scope(c,uid,user):
     import sync
     return {str(p['id']) for p in sync.project_list(c,dict(user,id=uid))}|{''}
 def own_tasks(c,uid,allowed):
-    return [r['payload'] for r in c.execute("SELECT e.payload FROM entities e JOIN task_index t ON t.id=e.id WHERE e.kind='tasks' AND t.assignee=%s AND t.status<>2 ORDER BY e.position",(uid,)) if str(r['payload'].get('project') or '') in allowed]
+    import user_access as ua
+    return ua.assigned_tasks(c,uid)
 def answer(c,uid,text,result,knowledge=None):
     user=flow.person(c,uid)
     if not user:return None
@@ -114,14 +115,17 @@ def answer(c,uid,text,result,knowledge=None):
                 local=assistant.local_intent(text)
                 if local is None or local[0]!=name or local[1]!=a:return "لطفاً زمان یادآوری را دقیق و همراه ساعت مشخص کنید."
         return flow.plan_batch(c,uid,ops)
+    if cmd=='system.capabilities':return command_core.execute(c,uid,cmd,args)
     if cmd=='task.list':
         return assistant.answer(c,uid,{'all':'کارهای من','today':'امروز','next':'فردا','late':'عقب افتاده','hot':'فوری ها','doing':'در حال انجام'}[args['filter']],own_tasks(c,uid,allowed))
     if cmd=='project.summary':
         if user['role']=='guest':return "گزارش پروژه برای این نقش در دسترس نیست."
-        rows=c.execute("SELECT p.title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN projects p ON p.id=t.project WHERE t.assignee=%s AND p.id::text=ANY(%s) GROUP BY p.id,p.title ORDER BY p.title LIMIT 25",(uid,list(allowed))).fetchall()
+        import user_access as ua
+        rows=ua.project_summary(c,uid)
         return "\n".join(f"{r['title']} • {r['done']} از {r['total']} انجام شده" for r in rows) or "پروژه مرتبط قابل مشاهده‌ای ندارید."
     if cmd=='reminder.list':
-        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
+        import user_access as ua
+        rows=c.execute("SELECT ts,text FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" AND "+ua.REMINDER_VISIBLE_SQL+" ORDER BY ts LIMIT 15",(uid,)).fetchall()
         return "\n".join(dt.datetime.fromtimestamp(r['ts'],TZ).strftime('%Y-%m-%d %H:%M')+' • '+r['text'][:150] for r in rows) or "یادآوری فعالی ندارید."
     if cmd=='chat.reply':
         reply=args['text'].strip()[:1000]

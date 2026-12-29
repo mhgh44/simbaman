@@ -334,7 +334,17 @@
   if(initial.some(b=>b.type==='embeddedSheet')&&!window.SimbaDocEmbedTool)throw Error('بلوک کاربرگ آماده نیست؛ ذخیره برای حفظ سند متوقف شد.');
   s.compatById=new Map();s.referenceById=new Map();s.tableFormatById=new Map();for(const b of initial){if(b.id&&b.data?.compat)s.compatById.set(b.id,clone(b.data.compat));if(b.id&&b.type==='legacyReference')s.referenceById.set(b.id,clone(b.data));if(b.id&&b.data?.legacyFormat)s.tableFormatById.set(b.id,clone(b.data.legacyFormat))}
   s.pendingConflict=false;s.ready=false;
-  s.host.replaceChildren();s.historyTools=null;if(s.editing)mountHistoryTools(s);const surface=document.createElement('div');surface.className='native-editor-surface';surface.dir='rtl';s.host.append(surface);
+  s.host.replaceChildren();s.historyTools=null;if(s.editing)mountHistoryTools(s);const surface=document.createElement('div');surface.className='native-editor-surface';surface.dir='rtl';
+  if(s.onRelationBlock){
+   const bar=document.createElement('div');bar.className='native-relation-tools';
+   const b=document.createElement('button');b.type='button';b.className='rl-mount';b.textContent='ارتباطات بلوک انتخابی';
+   let chosen='';const valid=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x);
+   surface.addEventListener('pointerdown',e=>{const block=e.target?.closest?.('.ce-block[data-id]');if(block&&surface.contains(block)&&valid(block.dataset.id))chosen=block.dataset.id});
+   b.addEventListener('pointerdown',()=>{const anchor=selectionAnchor(s.id);if(valid(anchor?.block))chosen=anchor.block});
+   b.onclick=()=>{const anchor=selectionAnchor(s.id);const id=valid(anchor?.block)?anchor.block:chosen;if(!valid(id)){status(s,'ابتدا یک بلوک سند را انتخاب کنید.',true);return} s.onRelationBlock({kind:'block',scope:String(s.id),id:String(id)})};
+   bar.append(b);s.host.append(bar);
+  }
+  s.host.append(surface);
   s.editor=new window.EditorJS({holder:surface,readOnly:!s.editing,autofocus:false,minHeight:140,placeholder:'بنویسید یا با / نوع بلوک را انتخاب کنید…',tools:config(s),i18n,data:{blocks:initial.map(clean)},onChange:s.change});
   await s.editor.isReady;if(session!==s||!s.host.isConnected)return;
   s.ready=true;if(s.title){s.title.disabled=!!s.liveApplying;s.title.value=options.preserveHistory?options.historyTitle:s.state.title;s.title.removeEventListener('input',s.change);s.title.addEventListener('input',s.change)}
@@ -413,7 +423,7 @@
   }finally{s.resolving=false}
  }
  function mount(host,opt){if(!host)return;if(session?.host===host)return;if(session){if(session.editing&&session.dirty)return;discard(session)}
-  const s={host,id:opt.id,editing:opt.editing,onSaved:opt.onSaved,title:host.parentElement.querySelector('#native-doc-title'),dirty:false,ready:false,saving:Promise.resolve(),timer:0,pendingConflict:false,resolving:false,history:[],historyIndex:-1,historyBytes:0,historyTimer:0,historyQueue:Promise.resolve(),historyPending:false,historyLimited:false,historyBusy:false,historyApplying:false,manualBusy:false};session=s;
+  const s={host,id:opt.id,editing:opt.editing,onSaved:opt.onSaved,onRelationBlock:opt.onRelationBlock,title:host.parentElement.querySelector('#native-doc-title'),dirty:false,ready:false,saving:Promise.resolve(),timer:0,pendingConflict:false,resolving:false,history:[],historyIndex:-1,historyBytes:0,historyTimer:0,historyQueue:Promise.resolve(),historyPending:false,historyLimited:false,historyBusy:false,historyApplying:false,manualBusy:false};session=s;
   s.change=()=>{if(!s.ready||!s.editing||s.liveApplying||s.pendingConflict||s.resolving||s.mergeConflict||s.historyApplying)return;s.liveEpoch=(s.liveEpoch||0)+1;s.dirty=true;s.historyPending=true;historyButtons(s);clearTimeout(s.historyTimer);s.historyTimer=setTimeout(()=>captureHistory(s),250);if(s.saveBlocked){status(s,'دسترسی ذخیره برقرار نیست؛ تغییرات محلی محفوظ‌اند.',true);return}status(s,'تغییرات ذخیره نشده…');clearTimeout(s.timer);s.timer=setTimeout(()=>save(s),900)};
   s.liveInput=()=>{if(session===s&&s.ready&&s.editing&&!s.liveApplying){s.liveEpoch=(s.liveEpoch||0)+1;s.dirty=true}};
   s.liveComposeStart=()=>{s.composing=true;s.liveInput()};s.liveComposeEnd=()=>{s.composing=false;s.liveInput()};

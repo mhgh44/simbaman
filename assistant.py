@@ -1,3 +1,4 @@
+import user_access as ua
 import re,datetime as dt
 from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
@@ -60,7 +61,7 @@ def answer(c,uid,t,tasks):
     if result:return result
     detail=re.fullmatch(r'(?:جزئیات |شماره )?(اولی|دومی|سومی|[0-9]{1,3})(?: چی)?',t)
     if detail:
-        prev=c.execute("SELECT text FROM events WHERE uid=%s AND side IN ('bale','web') AND ts>%s ORDER BY id DESC LIMIT 1 OFFSET 1",(uid,int(dt.datetime.now().timestamp())-900)).fetchone()
+        prev=c.execute("SELECT e.text FROM events e WHERE e.uid=%s AND e.side IN ('bale','web') AND e.ts>%s AND "+ua.EVENT_CONTEXT_SQL+" ORDER BY e.id DESC LIMIT 1 OFFSET 1",(uid,int(dt.datetime.now().timestamp())-900)).fetchone()
         t=norm(prev['text']) if prev else ''
     k=query(t)
     if not k:return 'برای شروع «کارهای من» را بزنید یا بپرسید «فردا چه کاری دارم؟»\nبرای یادآوری بنویسید «یادم بنداز فردا ساعت ۹ گزارش».\nبرای مرور گفتگو «تاریخچه» را بزنید.'
@@ -103,12 +104,15 @@ def capability_question(q):
     # actual task-list questions, task creation, or text mentioning a command.
     # A short greeting or "دوستان" sometimes appears in Vosk transcripts.
     q=re.sub(r'^(?:(?:سلام(?: و وقت بخیر)?|درود|دوستان(?: عزیز)?|الان|حالا|لطفا|لطفاً)[ ،,:]+)+','',q)
-    subject=r'(?:این سامانه|سامانه(?: سیمبا)?|سیمبا)'
+    subject=r'(?:این سامانه|سامانه(?: سیمبا)?|سیمبا|این برنامه|برنامه سیمبا)'
     scope=r'(?:با|در|داخل|تو|توی) '+subject
     what=r'(?:چه کار(?:ها|هایی| هایی|ایی| ایی|ی)?|چی کار|چیکار)'
     modal=r'(?:می ?ش(?:ه|ود)|می ?توان(?:م|یم|د)?|می ?تون(?:م|یم|ه))'
     action=r'(?:انجام (?:داد|دهیم|بدیم|بدم|دهم|بدهد|بده)|کرد|کنیم|کنم|کنه)'
+    sections=r'(?:بخش|ماژول|منو)(?: ?ها(?:یی|ی)?)?'
     patterns=(
+        rf'(?:{subject} )?(?:چه|کدام) {sections}(?: (?:در|داخل|تو|توی) {subject})? (?:داری|داریم|دارد|داره|هست|هستند|هستن|وجود داره|وجود دارد)',
+        rf'{sections} {subject} (?:چیه|چیست|چیا(?: هستن| هستند)?|چه هستند|کدامند|کدومان)',
         rf'(?:{scope} )?{what} (?:{scope} )?{modal} (?:{scope} )?{action}(?: {scope})?',
         rf'{subject} {what} {modal} {action}',
         rf'(?:{subject} )?چه (?:چیز(?:هایی| هایی)?|امکاناتی|قابلیت(?:هایی| هایی))(?: (?:تو|توی|داخل|در|با) {subject})? (?:داری|داریم|دارد|داره|هست|وجود دارد|وجود داره)',
@@ -131,7 +135,7 @@ def local_intent(text,now=None):
     calendar_result=calendar_answer(raw,now)
     if calendar_result is not None:return reply(calendar_result)
     if q in ('سلام','درود','سلام خوبی','وقت بخیر'):return reply('سلام {{user_name}}! درباره کارها، پروژه‌ها و یادآوری‌ها از من بپرسید.')
-    if capability_question(q):return reply(CAPABILITY_HELP)
+    if capability_question(q):return ('system.capabilities',{})
     if re.fullmatch(r'(?:امروز )?(?:چندمه|چندم است|تاریخ چنده|تاریخ امروز چیه|تاریخ امروز چیست|چه روزیه|چه روزی است)',q):
         import flow
         return reply('امروز '+flow.display_date(now.date().isoformat())+' است.')

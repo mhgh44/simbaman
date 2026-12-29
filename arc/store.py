@@ -30,7 +30,11 @@ def once(c,u,path,d,fn):
 def one(c,k,x):
     r=c.execute('SELECT payload FROM arc.live WHERE kind=%s AND id=%s',(k,x)).fetchone()
     return r and r['payload']
-def write(c,k,x,pos=None):
+def write(c,k,x,pos=None,rel_refresh=True):
+    import relation_lifecycle as rel_life
+    prior=one(c,k,x['id']) if rel_life.installed(c) else None
+    dirty=rel_life.changed_native(prior,x,k) if rel_life.installed(c) else False
+    if k=='sheets':dirty=rel_life.before_sheet_write(c,x) or dirty
     if pos is None:
         pos=c.execute('SELECT coalesce(max(position),0)+1 n FROM entities WHERE kind=%s',(k,)).fetchone()['n']
     if k=='sheets':
@@ -41,11 +45,15 @@ def write(c,k,x,pos=None):
     c.execute("""INSERT INTO entities(kind,id,title,position,payload) VALUES(%s,%s,%s,%s,%s)
         ON CONFLICT(kind,id) DO UPDATE SET title=excluded.title,payload=excluded.payload,position=excluded.position
         WHERE (entities.payload,entities.position) IS DISTINCT FROM (excluded.payload,excluded.position)""",(k,x['id'],x['title'],pos,Jsonb(x)))
+    if dirty and rel_refresh:rel_life.refresh(c)
+    return dirty
 def save_one(c,k,x):
     a=c.execute("SELECT position FROM entities WHERE kind=%s AND id=%s",(k,x['id'])).fetchone()
     write(c,k,x,a and a['position'])
     return bump(c)
 def apply(c,old,new):
+    import relation_lifecycle as rel_life
+    rel_dirty=False
     for k in ('docs','sheets','tasks'):
         before={x['id']:(i,x) for i,x in enumerate(old[k],1)}
         reordered=[x['id'] for x in new[k]]!=list(before)
@@ -55,14 +63,17 @@ def apply(c,old,new):
                 if not previous:
                     prior=version(c,k,x['id'])
                     if prior and prior['deleted_at']:raise Conflict(prior['version'],'reserved_id')
-                if reordered:write(c,k,x,i)
+                if reordered:rel_dirty=write(c,k,x,i,False) or rel_dirty
                 else:
                     pos=c.execute('SELECT position FROM entities WHERE kind=%s AND id=%s',(k,x['id'])).fetchone()
-                    write(c,k,x,pos['position'])
+                    rel_dirty=write(c,k,x,pos['position'],False) or rel_dirty
         for x in before:
+            rel_life.before_delete(c,k,x)
+            rel_dirty=True
             c.execute('DELETE FROM entities WHERE kind=%s AND id=%s',(k,x))
             if k=='sheets':
                 c.execute("UPDATE arc.objects SET archived=%s WHERE kind='sheets' AND scope='' AND id=%s",(Jsonb(before[x][1]),x))
+    if rel_dirty:rel_life.refresh(c)
     return bump(c)
 def dispatch(c):
     # Local projection signal only. Offline clients reconcile by workspace.rev.

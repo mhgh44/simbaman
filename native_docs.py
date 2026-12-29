@@ -121,7 +121,10 @@ def save(c,doc,d,check):
         check(blocks==doc_compat.to_native(state['legacy']),409)
     target['title']=title if choice is not None else title.strip();target['body']=plain[:50000]
     rev=state['rev']+1
+    import relation_lifecycle as rel_life
+    rel_dirty=rel_life.before_blocks(c,doc['id'],blocks)
     c.execute('INSERT INTO native_doc_blocks(doc,rev,blocks) VALUES(%s,%s,%s) ON CONFLICT(doc) DO UPDATE SET rev=excluded.rev,blocks=excluded.blocks',(doc['id'],rev,Jsonb(blocks)))
     mark_base(c,doc['id'],'native',rev,target['body'])
     store.save_one(c,'docs',target)
+    if rel_dirty:rel_life.refresh(c)
     return dict(rev=rev,legacy_rev=state['legacy_rev'],base=fingerprint(target),body_sha=body_hash(target['body']),conflict=False,conflict_reason=None,source='native')

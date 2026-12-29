@@ -72,6 +72,9 @@ def persist_cells(db,obj,s,rev,touched):
     for rid in sorted({x[0] for x in touched}):
         cur=db.execute('UPDATE sheet_records SET cells=%s WHERE sheet=%s AND row_key=%s',(Jsonb(s['rows'][positions[rid]]),sid,rid))
         if cur.rowcount!=1:raise ValueError('record unavailable')
+    import relation_lifecycle as rel_life
+    fids=list({x[1] for x in touched})
+    if fids and rel_life.installed(db) and db.execute("SELECT 1 FROM wb_field WHERE sheet=%s AND field=ANY(%s) AND type='relation' LIMIT 1",(sid,fids)).fetchone():rel_life.refresh(db)
     return dict(ok=True,rev=store.bump(db))
 
 def compact_workspace(db,u,projects,versions=None):
@@ -527,6 +530,8 @@ def action(db,u,d):
         rid=ident(d['row']);i=rowmap[rid]
         if not row_allowed(db,u,sid,rid):raise PermissionError()
         if row_references(db,sid,rid):return {'error':'این رکورد در کاربرگ دیگری استفاده شده است.'}
+        import relation_lifecycle as rel_life
+        rel_life.before_removed(db,'record',sid,[rid],u)
         s['rowIds'].pop(i);s['rows'].pop(i)
         audit(db,sid,rid,None,u,'record','deleted')
         return persist(db,obj,rev)

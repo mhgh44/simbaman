@@ -40,19 +40,25 @@ def transition(c,u,before,after,channel='web'):
           SELECT source FROM simba_task_relations WHERE target=ANY(%s) AND kind='blocks')""",(ids,ids,ids,ids))]
         old['tasks']=before+neighbors
         new['tasks']=after+neighbors
+    import relation_lifecycle as rel_life
     guard=effects(c,u['id'],old,new,u['role'],channel)
+    before_ids={x['id']:x for x in before};after_ids={x['id']:x for x in after}
+    rel_dirty=any(rel_life.changed_native(before_ids.get(i),after_ids.get(i),'tasks') for i in set(before_ids)|set(after_ids))
     for item in before:
         if not any(t['id']==item['id'] for t in after):
+            rel_life.before_delete(c,'tasks',item['id'],u)
             c.execute("DELETE FROM entities WHERE kind='tasks' AND id=%s",(item['id'],))
     for item in after:
         if any(t['id']==item['id'] for t in before):
             c.execute("UPDATE entities SET title=%s,payload=%s WHERE kind='tasks' AND id=%s AND payload IS DISTINCT FROM %s",(item['title'],store.Jsonb(item),item['id'],store.Jsonb(item)))
         else:
             pos=c.execute("SELECT coalesce(min(position),1)-1 n FROM entities WHERE kind='tasks'").fetchone()['n']
-            store.write(c,'tasks',item,pos)
+            store.write(c,'tasks',item,pos,False)
     store.bump(c)
     import task_runtime
-    return task_runtime.after_write(c,old,new),guard['warnings']
+    outcome=task_runtime.after_write(c,old,new)
+    if rel_dirty:rel_life.refresh(c)
+    return outcome,guard['warnings']
 def read(c,u,x):
     r=c.execute("""SELECT e.payload,v.version FROM entities e JOIN arc.objects v ON v.kind=e.kind AND v.scope='' AND v.id=e.id WHERE e.kind='tasks' AND e.id=%s""",(x,)).fetchone()
     check(r and visible(c,u,r['payload']),404)

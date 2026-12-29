@@ -33,6 +33,7 @@ def persist(c,old,new,actor,channel='web'):
     import sync
     out=sync.changed(c,old,new,actor,channel=channel)
     from arc import store
+    store.actor(c,actor)
     store.apply(c,old,new)
     return out
 

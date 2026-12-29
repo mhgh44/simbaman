@@ -1,3 +1,4 @@
+import user_access as ua
 from arc.validation import Bad as ArcBad
 import os,re,json,time,datetime as dt,base64,secrets,logging,urllib.request,urllib.parse
 from pathlib import Path
@@ -28,7 +29,7 @@ def plan(c,uid,p):
     from assistant import answer
     a=p['action']
     if a=='reply':return 'پیشنهاد دستیار • '+p['reply'][:900]
-    tasks=[x for x in [r['payload'] for r in c.execute("SELECT payload FROM entities e JOIN task_index t ON t.id=e.id WHERE kind='tasks' AND assignee=%s AND status<>2 ORDER BY position",(uid,))] if x.get('uid')==uid and x['state']!=2]
+    tasks=ua.assigned_tasks(c,uid)
     if a=='list':return answer(c,uid,'کارهای من',tasks)
     title=p['title'].strip()
     if not title or len(title)>300 or a not in ('create','done','start'):return 'عنوان دقیق یک وظیفه را بفرستید.'
@@ -128,7 +129,7 @@ def plan_batch(c,uid,ops):
         return '🤖 پاسخ دستیار\nمجوز تغییر ندارید.'
     if c.execute('SELECT 1 FROM ai_plan WHERE uid=%s AND expires>%s',(uid,now())).fetchone():
         return '🤖 پاسخ دستیار\nیک پیشنهاد در انتظار تأیید دارید؛ ابتدا آن را تأیید یا لغو کنید.'
-    tasks=[x for x in [r['payload'] for r in c.execute("SELECT payload FROM entities e JOIN task_index t ON t.id=e.id WHERE kind='tasks' AND assignee=%s AND status<>2 ORDER BY position",(uid,))] if x.get('uid')==uid and x['state']!=2]
+    tasks=ua.assigned_tasks(c,uid)
     items=[];lines=[];seen=set();targets=set()
     owner=' '.join(user['name'].split())[:120]
     for i,op in enumerate(ops,1):
