@@ -1639,7 +1639,7 @@ async function drawDisk(v){
  title('رشد مصرف',table(['بازه','دیسک','دیتابیس'],(d.growth||[]).map(x=>[fmt(x.days)+' روز',bytes(x.used),bytes(x.database)])))+title('هشدارهای فعال',table(['موضوع','شدت','زمان','عملیات'],alertRows))+
  title('پنج کاربر پرمصرف',table(['نام','نقش','حساب','اسناد','بلوک‌های ذخیره‌شده','فایل','اندازه خام','آخرین بارگذاری'],userRows(users.slice(0,5))))+
  title('پنج پروژه پرمصرف',table(['پروژه','اقلام','داده پایه','بلوک سند','داده کاربرگ','فایل','اندازه خام فایل','بزرگ‌ترین'],projectRows(projects.slice(0,5))))
- const tabs=[['overview','نمای کلی',overview],['modules','مصرف ماژول‌ها',physical+title('فایل‌های دیتابیس (جدا از حجم فیزیکی جمع نشود)',table(['منبع','تعداد','خام','ذخیره‌شده'],files.map(f=>[esc(f.kind),fmt(f.files),bytes(f.bytes),bytes(f.stored)])))],['users','کاربران',table(['نام','نقش','حساب','اسناد','بلوک ذخیره شده','فایل','اندازه خام','آخرین بارگذاری'],userRows(users))+'<p>انتساب فایل به بارگذار، اسناد به ایجادکننده ثبت‌شده؛ کاربر مشاهده‌کننده سهم مصرف ندارد. مالک دارایی‌های قدیمی نامشخص است.</p>'],['projects','پروژه‌ها',table(['پروژه','اقلام','داده پایه','بلوک سند','داده کاربرگ (زیرمجموعه داده پایه)','فایل','اندازه خام فایل','بزرگ‌ترین'],projectRows(projects))],['files','اسناد و پیوست‌ها','<div class="ds-file-list" aria-live="polite">در حال دریافت…</div>'],['database','دیتابیس',table(['جدول','حجم کل','ایندکس','Heap','TOAST','ردیف تقریبی','آخرین نگهداری'],d.tables.map(t=>['<bdi>'+esc(t.relname)+'</bdi>',bytes(t.bytes),bytes(t.idx),bytes(t.heap),bytes(t.toast),fmt(t.rows),dt(t.maintained)]))],['backups','پشتیبان‌ها',d.inventory_available?'<p>'+fmt(d.count)+' مجموعه شناسایی شده · اعتبارسنجی/بازیابی تأیید نشده</p>'+table(['زمان','اندازه'],(d.copies||[]).map(c=>[dt(c.time),bytes(c.bytes)])):'<p>نمونه پشتیبان معتبر نیست.</p>'],['quota','سهمیه‌ها','<p>سقف ذخیره سند ۵۰ MiB حفظ شده است. سهمیه سخت چندکاناله هنوز فعال نشده است.</p>'],['review','فایل‌های قابل بررسی','<p>فایل‌های نگهداری‌شده ممکن است در تاریخچه یا بازیابی استفاده شوند. هیچ حذف یا پاک‌سازی فعال نیست.</p><div class="ds-review-list" aria-live="polite">در حال اسکن مشخصات…</div>'],['alerts','هشدارها',table(['موضوع','شدت','زمان','عملیات'],alertRows)],['history','تاریخچه','<p>نمونه‌های ثبت‌شده، حداکثر ۳۰ روز</p>'+chart+title('عملیات مدیریتی اخیر',table(['شناسه عامل','زمان','عملیات','هدف','نتیجه'],(d.operations||[]).map(x=>[fmt(x.actor),dt(x.ts),esc(x.action),esc(x.target),esc(x.result)])))]]
+ const tabs=[['overview','نمای کلی',overview],['modules','مصرف ماژول‌ها',physical+title('فایل‌های دیتابیس (جدا از حجم فیزیکی جمع نشود)',table(['منبع','تعداد','خام','ذخیره‌شده'],files.map(f=>[esc(f.kind),fmt(f.files),bytes(f.bytes),bytes(f.stored)])))],['users','کاربران',table(['نام','نقش','حساب','اسناد','بلوک ذخیره شده','فایل','اندازه خام','آخرین بارگذاری'],userRows(users))+'<p>انتساب فایل به بارگذار، اسناد به ایجادکننده ثبت‌شده؛ کاربر مشاهده‌کننده سهم مصرف ندارد. مالک دارایی‌های قدیمی نامشخص است.</p>'],['projects','پروژه‌ها',table(['پروژه','اقلام','داده پایه','بلوک سند','داده کاربرگ (زیرمجموعه داده پایه)','فایل','اندازه خام فایل','بزرگ‌ترین'],projectRows(projects))],['files','اسناد و پیوست‌ها','<div class="ds-file-list" aria-live="polite">در حال دریافت…</div>'],['database','دیتابیس',table(['جدول','حجم کل','ایندکس','Heap','TOAST','ردیف تقریبی','آخرین نگهداری'],d.tables.map(t=>['<bdi>'+esc(t.relname)+'</bdi>',bytes(t.bytes),bytes(t.idx),bytes(t.heap),bytes(t.toast),fmt(t.rows),dt(t.maintained)]))],['backups','پشتیبان‌ها',d.inventory_available?'<p>'+fmt(d.count)+' مجموعه شناسایی شده · اعتبارسنجی/بازیابی تأیید نشده</p>'+table(['زمان','اندازه'],(d.copies||[]).map(c=>[dt(c.time),bytes(c.bytes)])):'<p>نمونه پشتیبان معتبر نیست.</p>'],['quota','سهمیه‌ها','<div class="ds-quota" aria-live="polite">در حال دریافت…</div>'],['review','فایل‌های قابل بررسی','<div class="ds-review-list" aria-live="polite">در حال اسکن مشخصات…</div><div class="ds-managed-list" aria-live="polite">در حال بررسی محدوده آزمایشی…</div>'],['alerts','هشدارها',table(['موضوع','شدت','زمان','عملیات'],alertRows)],['history','تاریخچه','<p>نمونه‌های ثبت‌شده، حداکثر ۳۰ روز</p>'+chart+title('عملیات مدیریتی اخیر',table(['شناسه عامل','زمان','عملیات','هدف','نتیجه'],(d.operations||[]).map(x=>[fmt(x.actor),dt(x.ts),esc(x.action),esc(x.target),esc(x.result)])))]]
  el.innerHTML='<div class="ds-tabs" role="tablist">'+tabs.map(([k,t],i)=>'<button type="button" class="line-btn" role="tab" aria-selected="'+(!i)+'" data-key="'+k+'">'+t+'</button>').join('')+'</div><div class="ds-body" role="tabpanel"></div>'
  const body=el.querySelector('.ds-body')
  let selected='overview'
@@ -1658,7 +1658,55 @@ async function drawDisk(v){
  box.innerHTML=title('فایل‌های نگهداری شده یا مشابه',table(['نام','اندازه خام','دلیل','وضعیت'],r.task.map(x=>[esc(x.name),bytes(x.bytes),x.reason==='retained'?'نسخه نگهداری شده':x.reason==='verified_duplicate_review'?'محتوای بایتی یکسان؛ نیازمند بررسی':'هش ثبت شده مشابه؛ نیازمند بررسی','غیرقابل حذف'])))+title('دارایی‌های نسخه اسناد',table(['شناسه سند','اندازه خام','ارجاع تاریخی','وضعیت'],r.docs.map(x=>[esc(x.doc),bytes(x.bytes),fmt(x.refs),'نگهداری؛ حذف غیرفعال'])))+'<p>برآورد فضای آزادشده قابل اعتماد نیست. هیچ انتخاب عملیاتی یا تأیید حذف در این نسخه وجود ندارد.</p>'
  }catch{box.textContent='بررسی مشخصات ناموفق بود.'}
  }
- function choose(k){selected=k;el.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.key===k));body.innerHTML=tabs.find(x=>x[0]===k)[2];if(k==='files')loadFiles();if(k==='review')loadReview()}
+ async function loadQuota(){
+  const box=body.querySelector('.ds-quota');if(!box)return
+  try{
+   const r=await api('/disk-quota');if(!box.isConnected)return
+   const scopes=[['workspace','مجموع پیوست کار و کاربرگ'],...users.map(u=>['user:'+u.id,u.name+(u.active?'':' (غیرفعال)')])]
+   box.innerHTML='<p><strong>دامنه سهمیه: فقط حجم خام فایل‌های پیوست کار و کاربرگ</strong></p><p>سند، صدا، نسخه‌های پشتیبان، فضای سیستم و سهمیه پروژه/گروه در این دامنه نیستند. فایل حذف منطقی‌شده که هنوز نگهداری می‌شود در مصرف باقی می‌ماند. حد نرم هشدار است، حد سخت فقط افزایش حجم همین دو نوع را متوقف می‌کند.</p><div class="dslabel"><strong>مصرف مجموع '+bytes(r.workspace_used)+'</strong><span>سهمیه پیش‌فرض ندارد</span></div>'+
+    table(['دامنه','مصرف فعلی','نرم','سخت','وضعیت'],r.policies.map(p=>[esc((scopes.find(x=>x[0]===p.scope)||[p.scope,p.scope])[1]),bytes(p.used_bytes),p.soft_bytes==null?'غیرفعال':bytes(p.soft_bytes),p.hard_bytes==null?'غیرفعال':bytes(p.hard_bytes),p.warning?'هشدار نرم':p.soft_bytes==null&&p.hard_bytes==null?'غیرفعال':'فعال']))+
+    '<form class="ds-policy-form"><label>دامنه<select name="scope">'+scopes.map(([k,t])=>'<option value="'+esc(k)+'">'+esc(t)+'</option>').join('')+'</select></label><p class="ds-scope-used"></p><label>حد نرم (MiB)<input dir="ltr" type="number" step="any" min="0" name="soft" placeholder="بدون محدودیت"></label><label>حد سخت (MiB)<input dir="ltr" type="number" step="any" min="0" name="hard" placeholder="بدون محدودیت"></label><p>خالی گذاشتن هر حد یعنی غیرفعال کردن آن.</p><button class="primary" type="submit">بررسی و ثبت سهمیه</button><p class="error" role="alert"></p></form>'
+   const f=box.querySelector('form'),scope=f.elements.scope,soft=f.elements.soft,hard=f.elements.hard,err=f.querySelector('.error')
+   function current(){return r.policies.find(p=>p.scope===scope.value)}
+   function fill(){
+    const p=current(),n=scope.value==='workspace'?r.workspace_used:(r.usage_by_user||[]).find(x=>'user:'+x.owner===scope.value)?.bytes||0
+    f.querySelector('.ds-scope-used').innerHTML='مصرف فعلی این دامنه: '+bytes(n)
+    soft.value=p?.soft_bytes==null?'':p.soft_bytes/1048576;hard.value=p?.hard_bytes==null?'':p.hard_bytes/1048576;err.textContent=''
+   }
+   scope.onchange=fill;fill()
+   f.onsubmit=async e=>{e.preventDefault();err.textContent=''
+    const val=x=>x.value.trim()===''?null:Math.round(Number(x.value)*1048576)
+    const s=val(soft),h=val(hard),key=scope.value,p=current(),label=scope.selectedOptions[0].textContent
+    if([s,h].some(n=>n!=null&&(!Number.isSafeInteger(n)||n<0||n>1e15))||s!=null&&h!=null&&s>h){err.textContent='مقادیر معتبر و حد نرم حداکثر برابر حد سخت باشد.';return}
+    const human=n=>n==null?'غیرفعال':fmt(n/1048576)+' MiB'
+    if(!await ask('سهمیه '+label+'، نرم '+human(s)+' و سخت '+human(h)+' ثبت شود؟ این سیاست فقط پیوست کار و کاربرگ را محدود می‌کند.','تأیید سهمیه',false))return
+    const button=f.querySelector('button');button.disabled=true
+    try{await api('/disk-quota',{scope:key,soft_bytes:s,hard_bytes:h,expected_rev:p?.revision||0,confirmed:true});loadQuota()}catch(e){err.textContent=e.message||'ثبت سهمیه ناموفق بود.';button.disabled=false}
+   }
+  }catch{box.textContent='دریافت سهمیه‌ها ناموفق بود.'}
+ }
+ async function loadManaged(){
+  const box=body.querySelector('.ds-managed-list');if(!box)return
+  try{
+   const r=await api('/disk-cleanup');if(!box.isConnected)return
+   box.innerHTML='<h3>قرنطینه قابل بازیابی</h3><p>فقط فایل آزمایشیِ ثبت‌شده در محدوده اختصاصی. اسناد، پیوست‌ها، پشتیبان‌ها، فایل‌های سیستم و سایر داده‌های کاربر قابل انتخاب نیستند. انتقال به قرنطینه فضای فیزیکی آزاد نمی‌کند.</p>'
+   if(!r.enabled){box.innerHTML+='<p>محدوده فایل آزمایشی فعال نشده است؛ عملیات مجاز نیست.</p>';return}
+   box.innerHTML+=table(['شناسه آزمایشی','اندازه','ارجاع','وضعیت','عملیات'],r.rows.map(x=>['<bdi>'+esc(x.id)+'</bdi>',bytes(x.size_bytes),fmt(x.refs),x.pending_plan?'عملیات در انتظار تکمیل':x.state==='quarantine'?'قرنطینه':'فعال',x.refs? 'دارای وابستگی': '<button type="button" class="line-btn ds-managed-action" data-id="'+esc(x.id)+'">'+(x.pending_plan?'ادامه تأییدشده':x.state==='quarantine'?'بررسی بازیابی':'بررسی قرنطینه')+'</button>']))
+   box.onclick=async e=>{
+    const b=e.target.closest('.ds-managed-action');if(!b)return
+    const row=r.rows.find(x=>x.id===b.dataset.id);if(!row)return
+    b.disabled=true
+    try{
+     const operation=row.pending_operation||(row.state==='quarantine'?'restore':'quarantine')
+     let p=row.pending_plan?{plan:row.pending_plan,bytes:row.size_bytes,refs:row.refs}:await api('/disk-cleanup',{op:'plan',item:row.id,operation,expected_rev:row.revision})
+     const name=operation==='restore'?'بازیابی':'قرنطینه',size=fmt(p.bytes/1048576)+' MiB'
+     if(!await ask(name+' فایل آزمایشی با حجم '+size+' و '+fmt(p.refs)+' ارجاع؟ فایل حذف نمی‌شود و فضای دیسک آزاد نخواهد شد.','تأیید '+name,false)){b.disabled=false;return}
+     await api('/disk-cleanup',{op:'confirm',plan:p.plan,confirmed:true});loadManaged()
+    }catch(e){b.disabled=false;toast(e.message||'عملیات انجام نشد.',null,true)}
+   }
+  }catch{box.textContent='بررسی محدوده آزمایشی ناموفق بود.'}
+ }
+ function choose(k){selected=k;el.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.key===k));body.innerHTML=tabs.find(x=>x[0]===k)[2];if(k==='files')loadFiles();if(k==='review'){loadReview();loadManaged()}if(k==='quota')loadQuota()}
  el.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.key)choose(b.dataset.key);else if(b.dataset.page&&!b.disabled)loadFiles(Number(b.dataset.page));else if(b.classList.contains('dsalert')){b.disabled=true;try{await api('/disk-alert',{code:b.dataset.code,op:b.dataset.op});drawDisk(v)}catch{toast('ثبت وضعیت هشدار ناموفق بود.');b.disabled=false}}})
  choose(selected)
  }catch(e){el.textContent='دریافت وضعیت دیسک ناموفق بود. '+e.message}

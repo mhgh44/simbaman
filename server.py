@@ -16,7 +16,7 @@ import user_access,user_routes,user_enforce,protected_assistant
 import automation_engine,automation_routes
 import rpt_dashboards,rpt_routes,rpt_delivery
 import automation_webhooks
-import disk_metrics
+import disk_metrics,disk_quota,disk_cleanup
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -42,6 +42,8 @@ with connect() as db:
     correlation_lab.ensure(db)
     bridge.ensure(db)
     task_runtime.ensure(db)
+    disk_quota.ensure(db)
+    disk_cleanup.ensure(db)
     task_filter.ensure(db)
     relation_engine.ensure(db)
     relation_engine.migrate_native(db)
@@ -118,6 +120,14 @@ class App(BaseHTTPRequestHandler):
         except task_core.TaskError as e:self.send({'error':e.message},e.status)
         except task_planning.ConflictError:self.send({'error':'پروژه آرشیو است یا داده تغییر کرده است.'},409)
         except PermissionError:self.send({'error':'دسترسی ندارید یا جابه‌جایی پروژه مجاز نیست.'},403)
+        except disk_quota.Conflict:self.send({'error':'سهمیه تغییر کرده؛ دوباره بارگذاری کنید.'},409)
+        except disk_cleanup.Conflict:self.send({'error':'وضعیت یا وابستگی فایل آزمایشی تغییر کرده است.'},409)
+        except psycopg.errors.RaiseException as e:
+            if e.diag.message_primary=='simba_attachment_quota_exceeded':
+                self.send({'error':'سقف سهمیه پیوست کار و کاربرگ پر شده است.'},413)
+            elif e.diag.message_primary=='simba_attachment_quota_counter_mismatch':
+                self.send({'error':'شمارنده سهمیه نیازمند بررسی است.'},409)
+            else:raise
         except psycopg.IntegrityError:self.send(None,409)
         except (ValueError,TypeError,KeyError,OverflowError,RecursionError):self.send(None,400)
     do_GET=do_POST=do_PUT=handle_api
@@ -248,6 +258,24 @@ class App(BaseHTTPRequestHandler):
             if cutoff:local_llm.local_memory.reset(db,u['id'])
             db.commit()
             return self.send(dict(ok=True))
+        if path=='/disk-cleanup':
+            check(role=='owner',403)
+            if self.command=='GET':return self.send(disk_cleanup.read(db,u))
+            check(self.command=='POST',405)
+            try:
+                if d.get('op')=='plan':out=disk_cleanup.plan(db,u,d)
+                elif d.get('op')=='confirm':out=disk_cleanup.confirm(db,u,d)
+                else:raise ValueError()
+            except OSError:return self.send({'error':'فایل آزمایشی یا وضعیت قرنطینه نیازمند بررسی است.'},409)
+            db.commit()
+            return self.send(out)
+        if path=='/disk-quota':
+            check(role=='owner',403)
+            if self.command=='GET':return self.send(disk_quota.read(db,u))
+            check(self.command=='POST',405)
+            out=disk_quota.configure(db,u,d)
+            db.commit()
+            return self.send(out)
         if path in ('/disk-summary','/disk-files','/disk-alert','/disk-review'):
             check(role=='owner',403)
             if path=='/disk-summary':

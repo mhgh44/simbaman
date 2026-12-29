@@ -20,11 +20,21 @@ def handle(h,c,u,path,d):
         if d.get('report'):
             r,spec=dash.saved_spec(c,u,d['report'],action,d.get('dashboard'),d.get('common'))
             title=r['title']
+            report_rev=r['rev']
+            if d.get('report_rev') is not None and d['report_rev']!=report_rev:return h.send({'error':'گزارش تغییر کرده است؛ ابتدا دوباره اجرا کنید.'},409)
+            dashboard_rev=None
+            if d.get('dashboard'):
+                db=dash._get(c,u,d['dashboard'],'dashboard',action)
+                dashboard_rev=db['rev']
+                if d.get('dashboard_rev') is not None and d['dashboard_rev']!=dashboard_rev:return h.send({'error':'داشبورد تغییر کرده است؛ ابتدا دوباره اجرا کنید.'},409)
         else:
             spec=d['spec'];title=spec.get('title','گزارش سیمبا')
         args={'drill':d.get('drill')} if op=='drill' else {}
         if op!='export':args.update(limit=d.get('limit',100),offset=d.get('offset',0))
         result=qry.run(c,u,spec,action=action,**args)
+        if d.get('report'):
+            result['report_rev']=report_rev
+            result['dashboard_rev']=dashboard_rev
         if op=='export':
             try:import rpt_exports
             except ImportError:return h.send({'error':'خروجی هنوز در دسترس نیست.'},503)
