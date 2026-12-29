@@ -125,6 +125,13 @@ def parse_raw(v,f):
         except (ValueError,TypeError):return v
     return v
 def normalized(f,value,internal=False):
+    # The browser/clipboard sends raw JSON for array-backed cells. Parse only
+    # actual JSON lists; legacy comma-separated inputs retain their behavior.
+    if f['type'] in ('relation','multiple_select','attachment','image') and isinstance(value,str) and value.lstrip().startswith('['):
+        try:
+            decoded=json.loads(value)
+            if isinstance(decoded,list):value=decoded
+        except (ValueError,TypeError,RecursionError):pass
     return jsontext(types.normalize(f['type'],value,f['settings'],internal=internal))
 def new_id():return str(uuid.uuid4())
 def fields_map(fields):return {f['id']:(i,f) for i,f in enumerate(fields)}
@@ -187,11 +194,12 @@ def related_data(db,u,sid,f,data,fields):
         return [r['cells'][fi] for r in rows] if fi is not None else []
     # Optional rollup condition uses field id and a comparison, never a SQL fragment.
     rule=opts.get('filter')
-    if isinstance(rule,dict):
-        ri=next((i for i,x in enumerate(tf) if x['id']==rule.get('field')),None)
-        if ri is not None:
-            op=rule.get('op','eq'); value=str(rule.get('value',''))
-            rows=[r for r in rows if (str(r['cells'][ri])==value if op=='eq' else str(r['cells'][ri])!=value if op=='ne' else value in str(r['cells'][ri]) if op=='contains' else False)]
+    if rule is not None:
+        # Invalid or stale filters never silently expand the result set.
+        try:op,value=rollup_filter(rule,tf)
+        except ValueError:return None
+        ri=next(i for i,x in enumerate(tf) if x['id']==rule['field'])
+        rows=[r for r in rows if (str(r['cells'][ri])==value if op=='eq' else str(r['cells'][ri])!=value if op=='ne' else value in str(r['cells'][ri]))]
     agg=str(opts.get('aggregate') or opts.get('function') or 'COUNT').upper()
     if agg=='COUNT':return len(rows)
     if fi is None:return None
@@ -290,6 +298,14 @@ def check_unique(fields,s):
         if settings.get('unique'):
             vals=[r[i] for r in s['rows'] if r[i]!='']
             if len(vals)!=len(set(vals)):raise ValueError('duplicate field: '+f['label'])
+def rollup_filter(rule,fields):
+    if not isinstance(rule,dict) or set(rule)!={'field','op','value'} or not isinstance(rule.get('field'),str) or rule['field'] not in intended_fields(fields):
+        raise ValueError('rollup filter field unavailable')
+    op,value=rule['op'],rule['value']
+    if op not in ('eq','ne','contains') or not isinstance(value,str) or len(value)>1000 or '\x00' in value or any(0xD800<=ord(c)<=0xDFFF for c in value):
+        raise ValueError('invalid rollup filter')
+    return op,value
+
 def field_setting(db,u,sid,fields,d):
     t=d['type']; raw=dict(d.get('settings') or {})
     if t=='formula' and 'expression' in raw and 'formula' not in raw:raw['formula']=raw.pop('expression')
@@ -302,7 +318,11 @@ def field_setting(db,u,sid,fields,d):
         rel=next((x for x in fields if x['id']==settings.get('relation_field') and x['type']=='relation'),None)
         if not rel:raise ValueError('relation field required')
         target=lookup_target(db,u,rel)
-        if settings.get('target_field') and settings['target_field'] not in intended_fields(defs(db,target)):raise ValueError('target field unavailable')
+        target_fields=defs(db,target)
+        if settings.get('target_field') and settings['target_field'] not in intended_fields(target_fields):raise ValueError('target field unavailable')
+        if 'filter' in settings:
+            if t!='rollup':raise ValueError('filter is available only for rollup')
+            rollup_filter(settings['filter'],target_fields)
     if t=='formula':
         expr=settings.get('formula') or settings.get('expression','')
         fid=d.get('field')
@@ -485,7 +505,11 @@ def action(db,u,d):
             if f['type']=='relation':relation_check(db,u,sid,f,value,rid,rows,fields)
         for rid in newrows:audit(db,sid,rid,None,u,'','',True)
         for rid,fid,old,value,f in touched:audit(db,sid,rid,fid,u,old,value)
-        return dict(persist_cells(db,obj,s,rev,touched) if touched and not newrows else persist(db,obj,rev),rows=newrows)
+        # Return only canonical values that changed representation, so undo
+        # can compare the exact persisted raw string even if a filter hides it.
+        canonical={(rid,fid):value for rid,fid,old,value,f in touched}
+        normalization=[dict(row=x['row'],field=x['field'],value=canonical[x['row'],x['field']]) for x in changes if canonical[x['row'],x['field']]!=x['value']]
+        return dict(persist_cells(db,obj,s,rev,touched) if touched and not newrows else persist(db,obj,rev),rows=newrows,normalization=normalization)
     if a=='row_move':
         rid=ident(d['row']);i=rowmap[rid]
         if any(not row_allowed(db,u,sid,k) for k in s['rowIds']):raise PermissionError()

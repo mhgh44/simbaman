@@ -67,6 +67,64 @@ async function action(s,a,body={},reload=true){
  }catch(err){message(s,err?.message||'عملیات انجام نشد.',true);throw err}
  finally{s.saving=false}
 }
+const RICH_TYPES={paragraph:'متن',heading:'عنوان',quote:'نقل‌قول',code:'کد',list_item:'مورد فهرست'};
+const richKey=x=>Object.prototype.hasOwnProperty.call(RICH_TYPES,x);
+const richTextValid=(x,max)=>typeof x==='string'&&Array.from(x).length<=max&&!/[\x00\uD800-\uDFFF]/u.test(x);
+function richRead(raw){
+ raw=String(raw??'');
+ let obj=null;if(raw.startsWith('{')&&raw.length<=200000){try{obj=JSON.parse(raw)}catch{}}
+ if(obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===1&&Array.isArray(obj.blocks)&&obj.blocks.length<=1000&&obj.blocks.every(b=>b&&typeof b==='object'&&!Array.isArray(b)&&Object.keys(b).length===2&&richKey(b.type)&&richTextValid(b.text,20000)))return {raw,structured:true,blocks:obj.blocks.map(b=>({type:b.type,text:b.text}))};
+ return {raw,structured:false,blocks:[{type:'paragraph',text:raw}]};
+}
+function richEncode(original,blocks){
+ const clean=blocks.map(b=>({type:b.type,text:b.text}));
+ // Do not change raw legacy or previously structured values on an unchanged edit.
+ if(JSON.stringify(clean)===JSON.stringify(original.blocks))return original.raw;
+ if(!clean.length||!clean.some(b=>b.text.length))return '';
+ if(!original.structured&&clean.length===1&&clean[0].type==='paragraph'){
+  if(!richTextValid(clean[0].text,100000))throw Error('متن بیش از اندازه یا دارای نویسه نامعتبر است.');
+  return clean[0].text;
+ }
+ if(clean.length>1000||!clean.every(b=>richKey(b.type)&&richTextValid(b.text,20000)))throw Error('هر بلوک حداکثر ۲۰ هزار نویسه و هر سلول حداکثر هزار بلوک دارد.');
+ const raw=JSON.stringify({blocks:clean});if(Array.from(raw).length>100000)throw Error('متن غنی بیش از اندازه است.');
+ return raw;
+}
+function richMarkup(blocks,limit=4){
+ // No raw HTML, inline style, links or user-defined element/attribute names.
+ const tag={paragraph:'p',heading:'h4',quote:'blockquote',code:'pre',list_item:'p'};
+ const values=blocks.slice(0,limit).map(b=>{const type=richKey(b.type)?b.type:'paragraph',k=tag[type];
+  return '<'+k+' class="wb-rich-'+type+'" dir="'+(type==='code'?'ltr':'auto')+'">'+e(b.text)+'</'+k+'>';
+ }).join('');
+ return '<div class="wb-rich-preview">'+values+(blocks.length>limit?'<small class="muted">+'+fa(blocks.length-limit)+' بلوک</small>':'')+'</div>';
+}
+const richDisplay=raw=>raw?richMarkup(richRead(raw).blocks):'<span class="wb-placeholder"></span>';
+const fieldDefault=f=>(f.type==='rich_text'||ARRAY.has(f.type))&&f.settings?.default&&typeof f.settings.default==='object'?JSON.stringify(f.settings.default):String(f.settings?.default??'');
+function richInput(f,v,key){
+ return '<span class="wb-rich-control"><input type="hidden"'+key+' value="'+e(v)+'" data-rich-value><span class="wb-rich-summary">'+richDisplay(v)+'</span><button type="button" class="wb-btn wb-rich-open" data-rich-open="'+e(f.id)+'" aria-label="ویرایش متن غنی '+e(f.label)+'">'+ic('edit')+' ویرایش متن</button></span>';
+}
+function richEditor(s,f,stored,onSave,initial){
+ const original=richRead(stored);let blocks=(initial===undefined?original.blocks:[{type:'paragraph',text:String(initial)}]).map(b=>({...b}));
+ if(!blocks.length)blocks.push({type:'paragraph',text:''});
+ const d=dialog(s,'متن غنی: '+f.label,'<p class="muted wb-rich-help">قالب هر بلوک را انتخاب کنید. متن و قالب به‌صورت امن ذخیره می‌شوند؛ HTML خام اجرا نمی‌شود.</p><div class="wb-rich-blocks"></div><button type="button" class="wb-btn" data-rich-add>'+ic('plus')+' بلوک جدید</button><details class="wb-rich-live"><summary>پیش‌نمایش</summary><div class="wb-rich-live-content"></div></details><p class="muted wb-rich-size" aria-live="polite"></p>'+foot('ثبت متن'),async()=>{const v=richEncode(original,blocks);await onSave(v)});
+ d.classList.add('wb-rich-dialog');
+ const list=$('.wb-rich-blocks',d),preview=$('.wb-rich-live-content',d),size=$('.wb-rich-size',d);
+ const sync=()=>{preview.innerHTML=richMarkup(blocks,30);size.textContent=fa(blocks.length)+' بلوک · '+fa(blocks.reduce((n,b)=>n+Array.from(b.text).length,0))+' نویسه'};
+ const draw=(focus=-1)=>{
+  list.innerHTML=blocks.map((b,i)=>'<div class="wb-rich-block" data-rich-index="'+i+'" data-rich-type="'+b.type+'"><div class="wb-rich-toolbar"><select data-rich-type-pick aria-label="قالب بلوک '+fa(i+1)+'">'+opt(Object.entries(RICH_TYPES),b.type)+'</select><div class="wb-rich-controls"><button type="button" class="wb-btn wb-icon" data-rich-move="-1" '+(i===0?'disabled':'')+' aria-label="بالا بردن بلوک" title="بالا بردن">↑</button><button type="button" class="wb-btn wb-icon" data-rich-move="1" '+(i===blocks.length-1?'disabled':'')+' aria-label="پایین بردن بلوک" title="پایین بردن">↓</button><button type="button" class="wb-btn wb-icon" data-rich-remove aria-label="حذف بلوک" title="حذف بلوک">'+ic('x')+'</button></div></div><textarea class="wb-rich-text" rows="'+(b.type==='heading'?1:3)+'" maxlength="'+(!original.structured&&blocks.length===1&&b.type==='paragraph'?100000:20000)+'" dir="'+(b.type==='code'?'ltr':'auto')+'" aria-label="متن بلوک '+fa(i+1)+'">'+e(b.text)+'</textarea></div>').join('');
+  sync();if(focus>=0){const t=$('[data-rich-index="'+focus+'"] textarea',d);t?.focus();try{t?.setSelectionRange(t.value.length,t.value.length)}catch{}}
+ };
+ list.addEventListener('input',ev=>{const x=ev.target;if(!x.matches('.wb-rich-text'))return;blocks[+x.closest('[data-rich-index]').dataset.richIndex].text=x.value;sync()});
+ list.addEventListener('change',ev=>{const x=ev.target;if(!x.matches('[data-rich-type-pick]')||!richKey(x.value))return;const i=+x.closest('[data-rich-index]').dataset.richIndex;blocks[i].type=x.value;draw(i)});
+ list.addEventListener('click',ev=>{const b=ev.target.closest('button'),row=b?.closest('[data-rich-index]');if(!row)return;const i=+row.dataset.richIndex;if(b.hasAttribute('data-rich-remove')){blocks.splice(i,1);if(!blocks.length)blocks.push({type:'paragraph',text:''});draw(Math.min(i,blocks.length-1))}else if(b.hasAttribute('data-rich-move')){const j=i+Number(b.dataset.richMove);if(j>=0&&j<blocks.length){[blocks[i],blocks[j]]=[blocks[j],blocks[i]];draw(j)}}});
+ $('[data-rich-add]',d).addEventListener('click',()=>{if(blocks.length>=1000)return;blocks.push({type:'paragraph',text:''});draw(blocks.length-1)});
+ d.addEventListener('keydown',ev=>{if(ev.isComposing)return;if(ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();$('form',d).requestSubmit($('button[type=submit]',d))}});
+ draw(0);return d;
+}
+function openRichControl(s,button){
+ const control=button.closest('.wb-rich-control'),input=$('[data-rich-value]',control),f=fieldBy(s,button.dataset.richOpen);
+ if(!f||!input||input.disabled||!canEdit(s,f))return;
+ richEditor(s,f,input.value,async v=>{if(!input.isConnected)throw Error('فرم تغییر کرده است؛ دوباره باز کنید.');input.value=v;$('.wb-rich-summary',control).innerHTML=richDisplay(v);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))});
+}
 function rawArray(x){const a=J(x);return Array.isArray(a)?a: x?String(x).split(',').map(y=>y.trim()).filter(Boolean):[]}
 function fileObjects(value){return rawArray(value).map(x=>typeof x==='object'&&x!==null?{id:String(x.id||''),name:String(x.name||x.id||''),mime:String(x.mime||'application/octet-stream')}:{id:String(x),name:String(x),mime:'application/octet-stream'}).filter(x=>x.id)}
 function fileLink(s,file,image=false){const href='/workbook-file?id='+encodeURIComponent(s.id)+'&file='+encodeURIComponent(file.id);return '<a href="'+e(href)+'" target="_blank" rel="noopener noreferrer" class="wb-tag" title="'+e(file.name)+'" dir="auto">'+(image&&/^image\//.test(file.mime)?'<img src="'+e(href)+'" alt="" loading="lazy" width="24" height="24" style="object-fit:cover;vertical-align:middle;border-radius:4px;margin-inline-end:4px">':'')+e(file.name||file.id)+'</a>'}
@@ -89,6 +147,7 @@ function persianNumeric(raw){
 function display(s,f,value){
  let v=String(value??'');if(v==='')return '<span class="wb-placeholder"></span>';
  if(v[0]==='#'&&READONLY.has(f.type))return '<span class="wb-error">'+e(v)+'</span>';
+ if(f.type==='rich_text')return richDisplay(v);
  if(f.type==='checkbox'){const yes=['true','1','yes','بله'].includes(v.toLowerCase());return '<span class="wb-check '+(yes?'wb-checked':'')+'" aria-label="'+(yes?'تأییدشده':'تأیید نشده')+'">'+(yes?ic('check'):'')+'</span>'}
  if(FILES.has(f.type)){const files=fileObjects(v);return '<span class="wb-tags">'+files.slice(0,5).map(file=>fileLink(s,file,f.type==='image')).join('')+(files.length>5?'<small>+'+fa(files.length-5)+'</small>':'')+'</span>'}
  if(f.type==='single_select'||f.type==='multiple_select'||f.type==='relation'){
@@ -155,10 +214,12 @@ function renderTable(s){
 function fieldInput(s,f,v='',attr=''){
  const key=' name="'+e(f.id)+'" '+attr,settings=f.settings||{};
  if(f.type==='checkbox')return '<select'+key+'>'+opt([['','—'],['true','تأیید'],['false','عدم تأیید']],v)+'</select>';
- if(f.type==='long_text'||f.type==='rich_text')return '<textarea'+key+' rows="3" dir="auto">'+e(v)+'</textarea>';
+ if(f.type==='rich_text')return richInput(f,v,key);
+ if(f.type==='long_text')return '<textarea'+key+' rows="3" dir="auto">'+e(v)+'</textarea>';
  if(f.type==='multiple_select'){let values=rawArray(v).map(String);return '<select multiple'+key+'>'+options(f).map(([id,label])=>'<option value="'+e(id)+'" '+(values.includes(id)?'selected':'')+'>'+e(label)+'</option>').join('')+'</select>'}
  if(f.type==='single_select')return '<select'+key+'>'+opt([['','—'],...options(f)],v)+'</select>';
  if(f.type==='user')return '<select'+key+'>'+opt([['','—'],...(s.opts.people||[]).filter(p=>p.active!==false).map(p=>[p.id,p.name])],v)+'</select>';
+ if(f.type==='relation'&&settings.target_sheet)return '<span class="wb-relation-control"><input type="hidden"'+key+' value="'+e(v)+'" data-relation-value><span class="wb-relation-summary">'+fa(rawArray(v).length)+' رکورد مرتبط</span><button type="button" class="wb-btn" data-relation-open="'+e(f.id)+'">'+ic('edit')+' انتخاب رکورد</button></span>';
  if(f.type==='relation')return '<input'+key+' value="'+e(rawArray(v).join(','))+'" dir="ltr" placeholder="شناسه رکوردهای مرتبط (با ویرگول)" autocomplete="off">';
  if(FILES.has(f.type))return '<span class="wb-tags">'+fileObjects(v).map(file=>fileLink(s,file,f.type==='image')).join('')+'</span><input'+key+' type="file" multiple data-existing="'+e(v)+'" '+(f.type==='image'?'accept="image/*"':'')+'>';
  let type=f.type==='date'?'date':f.type==='datetime'?'datetime-local':['url','email'].includes(f.type)?f.type:'text';
@@ -166,7 +227,7 @@ function fieldInput(s,f,v='',attr=''){
  return '<input'+key+' type="'+type+'" dir="'+(LTR.has(f.type)?'ltr':'auto')+'" value="'+e(v)+'" '+(['number','currency','percentage'].includes(f.type)?'inputmode="decimal"':'')+(settings.required?' required':'')+' autocomplete="off">';
 }
 function inputVal(f,input){
- let v=input.value;
+ let v=input.value;if(input.hasAttribute('data-relation-value'))return v;
  if(input.multiple)return JSON.stringify(Array.from(input.selectedOptions).map(x=>x.value));
  if(ARRAY.has(f.type))return JSON.stringify(v.split(/[,،\n]/).map(x=>x.trim()).filter(Boolean));
  if(f.type==='datetime'&&v&&!/[Zz]|[+-]\d\d:\d\d$/.test(v))return v+':00+03:30';
@@ -174,7 +235,7 @@ function inputVal(f,input){
 }
 function formHTML(s){
  const ff=visibleFields(s).filter(f=>!READONLY.has(f.type));
- return '<section class="wb-formview"><h3>'+e(getView(s)?.name||'افزودن رکورد')+'</h3><p class="muted">'+e(s.config.description||'فیلدهای مورد نیاز را تکمیل و رکورد را ثبت کنید.')+'</p><form data-wb-form="addrow">'+ff.map(f=>'<label class="wb-formlabel" data-form-field="'+e(f.id)+'">'+e(f.label)+(f.settings?.required?' <span class="wb-error">*</span>':'')+(f.settings?.description?'<small>'+e(f.settings.description)+'</small>':'')+fieldInput(s,f,String(f.settings?.default??''))+'</label>').join('')+'<button type="submit" class="wb-btn wb-primary" '+(!writable(s)?'disabled':'')+'>'+ic('plus')+' ثبت رکورد</button></form></section>';
+ return '<section class="wb-formview"><h3>'+e(getView(s)?.name||'افزودن رکورد')+'</h3><p class="muted">'+e(s.config.description||'فیلدهای مورد نیاز را تکمیل و رکورد را ثبت کنید.')+'</p><form data-wb-form="addrow">'+ff.map(f=>'<label class="wb-formlabel" data-form-field="'+e(f.id)+'">'+e(f.label)+(f.settings?.required?' <span class="wb-error">*</span>':'')+(f.settings?.description?'<small>'+e(f.settings.description)+'</small>':'')+fieldInput(s,f,fieldDefault(f))+'</label>').join('')+'<button type="submit" class="wb-btn wb-primary" '+(!writable(s)?'disabled':'')+'>'+ic('plus')+' ثبت رکورد</button></form></section>';
 }
 function applyFormRules(s){
  const form=$('[data-wb-form=addrow]',s.h);if(!form)return;const rules=s.config.formRules||[],cache=new Map(),resolving=new Set();
@@ -224,13 +285,13 @@ function navigate(s,dr,dc,extend=false){
 async function saveChanges(s,changes,append=[],record=true){
  if(!changes.length&&!append.length)return;
  const only=changes.length===1&&!append.length;
- if(only)await action(s,'cell',changes[0]);else await action(s,'batch',{changes,append});
- if(record&&!append.length){s.undo.push(changes.map(x=>({...x})));s.undo=s.undo.slice(-40);s.redo=[];render(s)}
+ const result=only?await action(s,'cell',changes[0]):await action(s,'batch',{changes,append});
+ if(record&&!append.length){const canonical=new Map((result.normalization||[]).map(x=>[JSON.stringify([x.row,x.field]),x.value]));s.undo.push(changes.map(x=>{const key=JSON.stringify([x.row,x.field]),r=rows(s).find(y=>y.id===x.row),f=fieldBy(s,x.field);return {...x,value:canonical.has(key)?canonical.get(key):r&&f?val(s,r,f):x.value}}));s.undo=s.undo.slice(-40);s.redo=[];render(s)}
  if(append.length)message(s,'ذخیره شد. رکوردهای جدید با واگرد سلولی حذف نمی‌شوند.');
 }
 function edit(s,td,initial){
  if(!td||td.classList.contains('wb-editing')||s.saving)return;const r=rows(s)[+td.dataset.r],f=visibleFields(s)[+td.dataset.c];if(!r||!f||!canEdit(s,f))return;
- const prev=val(s,r,f);if(FILES.has(f.type)){filePicker(s,r,f,prev);return}if(f.type==='relation'&&f.settings?.target_sheet){relationPicker(s,r,f,prev);return}td.classList.add('wb-editing');td.innerHTML=fieldInput(s,f,initial===undefined?prev:initial,'data-editor');
+ const prev=val(s,r,f);if(f.type==='rich_text'){richEditor(s,f,prev,async v=>{if(v!==prev)await saveChanges(s,[{row:r.id,field:f.id,value:v,expected:prev}])},initial);return}if(FILES.has(f.type)){filePicker(s,r,f,prev);return}if(f.type==='relation'&&f.settings?.target_sheet){relationPicker(s,r,f,prev);return}td.classList.add('wb-editing');td.innerHTML=fieldInput(s,f,initial===undefined?prev:initial,'data-editor');
  const inp=$('[data-editor]',td);if(!inp)return;
  inp.focus();if(initial===undefined&&inp.select&&inp.type==='text')inp.select();
  let done=false;
@@ -241,9 +302,9 @@ function edit(s,td,initial){
  inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.isComposing)return;if(ev.key==='Escape'){ev.preventDefault();finish(false)}else if(ev.key==='Tab'){ev.preventDefault();finish(true,0,ev.shiftKey?-1:1)}else if(ev.key==='Enter'&&(inp.tagName!=='TEXTAREA'||ev.ctrlKey)){ev.preventDefault();finish(true,ev.shiftKey?-1:1)}});
  inp.addEventListener('blur',()=>finish(true));
 }
-async function relationPicker(s,r,f,prev){
+async function relationPicker(s,r,f,prev,onSave=null){
  const chosen=new Set(rawArray(prev).map(String)),target=f.settings.target_sheet,single=['one_to_one','many_to_one'].includes(f.settings.cardinality);
- const d=dialog(s,'انتخاب رکورد مرتبط','<label>جست‌وجو در کاربرگ مقصد<input type="search" name="rq" placeholder="نام یا مقدار رکورد"></label><p class="wb-relcount"></p><div class="wb-relation-list" aria-live="polite">در حال بارگذاری…</div>'+foot('ثبت رابطه'),async()=>{const v=JSON.stringify([...chosen]);if(v!==prev)await saveChanges(s,[{row:r.id,field:f.id,value:v,expected:prev}])});
+ const d=dialog(s,'انتخاب رکورد مرتبط','<label>جست‌وجو در کاربرگ مقصد<input type="search" name="rq" placeholder="نام یا مقدار رکورد"></label><p class="wb-relcount"></p><div class="wb-relation-list" aria-live="polite">در حال بارگذاری…</div>'+foot('ثبت رابطه'),async()=>{const v=JSON.stringify([...chosen]);if(!chosen.size&&!rawArray(prev).length)return;if(v!==prev){if(onSave)await onSave(v);else await saveChanges(s,[{row:r.id,field:f.id,value:v,expected:prev}])}});
  let seq=0,timer;
  const count=()=>{$('.wb-relcount',d).textContent=fa(chosen.size)+' رکورد انتخاب شده'};
  async function findRelated(){
@@ -325,10 +386,11 @@ async function fieldDialog(s,f=null,duplicating=false){
  if(!writable(s))return;const fields0=fields(s),old=f?.settings||{};
  const d=dialog(s,f&&!duplicating?'تنظیم ستون «'+f.label+'»':duplicating?'کپی ستون':'ستون جدید','<div class="wb-two"><label>نام ستون<input name="label" required maxlength="120" value="'+e(duplicating?f.label+' - کپی':f?.label||'')+'"></label><label>نوع داده<select name="type">'+opt(Object.entries(TYPE),f?.type||'text')+'</select></label></div><label>توضیحات<textarea name="description" rows="2">'+e(old.description||'')+'</textarea></label><div class="wb-type-settings"></div><label>مقدار پیش‌فرض<input name="default" value="'+e(typeof old.default==='object'?JSON.stringify(old.default):old.default??'')+'" dir="auto"></label><div class="wb-inline"><label><input type="checkbox" name="required" '+(old.required?'checked':'')+'> اجباری</label><label><input type="checkbox" name="unique" '+(old.unique?'checked':'')+'> غیرتکراری</label></div><label>موقعیت ستون<select name="position">'+opt(fields0.map((x,i)=>[i+1,'قبل از '+x.label]).concat([[fields0.length+1,'انتهای کاربرگ']]),f&&!duplicating?fields0.indexOf(f)+1:fields0.length+1)+'</select></label><p class="wb-field-preview" role="status"></p>'+foot('بررسی و ذخیره'),async (form,dlg)=>{
   const fd=new FormData(form),type=fd.get('type'),label=String(fd.get('label')).trim(),settings={...(f?.type===type?old:{}),description:String(fd.get('description')||''),required:fd.has('required'),unique:fd.has('unique')};
-  if(fd.get('default')!=='')settings.default=String(fd.get('default'));else delete settings.default;
+  if(fd.has('default')&&fd.get('default')!=='')settings.default=String(fd.get('default'));else delete settings.default;
   for(const name of ['precision','currency','calendar','timezone','formula','target_sheet','cardinality','relation_field','target_field','aggregate','delimiter','prefix','start','on_delete','min','max','max_length'])if(fd.has(name)){let v=fd.get(name);settings[name]=['precision','start','max_length'].includes(name)?Number(v):String(v)}
   if(fd.has('options'))settings.options=String(fd.get('options')).split('\n').map(x=>x.trim()).filter(Boolean).map(label=>{const oldOpt=(old.options||[]).find(x=>(typeof x==='object'?x.label:x)===label);return oldOpt||label});
-  if(type==='formula')settings.formula=String(settings.formula||'').trim();if(type==='rollup')settings.aggregate=String(settings.aggregate||'count').toLowerCase();
+  if(type==='formula')settings.formula=String(settings.formula||'').trim();
+  if(type==='lookup'||type==='rollup'){if(dlg.dataset.relatedReady!=='true')throw Error('ستون‌های مقصد هنوز در دسترس نیستند.');if(!settings.relation_field)throw Error('ستون رابطه را انتخاب کنید.');if(!settings.target_field)delete settings.target_field;if(type==='lookup'&&!settings.target_field)throw Error('ستون مقصد را انتخاب کنید.');if(type==='rollup'){settings.aggregate=String(settings.aggregate||'count').toLowerCase();if(settings.aggregate!=='count'&&!settings.target_field)throw Error('ستون عددی مقصد را انتخاب کنید.');const filterField=String(fd.get('filter_field')||'');if(filterField){const op=String(fd.get('filter_op')||'eq');if(!['eq','ne','contains'].includes(op))throw Error('شرط تجمیع معتبر نیست.');settings.filter={field:filterField,op,value:String(fd.get('filter_value')??'')};}else delete settings.filter}}
   if(!label)throw Error('نام ستون لازم است.');
   const id=f&&!duplicating?f.id:undefined,body={...(id?{field:id,expectedType:f.type}:{}),label,type,settings,position:Number(fd.get('position'))-1};if(duplicating)body.copy_from=f.id;
   const sig=JSON.stringify(body);
@@ -340,17 +402,37 @@ async function fieldDialog(s,f=null,duplicating=false){
   }
   await action(s,'field_save',body);
  });
+ let destSeq=0,destFields=[],destSheet='',destReady=false;
+ const relatedStatus=()=>$('.wb-related-status',d);
+ const fieldChoices=(list)=>list.map(x=>[x.id,x.label+' · '+(TYPE[x.type]||x.type)+' · '+String(x.id).slice(0,8)]);
+ function fillDest(targetValue='',filterValue=''){
+  const target=$('[name=target_field]',d),filter=$('[name=filter_field]',d),agg=$('[name=aggregate]',d)?.value||'lookup';if(!target)return;
+  const isCount=agg==='count',allowed=agg==='lookup'||isCount?destFields:destFields.filter(x=>['number','currency','percentage','duration','auto_number'].includes(x.type));
+  target.innerHTML=opt([['',isCount?'بدون ستون (شمارش رکوردها)':'انتخاب ستون'],...fieldChoices(allowed)],allowed.some(x=>x.id===targetValue)?targetValue:'');target.disabled=!destReady;target.required=!isCount;
+  if(filter){filter.innerHTML=opt([['','بدون فیلتر'],...fieldChoices(destFields)],destFields.some(x=>x.id===filterValue)?filterValue:'');filter.disabled=!destReady;const off=!filter.value;$$('[name=filter_op],[name=filter_value]',d).forEach(x=>x.disabled=off||!destReady)}
+ }
+ async function loadDest(remember=false){
+  const seq=++destSeq,rel=$('[name=relation_field]',d),type=$('[name=type]',d).value;
+  if(!rel||!['lookup','rollup'].includes(type))return;
+  const r=fields0.find(x=>x.id===rel.value&&x.type==='relation'),target=String(r?.settings?.target_sheet||'');destFields=[];destReady=false;destSheet=target;d.dataset.relatedReady='false';if(!remember){const op=$('[name=filter_op]',d),v=$('[name=filter_value]',d);if(op)op.value='eq';if(v)v.value=''}fillDest();const status=relatedStatus();
+  if(!target){if(status)status.textContent='ابتدا یک ستون رابطه معتبر انتخاب کنید.';return}
+  if(status)status.textContent='در حال دریافت ستون‌های قابل دسترس…';
+  try{const result=await s.opts.api('/workbook?id='+encodeURIComponent(target)+'&offset=0&limit=1');if(seq!==destSeq||!d.open||!current(s))return;if(result.error||!Array.isArray(result.fields))throw Error(result.error||'ستون‌های مقصد در دسترس نیستند.');
+   destFields=result.fields.filter(x=>x&&typeof x.id==='string'&&typeof x.label==='string');destReady=true;d.dataset.relatedReady='true';fillDest(remember?String(old.target_field||''):'',remember?String(old.filter?.field||''):'');if(status)status.textContent=fa(destFields.length)+' ستون مجاز در کاربرگ «'+String((s.opts.sheets||[]).find(x=>String(x.id)===target)?.title||'مقصد')+'»';
+   if(!destFields.length&&status)status.textContent='ستونی برای انتخاب وجود ندارد.';
+  }catch(err){if(seq!==destSeq||!d.open)return;destFields=[];destReady=false;d.dataset.relatedReady='false';fillDest();if(status)status.textContent=err?.message||'دریافت ستون‌های مقصد ناموفق بود.'}
+ }
  function typeSettings(){
-  const type=$('[name=type]',d).value,box=$('.wb-type-settings',d);
+  const type=$('[name=type]',d).value,box=$('.wb-type-settings',d);++destSeq;destReady=false;d.dataset.relatedReady='false';
   let html='';
   if(['number','currency','percentage'].includes(type))html='<div class="wb-two"><label>دقت اعشار<input name="precision" type="number" min="0" max="12" value="'+e(old.precision??2)+'"></label>'+(type==='currency'?'<label>واحد پول<input name="currency" value="'+e(old.currency||old.unit||'ریال')+'"></label>':'')+'</div>';
   if(type==='single_select'||type==='multiple_select')html='<label>گزینه‌ها (هر خط یک گزینه)<textarea name="options" rows="5">'+e(options({settings:old}).map(x=>x[1]).join('\n'))+'</textarea></label>';
   if(type==='date'||type==='datetime')html='<label>نمایش تاریخ<select name="calendar">'+opt([['jalali','شمسی'],['gregorian','میلادی']],old.calendar||'jalali')+'</select></label>'+(type==='datetime'?'<label>منطقه زمانی<input name="timezone" value="'+e(old.timezone||'Asia/Tehran')+'" dir="ltr"></label>':'');
   if(type==='formula')html='<label>فرمول امن<textarea name="formula" rows="3" dir="ltr" placeholder="IF({field_id} > 0, 1, 0)">'+e(old.formula||'')+'</textarea></label><details><summary>شناسه‌های پایدار ستون‌ها</summary><ul>'+fields0.map(x=>'<li>'+e(x.label)+' <code dir="ltr">{'+e(x.id)+'}</code></li>').join('')+'</ul></details>';
   if(type==='relation')html='<label>کاربرگ مقصد<select name="target_sheet" required>'+opt([['','انتخاب'],...(s.opts.sheets||[]).map(x=>[x.id,x.title])],old.target_sheet)+'</select></label><label>نوع رابطه<select name="cardinality">'+opt([['many_to_many','چند به چند'],['one_to_many','یک به چند'],['many_to_one','چند به یک'],['one_to_one','یک به یک']],old.cardinality||'many_to_many')+'</select></label><label>رفتار هنگام حذف رکورد مقصد<select name="on_delete">'+opt([['restrict','جلوگیری از حذف'],['unlink','قطع رابطه']],old.on_delete||'restrict')+'</select></label>';
-  if(type==='lookup'||type==='rollup')html='<label>ستون رابطه<select name="relation_field">'+opt(fields0.filter(x=>x.type==='relation').map(x=>[x.id,x.label]),old.relation_field)+'</select></label><label>شناسه ستون مقصد<input name="target_field" dir="ltr" value="'+e(old.target_field||'')+'" required></label>'+(type==='rollup'?'<label>تابع تجمیع<select name="aggregate">'+opt([['count','تعداد'],['sum','جمع'],['avg','میانگین'],['min','کمینه'],['max','بیشینه']],old.aggregate||'count')+'</select></label>':'');
+  if(type==='lookup'||type==='rollup')html='<label>ستون رابطه<select name="relation_field" required>'+opt([['','انتخاب رابطه'],...fields0.filter(x=>x.type==='relation').map(x=>[x.id,x.label])],old.relation_field)+'</select></label>'+(type==='rollup'?'<label>تابع تجمیع<select name="aggregate">'+opt([['count','تعداد'],['sum','جمع'],['avg','میانگین'],['min','کمینه'],['max','بیشینه']],old.aggregate||'count')+'</select></label>':'')+'<label>ستون مقصد<select name="target_field" disabled>'+opt([['','ستون‌های مقصد']], '')+'</select></label><p class="muted wb-related-status" role="status"></p>'+(type==='rollup'?'<details class="wb-rollup-filter" '+(old.filter?'open':'')+'><summary>فیلتر رکوردهای مرتبط (اختیاری)</summary><label>ستون شرط<select name="filter_field" disabled>'+opt([['','بدون فیلتر']],'')+'</select></label><div class="wb-two"><label>شرط<select name="filter_op" disabled>'+opt([['eq','برابر'],['ne','نابرابر'],['contains','شامل']],old.filter?.op||'eq')+'</select></label><label>مقدار<input name="filter_value" maxlength="1000" disabled value="'+e(old.filter?.value??'')+'"></label></div><p class="muted">شرط فقط روی رکوردهای مرتبط و مجاز اعمال می‌شود.</p></details>':'');
   if(type==='auto_number')html='<div class="wb-two"><label>شروع از<input name="start" type="number" min="1" value="'+e(old.start||1)+'"></label><label>پیشوند<input name="prefix" value="'+e(old.prefix||'')+'"></label></div>';
-  box.innerHTML=html;$$('[name=required],[name=unique],[name=default]',d).forEach(x=>{x.disabled=READONLY.has(type)});
+  box.innerHTML=html;$$('[name=required],[name=unique],[name=default]',d).forEach(x=>{x.disabled=READONLY.has(type)});if(type==='lookup'||type==='rollup'){const rel=$('[name=relation_field]',d);rel.addEventListener('change',()=>loadDest(false));$('[name=aggregate]',d)?.addEventListener('change',()=>fillDest($('[name=target_field]',d).value,$('[name=filter_field]',d)?.value||''));$('[name=filter_field]',d)?.addEventListener('change',x=>{$$('[name=filter_op],[name=filter_value]',d).forEach(i=>i.disabled=!x.target.value||!destReady)});loadDest(true)}
  }
  $('[name=type]',d).addEventListener('change',typeSettings);typeSettings();
 }
@@ -462,13 +544,15 @@ function bind(s){
  h.addEventListener('dragend',()=>drag=null);
  h.addEventListener('dblclick',ev=>{if(ev.target.closest('.wb-dialog'))return;const td=ev.target.closest('td[data-r]');if(td)edit(s,td)});
  h.addEventListener('click',async ev=>{
+  const rich=ev.target.closest('[data-rich-open]');if(rich){ev.preventDefault();ev.stopPropagation();openRichControl(s,rich);return}
+  const rel=ev.target.closest('[data-relation-open]');if(rel){ev.preventDefault();ev.stopPropagation();const c=rel.closest('.wb-relation-control'),input=$('[data-relation-value]',c),f=fieldBy(s,rel.dataset.relationOpen);if(!f||!input||input.disabled||!canEdit(s,f))return;relationPicker(s,null,f,input.value,async v=>{if(!input.isConnected)throw Error('فرم تغییر کرده است.');input.value=v;$('.wb-relation-summary',c).textContent=fa(rawArray(v).length)+' رکورد مرتبط';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))});return}
   if(ev.target.closest('.wb-dialog'))return;
   const td=ev.target.closest('td[data-r]');if(td&&!td.classList.contains('wb-editing')&&!ev.target.closest('a')){select(s,td,ev.shiftKey);return}
   const b=ev.target.closest('[data-wb]');if(!b)return;const a=b.dataset.wb;
   try{
    if(a==='reload')await load(s);else if(a==='next'){s.offset+=s.limit;s.anchor=s.focus=null;await load(s)}else if(a==='prev'){s.offset=Math.max(0,s.offset-s.limit);s.anchor=s.focus=null;await load(s)}
    else if(a==='collapse'){const k=b.dataset.group;s.collapsed.has(k)?s.collapsed.delete(k):s.collapsed.add(k);render(s)}
-   else if(a==='addrow'){if(writable(s)){const ff=fields(s).filter(f=>canEdit(s,f)&&f.settings?.required);if(ff.length){dialog(s,'رکورد جدید','<div class="wb-record-fields">'+fields(s).filter(f=>canEdit(s,f)).map(f=>'<label>'+e(f.label)+fieldInput(s,f,String(f.settings?.default??''))+'</label>').join('')+'</div>'+foot('ایجاد رکورد'),async f=>{const values={};for(const col of fields(s)){const inp=f.elements[col.id];if(inp&&!inp.disabled)values[col.id]=await valueForInput(s,col,inp)}await action(s,'addrow',{values})})}else await action(s,'addrow',{values:{}})}}
+   else if(a==='addrow'){if(writable(s)){const ff=fields(s).filter(f=>canEdit(s,f)&&f.settings?.required);if(ff.length){dialog(s,'رکورد جدید','<div class="wb-record-fields">'+fields(s).filter(f=>canEdit(s,f)).map(f=>'<label>'+e(f.label)+fieldInput(s,f,fieldDefault(f))+'</label>').join('')+'</div>'+foot('ایجاد رکورد'),async f=>{const values={};for(const col of fields(s)){const inp=f.elements[col.id];if(inp&&!inp.disabled)values[col.id]=await valueForInput(s,col,inp)}await action(s,'addrow',{values})})}else await action(s,'addrow',{values:{}})}}
    else if(a==='newfield')fieldDialog(s);else if(a==='field')fieldMenu(s,fieldBy(s,b.dataset.f));else if(a==='record')await recordDialog(s,b.dataset.r);
    else if(a==='filter')filterDialog(s);else if(a==='sort')sortDialog(s);else if(a==='groups')sortDialog(s,true);else if(a==='columns')columnsDialog(s);else if(a==='undo')await history(s);else if(a==='redo')await history(s,true);
    else if(a==='actions'){const d=menu(s,'عملیات کاربرگ',[['import','ورود Excel یا CSV','upload',!writable(s)],['csv','دریافت CSV','download'],['xlsx','دریافت Excel','download'],['colors','قالب‌بندی شرطی','columns'],['reload','تازه‌سازی','refresh']]);d.addEventListener('click',x=>{const id=x.target.closest('[data-wb]')?.dataset.wb;if(!id||id==='close-dialog')return;d.close();if(id==='import')importDialog(s);else if(id==='colors')colorsDialog(s);else if(id==='reload')load(s);else download(s,id)})}
