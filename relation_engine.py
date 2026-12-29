@@ -442,9 +442,29 @@ def graph(c,u,endpoint,*,depth=2,limit=150,type_ids=None):
             edges[e['id']]=dict(id=e['id'],type=e['type'],source=obj(a),target=obj(b),forward=e['forward'],reverse=e['reverse'],native=e['native'])
     return dict(root=obj(r),nodes=list(nodes.values()),edges=list(edges.values()),truncated=truncated)
 def impact(c,u,endpoint):
-    res=Resolver(c,u);r=ref(endpoint);res.need(r,True,True)
+    res=Resolver(c,u)
+    if isinstance(endpoint,dict) and endpoint.get('kind')=='folder':
+        if set(endpoint)-{'kind','id','scope'} or endpoint.get('scope') not in ('',None):raise ValueError('محدوده نامعتبر است.')
+        if res.u['role'] not in doc_tree.DELETE_ROLES:raise PermissionError()
+        fid=ident(endpoint.get('id'))
+        # Match canonical folder archive/trash scope; never accept arbitrary descendant IDs.
+        allowed={p for p in doc_tree._allowed(c,res.u) if res.project_allowed(p)}
+        nodes=doc_tree._load(c,allowed);folder=nodes.get(fid)
+        if not folder or folder['kind']!='folder':raise PermissionError()
+        if folder['project']:res.need(('project','',folder['project']),True,True)
+        children={}
+        for n in nodes.values():children.setdefault(n['parent'],[]).append(n['id'])
+        stack=[fid];visited=set();refs=[]
+        while stack:
+            i=stack.pop()
+            if i in visited:continue
+            visited.add(i);n=nodes[i]
+            if n['kind']=='document':refs.extend(child_refs(c,dict(kind='document',id=i)))
+            stack.extend(children.get(i,[]))
+    else:
+        r=ref(endpoint);res.need(r,True,True);refs=child_refs(c,endpoint)
     items=[];seen=set()
-    for x in child_refs(c,endpoint):
+    for x in refs:
         for e in _adj(c,x):
             if e['id'] in seen:continue
             seen.add(e['id'])

@@ -588,7 +588,7 @@ function dkMoveForm(id){
 async function dkStatus(id,op){
  const n=dkNode(id);if(!n?.can_archive)return
  const labels={archive:'بایگانی',trash:'انتقال به زباله‌دان',restore:'بازیابی'}
- if(!(op!=='restore'&&n.kind==='document'&&window.SimbaRelations?.confirmRemoval?await SimbaRelations.confirmRemoval({kind:'document',id},n.title,labels[op],true):await ask(n.title+' — '+labels[op]+' انجام شود؟',labels[op],op!=='restore')))return
+ if(!(op!=='restore'&&(n.kind==='document'||n.kind==='folder')&&window.SimbaRelations?.confirmRemoval?await SimbaRelations.confirmRemoval({kind:n.kind,id},n.title,labels[op],true):await ask(n.title+' — '+labels[op]+' انجام شود؟',labels[op],op!=='restore')))return
  const current=dkCurrent(),affected=current&&(current.id===id||dkAncestors(current).some(a=>a.id===id))
  if(affected&&!await dkFinishCurrent())return
  await dkAction(op,{id});if(affected){S.doc='';S.edit=false;DK.folder='';DK.panel='';DK.panelState=null}
