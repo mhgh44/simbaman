@@ -43,6 +43,10 @@
    catch(e){if(span.childNodes.length&&!span.isConnected)try{r.insertNode(span)}catch{}if(session)status(session,'اعمال قالب‌بندی کامل نشد؛ پیش‌نویس و تاریخچه را بررسی کنید.',true)}
   }
  }
+ // Observe paste before EditorJS's document-level paste handling. Use
+ // beforeinput/input as a complementary path for browser/context-menu paste.
+ const codePasteTargets=new WeakMap();
+ for(const event of ['paste','beforeinput','input'])window.addEventListener(event,e=>{const target=codePasteTargets.get(e.target);if(target)target[event]?.(e)},true);
  const CODE_LANGUAGES=[['auto','تشخیص خودکار'],['json','JSON'],['javascript','JavaScript'],['markup','HTML'],['css','CSS'],['sql','SQL'],['bash','Bash / cURL'],['python','Python'],['text','متن']];
  const CODE_NAMES=Object.fromEntries(CODE_LANGUAGES);
  const FORMAT_LIMIT=500000,vendorLoads=new Map();
@@ -109,33 +113,60 @@
    let collapsed=this.meta.minimized;shell.hidden=collapsed;const collapse=button(collapsed?'نمایش کد':'جمع‌کردن کد',()=>{collapsed=!collapsed;shell.hidden=collapsed;collapse.textContent=collapsed?'نمایش کد':'جمع‌کردن کد';if(!this.simReadOnly){this.meta.minimized=collapsed;this.meta.userToggled=true;this.simBlock.dispatchChange()}});
    if(!this.simReadOnly){
     const select=document.createElement('select');select.setAttribute('aria-label','زبان کد');for(const [v,label] of CODE_LANGUAGES)select.add(new Option(label,v));select.value=this.meta.language;bar.prepend(select);
-    const indicator=document.createElement('span');indicator.className='native-code-status';indicator.setAttribute('role','status');indicator.setAttribute('aria-live','polite');let last=null;
+    const indicator=document.createElement('span');indicator.className='native-code-status';indicator.setAttribute('role','status');indicator.setAttribute('aria-live','polite');let last=null,formatEpoch=0,editEpoch=0,pendingPaste=null;
     const updateLabel=()=>{format.textContent='تشخیص و مرتب‌سازی';indicator.textContent='زبان: '+CODE_NAMES[select.value]};
     select.onchange=()=>{this.meta.language=select.value;updateLabel();this.simBlock.dispatchChange()};
     const wrap=button(this.meta.wordWrap?'نمایش تک‌خطی':'شکستن خطوط',()=>{this.meta.wordWrap=!this.meta.wordWrap;t.wrap=this.meta.wordWrap?'soft':'off';t.style.whiteSpace=this.meta.wordWrap?'pre-wrap':'pre';wrap.textContent=this.meta.wordWrap?'نمایش تک‌خطی':'شکستن خطوط';this.simBlock.dispatchChange()});
     const runFormat=async(original=t.value,selected=select.value,mode='button')=>{
-     const s=session;if(format.disabled)return;format.disabled=true;indicator.textContent='در حال تشخیص و قالب‌بندی…';
+     const s=session;if(format.disabled&&mode!=='paste')return;const epoch=++formatEpoch,editAtStart=editEpoch;format.disabled=true;indicator.textContent='در حال تشخیص و قالب‌بندی…';const changed=()=>epoch!==formatEpoch||editAtStart!==editEpoch||t.value!==original||!t.isConnected||session!==s||select.value!==selected;
      try{
-      const language=await detectCode(original);if(t.value!==original||!t.isConnected||session!==s||select.value!==selected){indicator.textContent='کد تغییر کرد؛ متن بدون تغییر محفوظ است.';return}
+      const language=await detectCode(original);if(changed()){if(epoch===formatEpoch)indicator.textContent='کد تغییر کرد؛ متن بدون تغییر محفوظ است.';return}
       if(language==='text'){indicator.textContent='تشخیص نامطمئن؛ متن اصلی محفوظ است.';return}
       if(language==='python'||language==='bash'){this.meta.language=language;select.value=language;this.simBlock.dispatchChange();s?.change?.();updateLabel();indicator.textContent='زبان: '+CODE_NAMES[language]+' · مرتب‌ساز امن فعال نیست؛ متن اصلی محفوظ است.';return}
-      const result=await formatCodeSource(original,language);if(t.value!==original||!t.isConnected||session!==s||select.value!==selected){indicator.textContent='کد تغییر کرد؛ متن بدون تغییر محفوظ است.';return}
+      const result=await formatCodeSource(original,language);if(changed()){if(epoch===formatEpoch)indicator.textContent='کد تغییر کرد؛ متن بدون تغییر محفوظ است.';return}
       // Snapshot the complete pasted text *before* applying the validated
       // output, so document undo and the local restore button keep it exact.
-      if(s?.ready)await captureHistory(s);if(t.value!==original||!t.isConnected||session!==s||select.value!==selected){indicator.textContent='کد تغییر کرد؛ متن بدون تغییر محفوظ است.';return}
+      if(s?.ready)await captureHistory(s);if(changed()){if(epoch===formatEpoch)indicator.textContent='کد تغییر کرد؛ متن بدون تغییر محفوظ است.';return}
       last={before:original,after:result.code,language:selected};t.value=result.code;this.meta.language=result.language;select.value=result.language;restore.hidden=result.code===original&&selected===result.language;lines();t.dispatchEvent(new Event('input',{bubbles:true}));this.simBlock.dispatchChange();s?.change?.();updateLabel();indicator.textContent=(result.code===original?'کد از قبل مرتب است · ':mode==='paste'?'خودکار مرتب شد · ':'مرتب شد · ')+CODE_NAMES[result.language]
-     }catch(e){indicator.textContent='مرتب‌سازی نشد؛ متن اصلی محفوظ است. '+(e.message||'ساختار کد را بررسی کنید.')}finally{format.disabled=false}
+     }catch(e){if(epoch===formatEpoch)indicator.textContent='مرتب‌سازی نشد؛ متن اصلی محفوظ است. '+(e.message||'ساختار کد را بررسی کنید.')}finally{if(epoch===formatEpoch)format.disabled=false}
     };
     const format=button('تشخیص و مرتب‌سازی',()=>runFormat());
     const restore=button('بازگردانی کد',async()=>{if(!last||t.value!==last.after||!t.isConnected)return;const s=session;if(s?.ready)await captureHistory(s);if(!last||t.value!==last.after||session!==s||!t.isConnected)return;t.value=last.before;select.value=last.language;this.meta.language=last.language;last=null;restore.hidden=true;lines();t.dispatchEvent(new Event('input',{bubbles:true}));this.simBlock.dispatchChange();s?.change?.();updateLabel();indicator.textContent='کد پیش از قالب‌بندی بازگردانده شد.'});restore.hidden=true;
-    bar.append(indicator);updateLabel();if(select.value==='auto'&&t.value.trim()){const source=t.value;detectCode(source).then(kind=>{if(kind!=='text'&&t.isConnected&&t.value===source&&select.value==='auto')indicator.textContent='تشخیص زبان: '+CODE_NAMES[kind]+' · متن بدون تغییر محفوظ است.'})}t.addEventListener('input',()=>{if(last&&t.value!==last.after)restore.hidden=true});
-    t.addEventListener('paste',e=>{
-     // Only an empty block or explicit full-selection replacement can trigger
-     // automatic formatting. Partial paste/typing is never reformatted.
-     const whole=t.value.length===0||(t.selectionStart===0&&t.selectionEnd===t.value.length);
-     if(!whole||!e.clipboardData)return;const pasted=e.clipboardData.getData('text/plain').replace(/\r\n?/g,'\n'),selected=select.value;
-     if(!pasted.trim())return;setTimeout(()=>{if(!t.isConnected||t.value!==pasted||select.value!==selected)return;runFormat(pasted,selected,'paste')},0)
-    },true)
+    bar.append(indicator);updateLabel();if(select.value==='auto'&&t.value.trim()){const source=t.value;detectCode(source).then(kind=>{if(kind!=='text'&&t.isConnected&&t.value===source&&select.value==='auto')indicator.textContent='تشخیص زبان: '+CODE_NAMES[kind]+' · متن بدون تغییر محفوظ است.'})}t.addEventListener('input',()=>{editEpoch++;if(last&&t.value!==last.after)restore.hidden=true});
+    const isWhole=()=>t.value.length===0||(t.selectionStart===0&&t.selectionEnd===t.value.length);
+    const normalizePaste=s=>String(s??'').replace(/\r\n?/g,'\n');
+    const getClipboard=e=>{try{const dt=e.clipboardData||e.dataTransfer;if(dt){const text=dt.getData('text/plain');if(typeof text==='string'&&text.length)return normalizePaste(text)}}catch{}return null};
+    const trackPaste=(expected,fromBefore=false)=>{if(!isWhole()){pendingPaste=null;return null}const ticket={expected,selected:select.value,fromBefore,expires:performance.now()+1500};pendingPaste=ticket;return ticket};
+    const completePaste=(ticket,inputType)=>{
+     if(!ticket||pendingPaste!==ticket)return;
+     pendingPaste=null;
+     if(performance.now()>ticket.expires||!t.isConnected||select.value!==ticket.selected||!t.value.trim())return;
+     const pasted=t.value;
+     if(ticket.expected!==null){if(pasted!==ticket.expected)return}
+     else if(inputType!=='insertFromPaste')return;
+     const when=editEpoch;setTimeout(()=>{if(!t.isConnected||t.value!==pasted||editEpoch!==when||select.value!==ticket.selected)return;runFormat(pasted,ticket.selected,'paste')},0)
+    };
+    codePasteTargets.set(t,{
+     paste(e){
+      if(!isWhole()){pendingPaste=null;return}
+      const ticket=trackPaste(getClipboard(e));if(!ticket)return;
+      // Some browsers omit beforeinput/input for synthetic or custom paste.
+      // Fallback still requires clipboard text to exactly match final value.
+      if(ticket.expected!==null)setTimeout(()=>{if(pendingPaste===ticket&&t.value===ticket.expected)completePaste(ticket,'paste-fallback');else if(pendingPaste===ticket)pendingPaste=null},0)
+     },
+     beforeinput(e){
+      if(e.inputType!=='insertFromPaste'){pendingPaste=null;return}
+      if(!isWhole()){pendingPaste=null;return}
+      if(!pendingPaste)trackPaste(getClipboard(e)??(typeof e.data==='string'&&e.data.length?normalizePaste(e.data):null),true)
+     },
+     input(e){
+      const ticket=pendingPaste;if(!ticket)return;
+      if(e.inputType&&e.inputType!=='insertFromPaste'){pendingPaste=null;return}
+      // Do not observe a partially inserted value before the input event
+      // reaches CodeTool and increments its editing epoch.
+      setTimeout(()=>completePaste(ticket,e.inputType||''),0)
+     }
+    })
    }else{const label=document.createElement('small');label.textContent=CODE_NAMES[this.meta.language]||'متن';bar.prepend(label);if(this.meta.language==='auto'&&t.value.trim()){const source=t.value;detectCode(source).then(kind=>{if(kind!=='text'&&t.isConnected&&t.value===source)label.textContent=CODE_NAMES[kind]+' · تشخیص'})}}
    el.prepend(bar);return el
   }
