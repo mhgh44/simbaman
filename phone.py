@@ -24,7 +24,7 @@ def handle(c,u,path,d,check):
             row=c.execute('SELECT body FROM workspace WHERE id=1 FOR UPDATE').fetchone()
             old=json.loads(row['body']);obj=json.loads(row['body'])
             obj['tasks'].append(dict(id=secrets.token_hex(12),title=d['title'].strip(),uid=uid,owner=u['name'],state=0,level=0,due='',sheet='',doc='',body=''))
-            sync.changed(c,old,obj,uid)
+            sync.changed(c,old,obj,uid,channel='offline')
             c.execute('UPDATE workspace SET body=%s,rev=rev+1 WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
         return {}
     if path=='/push-enable':

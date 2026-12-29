@@ -249,13 +249,15 @@ def handle(h,c,check,derive,checkstate):
         old=json.loads(row['body'])
         try:
             checkstate(obj,old,u['role'],c)
-            sync.changed(c,old,obj,u['id'])
+            sync.changed(c,old,obj,u['id'],channel='mcp')
         except Exception:
             c.rollback()
             return reply('ذخیره انجام نشد. عنوان، تاریخ و زمان یادآوری را بررسی کنید.')
         c.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
+        import task_runtime
+        final_rev=task_runtime.after_write(c,old,obj)
         c.commit()
-        return reply(json.dumps(dict(id=t['id'],revision=row['rev']+1)),False)
+        return reply(json.dumps(dict(id=t['id'],revision=final_rev)),False)
     elif method=='tools/call' and params.get('name')=='list_tasks':
         args=params.get('arguments') or {}
         off=max(0,int(args.get('offset',0)))

@@ -6,20 +6,17 @@ ROLES=('owner','admin','manager','member')
 def submit(c,u,d):
     if u['role'] not in ROLES:raise ValueError()
     if set(d)!={'text'} or not isinstance(d['text'],str) or not 1<=len(d['text'].strip())<=800:raise ValueError()
-    hooks=bridge.hooks(c,u['id'],bridge.MESSAGE)
-    if len(hooks)!=1:return dict(error='برای بررسی دقیق، یک اتصال فعال دستیار متنی ChatGPT لازم است.'),409
-    sid=hooks[0]['id'];now=bridge.now()
-    if c.execute("SELECT COUNT(*) AS n FROM simba_dispatch WHERE hook=%s AND created>%s",(sid,now-3600)).fetchone()['n']>=20:return dict(error='سقف درخواست‌های این ساعت پر شده است.'),429
+    try:r=bridge.enqueue(c,u['id'],d['text'].strip(),bridge.MESSAGE,progress=False)
+    except bridge.QueueError as e:return dict(error=str(e)),e.status
+    eid=r['request_id'];now=bridge.now()
     members=[dict(id=str(x['id']),name=x['name']) for x in c.execute("SELECT id,name FROM users WHERE active=1 ORDER BY name LIMIT 200").fetchall()]
     projects=[dict(id=str(x['id']),name=x['title']) for x in sync.project_list(c,u)][:200]
-    eid='evt_'+secrets.token_hex(16)
-    c.execute('INSERT INTO simba_dispatch(id,hook,body,created,retry) VALUES(%s,%s,%s,%s,%s)',(eid,sid,d['text'].strip(),now,now))
     c.execute('INSERT INTO simba_form_drafts(request_id,uid,created,members,projects) VALUES(%s,%s,%s,%s,%s)',(eid,u['id'],now,json.dumps(members,ensure_ascii=False),json.dumps(projects,ensure_ascii=False)))
-    return dict(request_id=eid),200
+    return dict(request_id=eid,waiting=r['waiting']),200
 
 def get(c,u,eid):
     if not isinstance(eid,str) or not re.fullmatch(r'evt_[a-f0-9]{32}',eid):return None
-    r=c.execute('SELECT state,result FROM simba_form_drafts WHERE request_id=%s AND uid=%s AND created>%s',(eid,u['id'],bridge.now()-900)).fetchone()
+    r=c.execute("SELECT f.state,f.result FROM simba_form_drafts f JOIN simba_dispatch d ON d.id=f.request_id WHERE f.request_id=%s AND f.uid=%s AND (d.state IN ('queued','sending','sent') OR COALESCE(d.finished_at,d.created)>%s)",(eid,u['id'],bridge.now()-3600)).fetchone()
     if not r:return None
     return dict(state=r['state'],draft=json.loads(r['result']) if r['result'] else None)
 

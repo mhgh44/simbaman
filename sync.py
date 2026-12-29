@@ -26,7 +26,9 @@ def emit(c,uid,text,side='note',task=None,ephemeral=False):
 def log_rule(c,pid,kind,actor,detail,task=None):
     c.execute('INSERT INTO project_rule_runs(project,kind,actor,detail,task,ts) VALUES(%s,%s,%s,%s,%s,%s)',(int(pid),kind,actor,detail,task,now()))
 
-def changed(c,old,new,actor):
+import task_runtime
+def changed(c,old,new,actor,task_statuses=None,channel='unknown'):
+    guard=task_runtime.guard(c,old,new,actor,task_statuses,channel)
     prior={x['id']:x for x in old['tasks']}
     private={str(x['id']) for x in c.execute('SELECT id FROM projects WHERE restricted')}
     rules={str(x['id']) for x in c.execute('SELECT id FROM projects WHERE promote')}
@@ -80,12 +82,15 @@ def changed(c,old,new,actor):
             c.execute('DELETE FROM reminders WHERE task=%s',(key,))
         elif any(t.get(k)!=p.get(k) for k in ('uid','due','remind')) or p.get('state')==2:
             ts=int(dt.datetime.fromisoformat(t['due']+'T'+r).replace(tzinfo=TZ).timestamp())
-            if ts<now()-60:raise ValueError()
-            c.execute('INSERT INTO reminders(uid,text,ts,task) VALUES(%s,%s,%s,%s) ON CONFLICT(task) DO UPDATE SET uid=excluded.uid,text=excluded.text,ts=excluded.ts',(uid,t['title'],ts,key))
+            if ts<now()-60:
+                if channel!='automation':raise ValueError()
+            else:c.execute('INSERT INTO reminders(uid,text,ts,task) VALUES(%s,%s,%s,%s) ON CONFLICT(task) DO UPDATE SET uid=excluded.uid,text=excluded.text,ts=excluded.ts',(uid,t['title'],ts,key))
         else:c.execute('UPDATE reminders SET text=%s WHERE task=%s',(t['title'],key))
     for k in prior:
         c.execute('DELETE FROM reminders WHERE task=%s OR extra_task=%s',(k,k))
         c.execute("UPDATE events SET status='local' WHERE task=%s AND status='queued'",(k,))
+    task_runtime.audit(c,old,new,actor,channel)
+    return guard
 def fire(c):
     for r in c.execute('SELECT * FROM reminders WHERE ts<=%s',(now(),)).fetchall():
         # Project-only reminders are not delivered after membership/account loss
@@ -177,7 +182,7 @@ def message(c,uid,text,side,local=False,record=True):
     if cmd=='گزارش پروژه ها':
         rows=c.execute("SELECT CASE WHEN u.role='guest' THEN 'کارهای من' ELSE coalesce(p.title,'بدون پروژه') END AS title,count(*) AS total,count(*) FILTER(WHERE t.status=2) AS done FROM task_index t JOIN users u ON u.id=t.assignee LEFT JOIN projects p ON p.id=t.project WHERE t.assignee=%s GROUP BY 1 ORDER BY 1 LIMIT 25",(uid,))
         ans='\n'.join(f"{r['title']} · {r['done']} از {r['total']} انجام شده" for r in rows) or 'وظیفه‌ای به شما سپرده نشده است.'
-    else:ans=flow.control(c,uid,cmd,None)
+    else:ans=flow.control(c,uid,cmd,None,channel=side if side in ('web','bale') else 'assistant')
     if ans:pass
     elif cmd in ('تاریخچه','/history','حافظه'):
         rows=c.execute("SELECT text,side FROM events WHERE uid=%s AND side IN ('bale','web') ORDER BY id DESC LIMIT 10 OFFSET 1",(uid,)).fetchall()

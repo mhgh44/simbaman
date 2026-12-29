@@ -73,7 +73,14 @@ def answer(c,uid,t,tasks):
         i={'اولی':1,'دومی':2,'سومی':3}.get(detail[1]) or int(detail[1])
         if not 1<=i<=len(tasks):return 'این شماره در فهرست فعلی نیست.'
         x=tasks[i-1]
-        return '\n'.join([x['title'],['برای انجام','در حال انجام'][x['state']],'اولویت '+['عادی','بالا','فوری'][x['level']],'مهلت '+(x['due'] or 'تعیین نشده'),x.get('body') or ''])[:3000]
+        status=['برای انجام','در حال انجام','انجام شده'][x['state']]
+        # Read the authenticated user's own task metadata, never another scope.
+        try:
+            import task_core
+            meta=task_core.get(c,{'id':uid},task_id=x['id'])['tasks']
+            if meta:status=meta[0].get('status_label') or status
+        except (ValueError,PermissionError):pass
+        return '\n'.join([x['title'],status,'اولویت '+['عادی','بالا','فوری'][x['level']],'مهلت '+(x['due'] or 'تعیین نشده'),x.get('body') or ''])[:3000]
     label=dict(all='کارهای باز من',later='پس‌فردا',next='فردا',today='امروز',hot='اولویت بالا و فوری',late='عقب‌افتاده',doing='در حال انجام')[k]
     if not tasks:return label+' • کاری ندارید.'
     if t in ('خلاصه','گزارش'):return f"{len(tasks)} کار باز • {sum(x['state']==1 for x in tasks)} در حال انجام • {sum(bool(x['due']) and x['due']<date for x in tasks)} عقب‌افتاده"

@@ -50,7 +50,7 @@ def opted(c,uid):
     return bool(c.execute('SELECT uid FROM ai_opt WHERE uid=%s',(uid,)).fetchone())
 def clear(c,uid):
     for table in ('ai_jobs','ai_plan','ai_opt'):c.execute('DELETE FROM '+table+' WHERE uid=%s',(uid,))
-def control(c,uid,t,job):
+def control(c,uid,t,job,channel='assistant'):
     if t in ('دستیار gpt','/ai'):
         if not ready():return 'برای مسیر بدون کلید، اتصال ChatGPT را انتخاب کنید. مسیر API هنوز فعال نیست.'
         return ('فعال است. برای توقف بنویسید «خاموش کردن GPT».' if opted(c,uid) else 'با فعال‌سازی، درخواست‌های متنی غیرمحلی، عکس و ویس شما برای پردازش به OpenAI ارسال می‌شوند. برای موافقت بنویسید «فعال کردن GPT».')
@@ -67,7 +67,7 @@ def control(c,uid,t,job):
         c.execute('DELETE FROM ai_plan WHERE uid=%s',(uid,))
         c.execute('DELETE FROM ai_jobs WHERE uid=%s',(uid,))
         return 'درخواست‌های در انتظار لغو شدند.'
-    if t.startswith(('تایید ','تأیید ')):return apply(c,uid,t.split()[-1])
+    if t.startswith(('تایید ','تأیید ')):return apply(c,uid,t.split()[-1],channel=channel)
     if not job:return
     if not ready() or not opted(c,uid):return 'برای این درخواست ابتدا «دستیار GPT» را انتخاب کنید.'
     if job.get('size',0)>8000000 or job.get('duration',0)>120:return 'حداکثر ۸ مگابایت و ۲ دقیقه برای صدا مجاز است.'
@@ -105,7 +105,7 @@ def plan_reminder(c,uid,title,when):
     item=dict(action='reminder',title=title.strip(),ts=ts)
     c.execute('INSERT INTO ai_plan VALUES(%s,%s,%s,%s) ON CONFLICT(uid) DO UPDATE SET code=excluded.code,expires=excluded.expires,plan=excluded.plan',(uid,code,now()+600,json.dumps(item)))
     return 'پیشنهاد یادآوری • '+item['title']+' • '+date.astimezone(TZ).strftime('%Y-%m-%d ساعت %H:%M')+'\nتا ۱۰ دقیقه بفرستید «تأیید '+code+'» یا «انصراف».'
-def apply(c,uid,code):
+def apply(c,uid,code,channel='assistant'):
     import sync,copy
     user=person(c,uid)
     if not user or user['role'] not in ('admin','owner','member','manager'):return 'مجوز تغییر ندارید.'
@@ -113,7 +113,7 @@ def apply(c,uid,code):
     if not r:return 'درخواست معتبر نیست یا منقضی شده است.'
     p=json.loads(r['plan'])
     if p.get('action')=='batch':
-        return apply_batch(c,uid,user,p)
+        return apply_batch(c,uid,user,p,channel=channel)
     if p.get('action')=='reminder':
         if not now()<p['ts']:return 'زمان یادآوری گذشته است.'
         c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s)',(uid,p['title'],p['ts']))
@@ -126,8 +126,13 @@ def apply(c,uid,code):
         task=next((x for x in obj['tasks'] if x==p['old'] and x.get('uid')==uid),None)
         if not task:return 'وظیفه تغییر کرده است. دوباره درخواست بدهید.'
         task['state']=2 if p['action']=='done' else 1
-    sync.changed(c,old,obj,uid)
-    c.execute('UPDATE workspace SET body=%s,rev=rev+1 WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
+    import task_runtime,task_core,task_planning
+    try:
+        with c.transaction():
+            task_runtime.persist(c,old,obj,uid,channel)
+            task_runtime.after_write(c,old,obj)
+    except (ValueError,PermissionError) as e:
+        return 'ثبت نشد؛ وضعیت، وابستگی یا دسترسی پروژه را بررسی کنید.'
     return 'ثبت شد • '+p['title']
 def process(connect):
     from sync import emit
@@ -204,7 +209,7 @@ def plan_batch(c,uid,ops):
     c.execute('INSERT INTO ai_plan VALUES(%s,%s,%s,%s) ON CONFLICT(uid) DO UPDATE SET code=excluded.code,expires=excluded.expires,plan=excluded.plan',(uid,code,now()+600,json.dumps(dict(action='batch',items=items),ensure_ascii=False)))
     return preview
 
-def apply_batch(c,uid,user,plan):
+def apply_batch(c,uid,user,plan,channel='assistant'):
     import sync,copy
     items=plan.get('items')
     if not isinstance(items,list) or not 1<=len(items)<=8:return '❌ پیشنهاد نامعتبر است؛ درخواست جدید بفرستید.'
@@ -225,8 +230,13 @@ def apply_batch(c,uid,user,plan):
         targets.append(task['id']);task['state']=2 if action=='done' else 1
         result.append('• 🔄 '+p['title']+' ← '+('انجام شده' if action=='done' else 'در حال انجام'))
     # All mutations are in the same DB transaction as confirmation.
-    if obj!=old:
-        sync.changed(c,old,obj,uid)
-        c.execute('UPDATE workspace SET body=%s,rev=rev+1 WHERE id=1',(json.dumps(obj,ensure_ascii=False),))
-    for p in reminders:c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s)',(uid,p['title'],p['ts']))
+    import task_runtime
+    try:
+        with c.transaction():
+            if obj!=old:
+                task_runtime.persist(c,old,obj,uid,channel)
+                task_runtime.after_write(c,old,obj)
+            for p in reminders:c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s)',(uid,p['title'],p['ts']))
+    except (ValueError,PermissionError):
+        return 'هیچ عملیاتی ثبت نشد؛ وضعیت، وابستگی یا دسترسی پروژه را بررسی کنید.'
     return '✅ پاسخ دستیار\n'+str(len(items))+' عملیات ثبت شد:\n'+'\n'.join(result)

@@ -55,8 +55,8 @@ def process(c,u,p):
     from sync import emit
     def reply(t,err=True):return dict(content=[dict(type='text',text=t)],isError=err)
     if not isinstance(p,dict) or set(p)!={'request_id','command','arguments'} or not isinstance(p['request_id'],str) or not isinstance(p['command'],str) or not validate(p['command'],p['arguments']):return reply('Invalid command or arguments')
-    r=c.execute("SELECT d.state FROM simba_dispatch d JOIN simba_hooks h ON h.id=d.hook WHERE d.id=%s AND h.uid=%s AND h.client=%s AND left(h.id,4) IN ('msg_','voc_') AND d.created>%s AND "+bridge.ACTIVE+" FOR UPDATE OF d",(p['request_id'],u['id'],u['oauth_client'],bridge.now()-900)).fetchone()
-    if not r or r['state'] not in ('sent','sending','done'):return reply('No authorized pending request')
+    r=c.execute("SELECT d.state,d.started_at FROM simba_dispatch d JOIN simba_hooks h ON h.id=d.hook WHERE d.id=%s AND h.uid=%s AND h.client=%s AND left(h.id,4) IN ('msg_','voc_') AND COALESCE(d.started_at,d.created)>%s AND "+bridge.ROUTE_OK+" FOR UPDATE OF d",(p['request_id'],u['id'],u['oauth_client'],bridge.now()-900)).fetchone()
+    if not r or not (r['state'] in ('sent','sending','done') or r['state']=='queued' and r['started_at'] is not None):return reply('No authorized pending request')
     if r['state']=='done':return reply('Already processed',False)
     form=c.execute("SELECT 1 FROM simba_form_drafts WHERE request_id=%s AND uid=%s AND state='pending'",(p['request_id'],u['id'])).fetchone()
     if form:
@@ -64,7 +64,7 @@ def process(c,u,p):
         import quick_assist
         try:quick_assist.complete(c,u,p['request_id'],p['arguments'])
         except (ValueError,TypeError,OverflowError):return reply('Invalid form draft; select valid candidate IDs')
-        c.execute("UPDATE simba_dispatch SET state='done',body='' WHERE id=%s",(p['request_id'],))
+        c.execute("UPDATE simba_dispatch SET state='done',body='',finished_at=%s,claim_token=NULL WHERE id=%s",(bridge.now(),p['request_id']))
         return reply('Draft returned only to form. No task created.',False)
     if p['command']=='form.draft':return reply('No authorized pending form')
     try:ans=execute(c,u['id'],p['command'],p['arguments'])
@@ -73,5 +73,5 @@ def process(c,u,p):
         ans='🤖 پاسخ دستیار\n'+ans
     bridge.dismiss_progress(c,p['request_id'])
     emit(c,u['id'],ans,'bot')
-    c.execute("UPDATE simba_dispatch SET state='done',body='',reply_text=%s WHERE id=%s",(ans.split('\nتا ۱۰ دقیقه بفرستید')[0],p['request_id']))
+    c.execute("UPDATE simba_dispatch SET state='done',body='',reply_text=%s,finished_at=%s,claim_token=NULL WHERE id=%s",(ans.split('\nتا ۱۰ دقیقه بفرستید')[0],bridge.now(),p['request_id']))
     return reply('Processed for sender. Mutating commands require local confirmation.',False)

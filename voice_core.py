@@ -103,7 +103,7 @@ def transcribe_voice(raw):
 def get_voice(c,u,p):
     def err(t):return dict(content=[dict(type='text',text=t)],isError=True)
     if not isinstance(p,dict) or set(p)!={'request_id'} or not isinstance(p['request_id'],str) or not re.fullmatch(r'evt_[a-f0-9]{32}',p['request_id']):return err('Invalid request ID')
-    r=c.execute("SELECT d.body,d.input_text FROM simba_dispatch d JOIN simba_hooks h ON h.id=d.hook WHERE d.id=%s AND h.uid=%s AND h.client=%s AND left(h.id,4)='voc_' AND d.state IN ('sent','sending') AND d.created>%s AND "+bridge.ACTIVE+' FOR UPDATE OF d',(p['request_id'],u['id'],u['oauth_client'],bridge.now()-900)).fetchone()
+    r=c.execute("SELECT d.body,d.input_text FROM simba_dispatch d JOIN simba_hooks h ON h.id=d.hook WHERE d.id=%s AND h.uid=%s AND h.client=%s AND left(h.id,4)='voc_' AND (d.state IN ('sent','sending') OR d.state='queued' AND d.started_at IS NOT NULL) AND COALESCE(d.started_at,d.created)>%s AND "+bridge.ROUTE_OK+' FOR UPDATE OF d',(p['request_id'],u['id'],u['oauth_client'],bridge.now()-900)).fetchone()
     if not r or not r['body']:return err('No authorized pending voice')
     try:
         job=json.loads(r['body'])

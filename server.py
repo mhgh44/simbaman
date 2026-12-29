@@ -12,6 +12,7 @@ import quick_assist
 import team_ai
 import workbook
 import project_hub
+import task_runtime,task_routes,task_core,task_planning
 import os,json,time,psycopg,secrets,hashlib,re,mimetypes,datetime
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -32,6 +33,8 @@ with connect() as db:
     doc_knowledge.ensure(db)
     doc_collab.ensure(db)
     correlation_lab.ensure(db)
+    bridge.ensure(db)
+    task_runtime.ensure(db)
     db.execute('CREATE TABLE IF NOT EXISTS simba_doc_imports(doc text NOT NULL,project text NOT NULL,version_id bigint,digest text NOT NULL,envelope jsonb NOT NULL,actor bigint NOT NULL,ts bigint NOT NULL,PRIMARY KEY(doc,digest))')
     workbook.optimize_projection(db)
     workbook.optimize_cell_patch(db)
@@ -129,7 +132,7 @@ class App(BaseHTTPRequestHandler):
             data={}
             if self.command!='GET':
                 check(self.headers.get('Origin')==('https://simba.example.invalid' if self.external else 'http://'+host),403)
-                if path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state','/workbook-action','/doc-import'):
+                if path in ('/web-voice','/quick-transcribe','/native-doc','/editor-state','/state','/workbook-action','/doc-import') or path in task_routes.WRITES:
                     check(self.command==('PUT' if path=='/state' else 'POST'),404)
                     jar=SimpleCookie(self.headers.get('Cookie',''))
                     token=sha(jar['simba'].value if 'simba' in jar else '')
@@ -137,20 +140,23 @@ class App(BaseHTTPRequestHandler):
                         check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
                     if path=='/editor-state':return self.send(None,409)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
+                check(0<=n<=(50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
                 if self.command!='GET' and path not in ('/web-voice','/quick-transcribe','/doc-find'): db.execute('SELECT pg_advisory_xact_lock(735126)')
                 self.route(db,data)
         except Bad as e:self.send(None,e.args[0])
+        except task_core.TaskError as e:self.send({'error':e.message},e.status)
+        except task_planning.ConflictError:self.send({'error':'پروژه آرشیو است یا داده تغییر کرده است.'},409)
+        except PermissionError:self.send({'error':'دسترسی ندارید یا جابه‌جایی پروژه مجاز نیست.'},403)
         except psycopg.IntegrityError:self.send(None,409)
         except (ValueError,TypeError,KeyError,OverflowError,RecursionError):self.send(None,400)
     do_GET=do_POST=do_PUT=handle_api
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/app.js','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/app.js','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
@@ -183,6 +189,7 @@ class App(BaseHTTPRequestHandler):
         u=db.execute('SELECT users.* FROM users JOIN sessions ON uid=id WHERE token=%s AND sessions.expires>%s AND active=1',(token,now)).fetchone()
         check(u,401)
         role=u['role']
+        if path in task_routes.ROUTES:return task_routes.handle(self,db,u,path,d)
         if path in ('/workbook','/workbook-action','/workbook-record','/workbook-export','/workbook-file'):
             return workbook.handle(self,db,u,path,d)
         if path=='/project-reminders':
@@ -303,10 +310,12 @@ class App(BaseHTTPRequestHandler):
             out=profile_avatar.save(db,u,d)
             db.commit()
             return self.send(out)
-        if path in ('/correlation-lab','/correlation-lab-member'):
+        if path in ('/correlation-lab','/correlation-lab-member','/correlation-lab-mode'):
             check(role=='owner',403)
             try:
                 if path=='/correlation-lab' and self.command=='GET':return self.send(correlation_lab.owner_state(db,u))
+                if path=='/correlation-lab-mode' and self.command=='POST':
+                    out=correlation_lab.set_mode(db,u,d.get('mode'));db.commit();return self.send(out)
                 if path=='/correlation-lab-member' and self.command=='POST':
                     out=correlation_lab.set_member(db,u,d.get('uid'),d.get('enabled'));db.commit();return self.send(out)
                 return self.send(None,404)
@@ -490,7 +499,7 @@ class App(BaseHTTPRequestHandler):
             compact_mode=urlsplit(self.path).query=='compact=1'
             if compact_mode:rev=db.execute('SELECT rev FROM workspace WHERE id=1').fetchone()['rev']
             else:rev,body=db.execute('SELECT rev,value::text AS body FROM workspace CROSS JOIN normalized_workspace WHERE id=1').fetchone().values()
-            projects=sync.project_list(db,u)
+            projects=[] if role=='guest' else task_planning.decorate_projects(db,u,sync.project_list(db,u))
             for project in projects:
                 if project['restricted'] and (manage or project['created_by']==u['id']):
                     project['members']=[row['uid'] for row in db.execute('SELECT uid FROM project_members WHERE project=%s',(project['id'],))]
@@ -534,12 +543,13 @@ class App(BaseHTTPRequestHandler):
             for x in changed_docs:
                 prev=previous_docs.get(x['id'])
                 if prev:doc_collab._capture(db,prev,native_docs.get(db,prev,False))
-            sync.changed(db,json.loads(old),d,u['id'])
+            task_guard=sync.changed(db,json.loads(old),d,u['id'],channel='web')
             workbook.legacy_record_meta(db,u,json.loads(old),d)
             db.execute('UPDATE workspace SET rev=rev+1,body=%s WHERE id=1',(json.dumps(d,ensure_ascii=False),))
             for x in changed_docs:doc_collab._capture(db,x,native_docs.get(db,x,False),u['id'])
+            final_rev=task_runtime.after_write(db,json.loads(old),d)
             db.commit()
-            return self.send(dict(rev=rev+1))
+            return self.send(dict(rev=final_rev,warnings=task_guard.get('warnings',[])))
         check(self.command=='POST',404)
         if path=='/rules':
             check(role in ('owner','admin','manager'),403)
@@ -642,4 +652,5 @@ if not os.getenv('SIMBA_DB'):threading.Thread(target=sync.worker,args=(connect,)
 if not os.getenv('SIMBA_DB'):threading.Thread(target=team_ai.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=bridge.worker,args=(connect,),daemon=True).start()
 if not os.getenv('SIMBA_DB'):threading.Thread(target=phone.worker,args=(connect,),daemon=True).start()
+if not os.getenv('SIMBA_DB'):threading.Thread(target=task_runtime.worker,args=(connect,),daemon=True).start()
 ThreadingHTTPServer(('127.0.0.1',PORT),App).serve_forever()
