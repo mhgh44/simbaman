@@ -27,26 +27,36 @@ function open(pid,taskList=[],userList=[],sheetList=[],docList=[],meId=0){
  for(const r of current){let card=E('section',null,'aut-card'),title=E('div',null,'aut-row');title.append(E('strong',r.name),E('span',r.archived?'آرشیو':r.active?'فعال':'غیرفعال','aut-pill'));card.append(title,E('p',T[r.definition.trigger]+' · نسخه '+r.version+' · '+r.definition.actions.map(a=>A[a.type]).join(' ← ')));
  let actions=E('div',null,'aut-actions');const op=(name,op,confirmText)=>B(name,()=>perform({op,id:r.id},confirmText));
  if(!r.archived)actions.append(B('ویرایش',()=>edit(r)),op(r.active?'توقف':'فعال‌سازی',r.active?'disable':'activate',r.active?'قانون و اجرای در صف متوقف شود؟':'این قانون بعد از رخدادهای جدید طبق تنظیمات اجرا می‌شود. فعال شود؟'),op('آرشیو','archive','قانون آرشیو شود؟'));
+ if(r.archived)actions.append(op('بازیابی از آرشیو','restore_archive','قانون بدون فعال‌سازی بازیابی شود؟'));
  actions.append(op('کپی','copy'));
- let task=select(taskOptions);
- actions.append(task,B('اجرای آزمایشی',async()=>{try{let x=await api({op:'dry',id:r.id,task:task.value||null});status.textContent=(x.matches?'شرط برقرار است: ':'شرط برقرار نیست. ')+x.steps.map(s=>A[s]).join('، ')+'؛ هیچ داده‌ای تغییر نکرد.';if(x.preview){const preview=E('section',null,'aut-preview');for(const item of x.preview){let line=E('div',null,'aut-row');line.append(E('strong',A[item.action]),E('span',item.permitted?'مجاز':'نامجاز'),E('span',item.recipient?'گیرنده: '+(userOptions[item.recipient]||'کاربر مجاز'):''));preview.append(line)}card.querySelector('.aut-preview')?.remove();card.append(preview)}}catch(e){status.textContent=e.message}}));
+ if(r.versions?.length){let ver=select(Object.fromEntries(r.versions.map(v=>[v,'نسخه '+v])),r.version),viewer=E('section',null,'aut-preview');
+ actions.append(ver,B('نمایش نسخه',async()=>{try{let x=await api({op:'version_info',id:r.id,version:Number(ver.value)});viewer.replaceChildren(E('strong','نسخه '+x.version),E('p',T[x.definition.trigger]+' · '+x.definition.actions.map(y=>A[y.type]).join(' ← ')),E('p',x.created_at?new Intl.DateTimeFormat('fa-IR-u-ca-persian',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Tehran'}).format(new Date(x.created_at)):'تاریخ نسخه قدیمی ثبت نشده است'));viewer.append(B('جزئیات نسخه',()=>{let pre=E('pre',JSON.stringify(x.definition,null,2));pre.dir='ltr';viewer.append(pre)}));if(!r.archived&&x.version!==r.version)viewer.append(B('بازگردانی به‌عنوان نسخه جدید',()=>perform({op:'restore_version',id:r.id,version:r.version,selected:x.version},'نسخه جدیدِ غیرفعال ساخته و اجراهای در صف نسخه قبلی لغو شوند؟')));card.append(viewer)}catch(e){status.textContent=e.message}}))}
+
+ let task=select(taskOptions),dryData=()=>({task:task.value||null}),dryControls=task;
+ if(['record.changed','field.changed'].includes(r.definition.trigger)){let sh=select(sheetOptions,r.definition.sheet),rows=E('span'),cols=E('span'),row,fieldId;
+ function fill(){const data=sheetList.find(x=>x.id===sh.value);row=select(Object.fromEntries((data?.rowIds||[]).slice(0,200).map((id,i)=>[id,'رکورد '+(i+1)])));fieldId=select(Object.fromEntries((data?.colIds||[]).map((id,i)=>[id,data.cols[i]])),r.definition.field);if(r.definition.trigger==='field.changed'){fieldId.disabled=true;sh.disabled=true}rows.replaceChildren(row);cols.replaceChildren(fieldId)}
+ fill();sh.onchange=fill;dryControls=E('div',null,'aut-row');dryControls.append(sh,rows,cols,E('small','تا ۲۰۰ رکورد مجاز نخست'));dryData=()=>({record:{sheet:sh.value,row:row.value,field:fieldId.value}})
+ }
+ actions.append(dryControls,B('اجرای آزمایشی',async()=>{try{let x=await api({op:'dry',id:r.id,...dryData()});status.textContent=(x.matches?'شرط برقرار است: ':'شرط برقرار نیست. ')+x.steps.map(s=>A[s]).join('، ')+'؛ هیچ داده‌ای تغییر نکرد.';if(x.preview){const preview=E('section',null,'aut-preview');for(const item of x.preview){let line=E('div',null,'aut-row');line.append(E('strong',A[item.action]),E('span',item.permitted?'مجاز':'نامجاز'),E('span',item.recipient?'گیرنده: '+(userOptions[item.recipient]||'کاربر مجاز'):''));preview.append(line)}card.querySelector('.aut-preview')?.remove();card.append(preview)}}catch(e){status.textContent=e.message}}));
  if(r.active&&r.definition.trigger==='manual')actions.append(B('اجرا',()=>perform({op:'manual',id:r.id,task:task.value||null,key:crypto.randomUUID()},'قانون اجرا شود؟')));
  card.append(actions);
  if(r.runs.length){let det=E('details');det.append(E('summary','اجرای اخیر'));for(const run of r.runs){let row=E('div',null,'aut-row');row.append(E('span',S[run.status]+' · مرحله '+run.cursor+(run.error?' · '+(run.error==='permission_revoked'?'دسترسی لغو شد':'خطای عملیات'):'')));if(run.status==='approval')row.append(B('تأیید',()=>perform({op:'approve',id:r.id,run:run.id},'مرحله بعدی اجرا شود؟')),B('رد',()=>perform({op:'reject',id:r.id,run:run.id},'اجرا لغو شود؟')));if(run.status==='failed')row.append(B('تلاش مجدد',()=>perform({op:'retry',id:r.id,run:run.id},'از مرحله ناموفق دوباره تلاش شود؟')));det.append(row)}card.append(det)}main.append(card)}
  }
  function edit(r=null){
   let def=r?.definition||{trigger:'task.completed',condition:{},actions:[{type:'task.create',title:''}]};
-  if(def.actions.some(a=>a.type==='branch'||a.type==='task.patch'&&Object.keys(a.patch).length>1||a.type==='record.create'&&Object.keys(a.values).length>1||a.type==='notification'&&a.urgent||a.type==='document.create'&&!a.template.startsWith('builtin-')||a.type==='relation.create'&&(!refs.some(x=>x.kind===a.source.kind&&x.id===a.source.id)||!refs.some(x=>x.kind===a.target.kind&&x.id===a.target.id)))||Object.keys(def.condition||{}).some(k=>!['and','or'].includes(k))&&Object.keys(def.condition||{}).length){status.textContent='این قانون پیشرفته در سازنده ساده قابل ویرایش نیست.';return}
+  if(def.actions.some(a=>a.type==='task.patch'&&Object.keys(a.patch).length>1||a.type==='record.create'&&Object.keys(a.values).length>1||a.type==='notification'&&a.urgent||a.type==='document.create'&&!a.template.startsWith('builtin-')||a.type==='relation.create'&&(!refs.some(x=>x.kind===a.source.kind&&x.id===a.source.id)||!refs.some(x=>x.kind===a.target.kind&&x.id===a.target.id)))){status.textContent='این قانون پیشرفته در سازنده ساده قابل ویرایش نیست.';return}
   main.replaceChildren();let frm=E('form',null,'aut-form'),name=input(r?.name||''),desc=input(r?.description||''),trigger=select(Object.fromEntries(Object.entries(T).filter(([k])=>k!=='task.complete')),def.trigger),conds=E('section'),acts=E('section');
   name.required=true;name.maxLength=120;desc.maxLength=500;
   let trigSettings=E('section'),readTrigger=()=>({});
 function triggerExtra(v={}){
  trigSettings.replaceChildren();readTrigger=()=>({});
  if(trigger.value==='schedule'){
- let hour=input(v.schedule?.hour??9,'number'),minute=input(v.schedule?.minute??0,'number'),kind=select({daily:'هر روز',week:'روزهای انتخابی',monthly:'پایان ماه شمسی',workday:'روز کاری'},v.schedule?.monthly_end?'monthly':v.schedule?.workday?'workday':v.schedule?.days?.length===7?'daily':'week'),days=E('div'),checked=[];hour.min=0;hour.max=23;minute.min=0;minute.max=59;
+ let hour=input(v.schedule?.hour??9,'number'),minute=input(v.schedule?.minute??0,'number'),kind=select({daily:'هر روز',week:'روزهای انتخابی',monthly:'پایان ماه شمسی',monthly_day:'روز مشخص ماه شمسی',interval:'هر چند روز',workday:'روز کاری'},v.schedule?.monthly_end?'monthly':v.schedule?.month_day?'monthly_day':v.schedule?.interval_days?'interval':v.schedule?.workday?'workday':v.schedule?.days?.length===7?'daily':'week'),days=E('div'),checked=[];hour.min=0;hour.max=23;minute.min=0;minute.max=59;
  for(const [i,t] of ['دوشنبه','سه شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه','یکشنبه'].entries()){let x=input('','checkbox');x.checked=(v.schedule?.days||[0,1,2,3,4,5,6]).includes(i);days.append(field(t,x));checked.push(x)}
- trigSettings.append(field('تکرار',kind),field('ساعت تهران',hour),field('دقیقه',minute),days);
- readTrigger=()=>({schedule:{hour:Number(hour.value),minute:Number(minute.value),days:kind.value==='week'?checked.flatMap((x,i)=>x.checked?[i]:[]):[0,1,2,3,4,5,6],monthly_end:kind.value==='monthly',workday:kind.value==='workday'}})
+ let extra=E('div'),dayNum=input(v.schedule?.month_day||15,'number'),interval=input(v.schedule?.interval_days||3,'number'),anchor=input(v.schedule?.anchor||new Date().toISOString().slice(0,10),'date'),clamp=input('','checkbox');dayNum.min=1;dayNum.max=31;interval.min=1;interval.max=366;clamp.checked=!!v.schedule?.clamp;
+ function extraShow(){extra.replaceChildren();if(kind.value==='monthly_day')extra.append(field('روز ماه شمسی',dayNum),field('اگر ماه کوتاه است در آخر ماه اجرا شود',clamp));if(kind.value==='interval')extra.append(field('هر چند روز',interval),field('تاریخ شروع میلادی',anchor));days.hidden=kind.value!=='week'}
+ kind.onchange=extraShow;extraShow();trigSettings.append(field('تکرار',kind),field('ساعت تهران',hour),field('دقیقه',minute),days,extra);
+ readTrigger=()=>({schedule:{hour:Number(hour.value),minute:Number(minute.value),days:kind.value==='week'?checked.flatMap((x,i)=>x.checked?[i]:[]):[0,1,2,3,4,5,6],monthly_end:kind.value==='monthly',workday:kind.value==='workday',...(kind.value==='monthly_day'?{month_day:Number(dayNum.value),clamp:clamp.checked}:kind.value==='interval'?{interval_days:Number(interval.value),anchor:anchor.value}:{})}})
  }else if(trigger.value==='task.due'){
  let days=input(v.days_before??2,'number');days.min=0;days.max=30;trigSettings.append(field('روز پیش از موعد',days));readTrigger=()=>({days_before:Number(days.value)})
  }else if(trigger.value==='field.changed'){
@@ -56,18 +66,35 @@ function triggerExtra(v={}){
  }}
  trigger.onchange=()=>triggerExtra();triggerExtra(def);
  let logic=select({and:'همه شروط (AND)',or:'حداقل یک شرط (OR)'},def.condition?.or?'or':'and');
- frm.append(field('نام قانون',name),field('توضیح',desc),field('وقتی…',trigger),trigSettings,field('نوع شرط',logic),conds);
+ frm.append(field('نام قانون',name),field('توضیح',desc),field('وقتی…',trigger),trigSettings,conds);
   let rows=[],arows=[];
-  function addCond(p={}){
-   let row=E('div',null,'aut-form-row'),f=select({state:'وضعیت',level:'اولویت',has_doc:'سند دارد',uid:'مسئول'},p.field||'state'),op=select({eq:'برابر',ne:'نابرابر'},p.op||'eq'),val=E('span');
-   const values=()=>({state:{0:'برای انجام',1:'در حال انجام',2:'انجام شده'},level:{0:'عادی',1:'مهم',2:'فوری'},has_doc:{true:'بله',false:'خیر'},uid:Object.fromEntries(userList.map(x=>[x.id,x.name]))})[f.value];
-   let v;function refresh(initial){v=select(values(),initial);val.replaceChildren(v)}refresh(p.value);f.onchange=()=>refresh();
-   let data=()=>({field:f.value,op:op.value,value:f.value==='has_doc'?v.value==='true':Number(v.value)});rows.push(data);row.append(f,op,val,B('حذف',()=>{rows=rows.filter(x=>x!==data);row.remove()}));conds.append(row)
+  function predicateEditor(obj={}){
+   let row=E('div',null,'aut-form-row'),f=select({state:'وضعیت',level:'اولویت',has_doc:'سند دارد',uid:'مسئول',due:'موعد', 'record.text':'مقدار متنی فیلد','record.number':'مقدار عددی فیلد','record.date':'مقدار تاریخ فیلد','record.bool':'مقدار بله/خیر فیلد'},obj.field||'state'),ops=E('span'),box=E('div'),op,read=()=>null;
+   const fieldType=()=>({state:'enum',level:'enum',uid:'uid',has_doc:'bool','record.bool':'bool',due:'date','record.date':'date','record.number':'decimal','record.text':'text'})[f.value];
+   function valInput(v){const type=fieldType();let x;if(type==='enum'){x=select(f.value==='state'?{'':'نامشخص',0:'برای انجام',1:'در حال انجام',2:'انجام شده'}:{'':'نامشخص',0:'عادی',1:'مهم',2:'فوری'},v==null?'':v);return [x,()=>x.value===''?null:Number(x.value)]}
+    if(type==='uid'){x=select(userOptions,v==null?'':v);return [x,()=>x.value===''?null:Number(x.value)]}
+    if(type==='bool'){x=select({true:'بله',false:'خیر','':'نامشخص'},v==null?'':v);return [x,()=>x.value===''?null:x.value==='true']}
+    x=input(v??'',type==='date'?'date':'text');if(type==='decimal')x.inputMode='decimal';return [x,()=>x.value===''&&type!=='text'?null:x.value]
+   }
+   function values(v={}){box.replaceChildren();let operation=op.value;read=()=>({field:f.value,op:operation});if(['empty','present'].includes(operation))return;
+    const [x,xv]=valInput(v.value);box.append(field('مقدار',x));read=()=>({field:f.value,op:operation,value:xv()});
+    if(operation==='changed'){const [old,ov]=valInput(v.old);box.prepend(field('مقدار قبلی',old));read=()=>({field:f.value,op:operation,value:xv(),old:ov()})}
+    if(operation==='range'){const [upper,uv]=valInput(v.upper);box.append(field('تا',upper));read=()=>({field:f.value,op:operation,value:xv(),upper:uv()})}
+   }
+   function opList(v={}){const type=fieldType();let options={eq:'برابر',ne:'نابرابر',empty:'خالی',present:'دارای مقدار',changed:'تغییر از/به'};if(['enum','uid','date','decimal'].includes(type))Object.assign(options,{gt:'بزرگ‌تر / بعد از',ge:'بزرگ‌تر یا برابر',lt:'کوچک‌تر / قبل از',le:'کوچک‌تر یا برابر',range:'در بازه'});if(type==='text')Object.assign(options,{contains:'شامل',starts_with:'شروع با'});
+    op=select(options,v.op||'eq');ops.replaceChildren(op);op.onchange=()=>values();values(v)
+   }
+   opList(obj);f.onchange=()=>opList();row.append(f,ops,box);return {node:row,get:()=>read()}
   }
-  if(def.condition?.and||def.condition?.or)for(const p of (def.condition.and||def.condition.or)){if(p.and||p.or||!['eq','ne'].includes(p.op)){status.textContent='شرط پیشرفته قابل ویرایش نیست.';draw();return}addCond(p)}
-  frm.append(B('افزودن شرط',()=>addCond()),E('h3','سپس مراحل زیر اجرا شوند'),acts);
+  function groupEditor(obj={},depth=0){
+   const container=E('div',null,'aut-condition-group'),kind=select({and:'همه (AND)',or:'حداقل یکی (OR)'},obj.or?'or':'and'),items=E('div');let children=[];
+   function add(c={}){let item=c.and||c.or?groupEditor(c,depth+1):predicateEditor(c),wrap=E('div',null,'aut-condition-item');children.push(item);wrap.append(item.node,B('حذف',()=>{children=children.filter(x=>x!==item);wrap.remove()}));items.append(wrap)}
+   (obj.and||obj.or||[]).forEach(add);container.append(kind,items,B('افزودن شرط',()=>add()));if(depth<3)container.append(B('افزودن گروه',()=>add({and:[]})));return {node:container,get:()=>children.length?{[kind.value]:children.map(x=>x.get())}:{}}
+  }
+  let ruleConditions=groupEditor(def.condition?.and||def.condition?.or?def.condition:Object.keys(def.condition||{}).length?{and:[def.condition]}:{and:[]});conds.append(ruleConditions.node);
+  frm.append(E('h3','سپس مراحل زیر اجرا شوند'),acts);
   function addAction(a={}){
-   let row=E('div',null,'aut-form-row'),ty=select(Object.fromEntries(Object.entries(A).filter(([k])=>k!=='branch')),a.type||'task.create'),fields=E('div'),read;
+   let row=E('div',null,'aut-form-row'),ty=select(Object.fromEntries(Object.entries(A)),a.type||'task.create'),fields=E('div'),read;
    function refresh(initial={}){fields.replaceChildren();
     if(['task.create','task.subtask'].includes(ty.value)){let title=input(initial.title||''),uid=select(userOptions,initial.uid);title.placeholder='عنوان وظیفه جدید';title.required=true;fields.append(title,uid);read=()=>({type:ty.value,title:title.value,uid:uid.value?Number(uid.value):null})}
     else if(ty.value==='task.patch'){let patch=select({state:'وضعیت',level:'اولویت',uid:'مسئول'},Object.keys(initial.patch||{})[0]),v=E('span'),val;let update=(x)=>{val=select(patch.value==='uid'?userOptions:patch.value==='state'?{0:'برای انجام',1:'در حال انجام',2:'انجام شده'}:{0:'عادی',1:'مهم',2:'فوری'},x);v.replaceChildren(val)};update(initial.patch?.[patch.value]);patch.onchange=()=>update();fields.append(patch,v);read=()=>({type:ty.value,patch:{[patch.value]:val.value===''?null:Number(val.value)}})}
@@ -85,6 +112,9 @@ function triggerExtra(v={}){
      if(source.selectedIndex<0)source.selectedIndex=0;if(target.selectedIndex<0)target.selectedIndex=Math.min(1,refs.length-1);
      let ref=x=>{const r=refs[Number(x.value)];return {kind:r.kind,id:r.id}};fields.append(relation,source,target);read=()=>({type:ty.value,relation_type:relation.value,source:ref(source),target:ref(target)})
     }
+    else if(ty.value==='branch'){
+     const group=groupEditor(initial.condition?.and||initial.condition?.or?initial.condition:Object.keys(initial.condition||{}).length?{and:[initial.condition]}:{and:[]});let skip=input(initial.skip||1,'number');skip.min=1;skip.max=15;fields.append(group.node,field('اگر شرط برقرار نبود، چند مرحله بعدی رد شود؟',skip));read=()=>({type:'branch',condition:group.get(),skip:Number(skip.value)})
+    }
     else if(ty.value==='wait'){let sec=input(initial.seconds||60,'number');sec.min=1;sec.max=604800;fields.append(field('مدت انتظار (ثانیه)',sec));read=()=>({type:ty.value,seconds:Number(sec.value)})}
     else{fields.append(E('span','منتظر تأیید مالک قانون'));read=()=>({type:ty.value})}
    }
@@ -92,7 +122,7 @@ function triggerExtra(v={}){
   }
   def.actions.forEach(addAction);frm.append(B('افزودن مرحله',()=>addAction()),B('انصراف',draw));
   let submit=E('button','ذخیره پیش‌نویس','primary');submit.type='submit';frm.append(submit);
-  frm.onsubmit=async e=>{e.preventDefault();await perform({op:'save',id:r?.id,version:r?.version,project:Number(pid),name:name.value,description:desc.value,definition:{trigger:trigger.value,...readTrigger(),condition:rows.length?{[logic.value]:rows.map(f=>f())}:{},actions:arows.map(f=>f())}})};
+  frm.onsubmit=async e=>{e.preventDefault();await perform({op:'save',id:r?.id,version:r?.version,project:Number(pid),name:name.value,description:desc.value,definition:{trigger:trigger.value,...readTrigger(),condition:ruleConditions.get(),actions:arows.map(f=>f())}})};
   main.append(frm)
  }
  load();

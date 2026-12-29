@@ -20,6 +20,8 @@ def ensure(c):
      archived boolean NOT NULL DEFAULT false,changed_at timestamptz NOT NULL DEFAULT clock_timestamp());
     CREATE TABLE IF NOT EXISTS aut_versions(rule text REFERENCES aut_rules(id),version int,definition jsonb NOT NULL,
       PRIMARY KEY(rule,version));
+    ALTER TABLE aut_versions ADD COLUMN IF NOT EXISTS created_at timestamptz;
+    ALTER TABLE aut_versions ADD COLUMN IF NOT EXISTS created_by integer;
     CREATE TABLE IF NOT EXISTS aut_runs(id text PRIMARY KEY, rule text NOT NULL,version int NOT NULL,event text NOT NULL,
       task text,chain jsonb NOT NULL DEFAULT '[]',snapshot jsonb NOT NULL DEFAULT '{}',status text NOT NULL DEFAULT 'queued',
       cursor int NOT NULL DEFAULT 0,attempt int NOT NULL DEFAULT 0,due timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -51,43 +53,14 @@ def getrule(c,u,rid):
 def text(v,n):
     req(isinstance(v,str) and 0<len(v.strip())<=n)
     return v.strip()
-def condition(v,depth=0,counter=None):
-    if counter is None:counter=[0]
-    counter[0]+=1;req(counter[0]<=64 and depth<=4 and isinstance(v,dict))
-    if not v:return
-    if set(v)=={'and'} or set(v)=={'or'}:
-        items=next(iter(v.values()));req(isinstance(items,list) and 0<len(items)<=16)
-        for a in items:condition(a,depth+1,counter)
-        return
-    req(set(v)<={'field','op','value','old','upper'} and v.get('field') in FIELDS and v.get('op') in OPS)
-    op=v['op'];typ=FIELDS[v['field']]
-    if op in ('eq','ne','lt','gt','changed','range'):req(type(v.get('value')) is typ)
-    if typ is str and v.get('value') is not None:req(datetime.date.fromisoformat(v['value']).isoformat()==v['value'])
-    if op in ('lt','gt','range'):req(typ in (int,str))
-    if op=='range':
-        req(type(v.get('upper')) is typ and v['upper']>=v['value'])
-        if typ is str:req(datetime.date.fromisoformat(v['upper']).isoformat()==v['upper'])
-    if op=='changed':req(type(v.get('old')) is typ)
-    if op=='changed' and typ is str:req(datetime.date.fromisoformat(v['old']).isoformat()==v['old'])
-    req(op!='contains')
-def evaluate(v,before,after):
-    if not v:return True
-    if 'and' in v:return all(evaluate(x,before,after) for x in v['and'])
-    if 'or' in v:return any(evaluate(x,before,after) for x in v['or'])
-    if v['field'] not in after:return False
-    x=after.get(v['field']);y=v.get('value');op=v['op']
-    if op=='eq':return x==y
-    if op=='ne':return x!=y
-    if op=='empty':return x is None
-    if op=='present':return x is not None
-    if op=='gt':return x is not None and x>y
-    if op=='range':return x is not None and y<=x<=v['upper']
-    if op=='lt':return x is not None and x<y
-    return before.get(v['field'])==v.get('old') and x==y and x!=v.get('old')
+from automation_conditions import condition,evaluate
+import automation_conditions as condcore
+import automation_schedule as schedulecore
 def validate(d):
     req(isinstance(d,dict) and set(d)<={'trigger','condition','actions','schedule','field','sheet','days_before'})
     req(d.get('trigger') in TRIGGERS)
     condition(d.get('condition',{}))
+    allfields=condcore.fields(d.get('condition',{}))
     acts=d.get('actions');req(isinstance(acts,list) and 0<len(acts)<=16)
     for i,a in enumerate(acts):
         req(isinstance(a,dict) and a.get('type') in ACTIONS)
@@ -105,12 +78,11 @@ def validate(d):
         elif t=='approval':req(set(a)=={'type'})
         elif t=='branch':
             req(set(a)=={'type','condition','skip'} and type(a['skip']) is int and 1<=a['skip']<=len(acts)-i-1)
-            condition(a['condition'])
+            condition(a['condition']);allfields|=condcore.fields(a['condition'])
+    if any(f.startswith('record.') for f in allfields):req(d['trigger'] in ('record.changed','field.changed'))
     if d['trigger']=='schedule':
         req(not any(a['type']=='task.patch' for a in acts))
-        s=d.get('schedule');req(isinstance(s,dict) and set(s)<={'hour','minute','days','monthly_end','workday'} and {'hour','minute','days'}<=set(s) and type(s.get('monthly_end',False)) is bool and type(s.get('workday',False)) is bool)
-        req(type(s['hour']) is int and 0<=s['hour']<24 and type(s['minute']) is int and 0<=s['minute']<60)
-        req(isinstance(s['days'],list) and 0<len(s['days'])<=7 and all(type(i) is int and 0<=i<=6 for i in s['days']))
+        schedulecore.validate(d.get('schedule'))
     else:req('schedule' not in d)
     if d['trigger']=='field.changed':adapters.ident(d.get('field'));adapters.ident(d.get('sheet'))
     else:req('field' not in d and 'sheet' not in d)
@@ -131,7 +103,8 @@ def save(c,u,d,rid=None):
         req(c.execute('SELECT count(*) n FROM aut_rules WHERE owner=%s',(u['id'],)).fetchone()['n']<100)
         rid=uuid.uuid4().hex;version=1
         c.execute('INSERT INTO aut_rules(id,owner,project,name,description) VALUES(%s,%s,%s,%s,%s)',(rid,u['id'],d['project'],name,description))
-    c.execute('INSERT INTO aut_versions VALUES(%s,%s,%s)',(rid,version,Jsonb(v)))
+    c.execute('INSERT INTO aut_versions(rule,version,definition,created_at,created_by) VALUES(%s,%s,%s,clock_timestamp(),%s)',(rid,version,Jsonb(v),u['id']))
+    if version>1:c.execute("UPDATE aut_runs SET status='cancelled',finished_at=clock_timestamp(),error='version_changed' WHERE rule=%s AND version<>%s AND status IN ('queued','retry','approval')",(rid,version))
     return {'id':rid,'version':version}
 def snapshot(t):
     return {'state':t.get('state'),'level':t.get('level'),'uid':t.get('uid'),'has_doc':bool(t.get('doc')),'due':t.get('due') or None}
@@ -221,6 +194,12 @@ def step(c):
                 if not current or str(current.get('project'))!=str(r['project']):raise PermissionError()
             else:current=None
             adapters.subject_allowed(c,u,r['project'],r['subject_kind'],r['subject_id'],r['subject_scope'],r['field'])
+            wanted=condcore.fields(d.get('condition',{}))
+            for a in acts:
+                if a['type']=='branch':wanted|=condcore.fields(a['condition'])
+            if any(k.startswith('record.') for k in wanted):
+                bef, aft=condcore.record_context(c,u,r,wanted)
+                snap={'before':{**snap['before'],**bef},'after':{**snap['after'],**aft}}
             if i==0 and not evaluate(d.get('condition',{}),snap['before'],snap['after']):
                 run_record(c,r,'skipped');return True
             if i>=len(acts):
@@ -282,11 +261,18 @@ def apply_task(c,u,r,act,current):
         tasks.transition(c,u,[current],[new],channel='automation')
 def control(c,u,rid,op,body):
     r=getrule(c,u,rid)
-    if op=='activate':
+    if op=='restore_archive':
+        req(r['archived']);set_active(c,u,rid,False,False)
+    elif op=='activate':
         if r['archived']:raise ValueError()
         set_active(c,u,rid,True)
     elif op=='disable':set_active(c,u,rid,False)
     elif op=='archive':set_active(c,u,rid,False,True)
+    elif op=='version_info':return version_info(c,u,rid,body.get('version'))
+    elif op=='restore_version':
+        selected=version_info(c,u,rid,body.get('selected'))
+        req(type(body.get('version')) is int and body['version']==r['version'])
+        return save(c,u,{'name':r['name'],'description':r['description'],'project':r['project'],'version':r['version'],'definition':selected['definition']},rid)
     elif op=='copy':return save(c,u,{'name':r['name'][:110]+' (copy)','description':r['description'],'project':r['project'],'definition':define(c,r)})
     elif op=='manual':
         req(r['active'] and not r['archived'] and define(c,r)['trigger']=='manual')
@@ -314,12 +300,8 @@ def scheduler(c,now=None):
     now=now or datetime.datetime.now(ZoneInfo('Asia/Tehran'))
     now=now.astimezone(ZoneInfo('Asia/Tehran'))
     for r in c.execute("""SELECT a.* FROM aut_rules a JOIN aut_versions b ON b.rule=a.id AND b.version=a.version WHERE a.active AND NOT a.archived AND b.definition->>'trigger'='schedule'"""):
-        s=define(c,r)['schedule']
-        if s.get('monthly_end') and not adapters.jalali_month_end(now):continue
-        if s.get('workday') and not adapters.workday(c,now.date()):continue
-        if now.weekday() not in s['days'] or (now.hour,now.minute)<(s['hour'],s['minute']):continue
-        if r['changed_at'].astimezone(ZoneInfo('Asia/Tehran'))>now.replace(hour=s['hour'],minute=s['minute'],second=0,microsecond=0):continue
-        enqueue(c,r,'slot:'+now.date().isoformat())
+        slot=schedulecore.slot(c,define(c,r)['schedule'],now,r['changed_at'])
+        if slot:enqueue(c,r,slot)
     due_late(c,now)
 def worker(connect):
     while True:
@@ -359,7 +341,7 @@ def due_late(c,now):
         for t in c.execute("""SELECT e.payload,t.id,t.due FROM task_index t JOIN entities e ON e.kind='tasks' AND e.id=t.id
           WHERE t.project=%s AND t.status<>2 AND t.due=%s ORDER BY t.id LIMIT 1000""",(r['project'],target)):
             enqueue(c,r,'due:'+t['id']+':'+t['due'].isoformat(),t['id'],after=snapshot(t['payload']))
-def detailed_dry(c,u,rid,t=None):
+def detailed_dry(c,u,rid,t=None,record=None):
     import task_assignment as assignment
     r=getrule(c,u,rid);d=define(c,r);current=None;snap={}
     if t:
@@ -367,6 +349,18 @@ def detailed_dry(c,u,rid,t=None):
         current=store.one(c,'tasks',t)
         if not current or str(current.get('project'))!=str(r['project']):raise PermissionError()
         snap=snapshot(current)
+    if record:
+        req(d['trigger'] in ('record.changed','field.changed') and t is None and isinstance(record,dict) and set(record)=={'sheet','row','field'})
+        sid=adapters.ident(record['sheet']);row=adapters.ident(record['row']);fid=adapters.ident(record['field'])
+        if d['trigger']=='field.changed':req(sid==d['sheet'] and fid==d['field'])
+        adapters.resolve(c,u,{'kind':'record','id':row,'scope':sid},r['project'])
+        if not ua.allowed(c,u,'column',fid,action='view',project=r['project'],sheet=sid,base_allowed=True):raise PermissionError()
+        import workbook
+        f=next((x for x in workbook.defs(c,sid) if x['id']==fid),None);req(f is not None)
+        v=c.execute('SELECT r.cells->>(f.ordinal-1) value FROM sheet_records r JOIN sheet_fields f USING(sheet) WHERE r.sheet=%s AND r.row_key=%s AND f.field_key=%s',(sid,row,fid)).fetchone()
+        req(v is not None)
+        typ=condcore.field_kind(f['type'])
+        if typ:snap[typ]=condcore.cast_cell(typ,v['value'])
     match=evaluate(d.get('condition',{}),{},snap)
     details=[];i=0
     while i<len(d['actions']) and match:
@@ -394,4 +388,10 @@ def detailed_dry(c,u,rid,t=None):
             item['permitted']=True
         except (ValueError,PermissionError,KeyError):item={'action':typ,'index':i,'permitted':False}
         details.append(item);i+=1
-    return {'matches':match,'task':t,'steps':[x['action'] for x in details],'preview':details,'note':'Current snapshot only; no effects applied'}
+    return {'matches':match,'task':t,'record':record,'steps':[x['action'] for x in details],'preview':details,'note':'Current snapshot only; no effects applied'}
+
+def version_info(c,u,rid,v):
+    r=getrule(c,u,rid);req(type(v) is int and 1<=v<=r['version'])
+    row=c.execute('SELECT version,definition,created_at FROM aut_versions WHERE rule=%s AND version=%s',(rid,v)).fetchone()
+    req(row is not None)
+    return dict(version=row['version'],definition=row['definition'],created_at=row['created_at'] and row['created_at'].isoformat())
