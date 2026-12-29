@@ -31,7 +31,7 @@ const writable=s=>s.opts.write&&s.data?.canWrite!==false;
 const deletable=s=>s.opts.del&&s.data?.canDelete!==false;
 const canEdit=(s,f)=>writable(s)&&!READONLY.has(f.type)&&!f.settings?.readonly;
 function query(s,offset=s.offset,limit=s.limit){
- let x=new URLSearchParams({id:s.id,offset:String(offset),limit:String(limit),q:s.q,filters:JSON.stringify(s.filters),sort:JSON.stringify(s.sort),groups:JSON.stringify(s.groups)});
+ let x=new URLSearchParams({id:s.id,offset:String(offset),limit:String(limit),q:s.q,filters:JSON.stringify(wbCalendarFilters(s)),sort:JSON.stringify(s.sort),groups:JSON.stringify(s.groups)});
  if(s.view)x.set('view',s.view);return '/workbook?'+x;
 }
 const fields=s=>s.data?.fields||[];
@@ -48,7 +48,7 @@ async function load(s,{preserve=false}={}){
  const serial=++s.serial;if(!preserve&&!s.data)render(s);
  message(s,'در حال بارگذاری…');
  try{
-  let d=await s.opts.api(query(s));
+  let d=await s.opts.api(query(s));if(d?.error)throw Error(d.error);
   if(!current(s)||serial!==s.serial)return;
   const key=query(s);if(key!==s.lastQuery){s.lastQuery=key;s.windowStart=0;s.resetScroll=true}
   s.data={...d,fields:[...(d.fields||[])].sort((a,b)=>(a.ordinal??0)-(b.ordinal??0)),rows:d.rows||[],views:d.views||[],total:Number(d.total)||0};
@@ -166,9 +166,9 @@ function display(s,f,value){
 }
 const cfg=s=>s.config||{};
 function getView(s){return s.data?.views?.find(x=>String(x.id)===String(s.view))}
-function selectedConfig(s){return {...s.config,filters:s.filters,sort:s.sort,groups:s.groups}}
+function selectedConfig(s){return {...s.config,q:s.q,filters:s.filters,sort:s.sort,groups:s.groups}}
 function setView(s,id){
- s.view=id;s.offset=0;s.focus=s.anchor=null;
+ s.view=id;s.offset=0;s.focus=s.anchor=null;s.calCursor=wbTodayISO();s.calMode='month';
  const v=getView(s);s.config=structuredClone(v?.config||{});s.filters=s.config.filters||{op:'and',conditions:[]};s.sort=s.config.sort||[];s.groups=s.config.groups||[];s.q=s.config.q||'';s.collapsed.clear();load(s);
 }
 function toolbar(s){
@@ -179,7 +179,7 @@ function shown(s,r,f){if(FILES.has(f.type))return val(s,r,f);const d=r?.display?
 function conditionStyle(s,r,f){
  for(const rule of (s.config.colors||[])){
   if(rule.target&&rule.target!==f.id)continue;const rf=fieldBy(s,rule.field);if(!rf)continue;
-  const x=val(s,r,rf),y=String(rule.value??'');if(rule.op==='eq'?x===y:rule.op==='contains'?x.includes(y):rule.op==='empty'?!x:rule.op==='gt'?Number(x)>Number(y):rule.op==='lt'?Number(x)<Number(y):false){const c=['red','green','amber','accent'].includes(rule.color)?rule.color:'accent';return 'wb-color-'+c}
+  const x=val(s,r,rf),y=String(rule.value??'');const cmp=(x!==''&&y!==''&&Number.isFinite(Number(x))&&Number.isFinite(Number(y)))?Number(x)-Number(y):NaN;if(rule.op==='eq'?x===y:rule.op==='ne'?x!==y:rule.op==='contains'?!!y&&x.includes(y):rule.op==='empty'?(!x||x==='[]'):rule.op==='not_empty'?(!!x&&x!=='[]'):rule.op==='gt'?cmp>0:rule.op==='gte'?cmp>=0:rule.op==='lt'?cmp<0:rule.op==='lte'?cmp<=0:false){const c=['red','green','amber','accent'].includes(rule.color)?rule.color:'accent';return 'wb-color-'+c}
  }
  return '';
 }
@@ -248,16 +248,51 @@ function applyFormRules(s){
  }
  $$('[data-form-field]',form).forEach(label=>{const show=visible(label.dataset.formField);label.hidden=!show;$$('input,textarea,select',label).forEach(x=>x.disabled=!show)});
 }
+function wbDay(d) { return new Date(Date.parse(d+'T12:00:00Z')); }
+const wbISO=d=>d.toISOString().slice(0,10);
+const wbShift=(d,n)=>wbISO(new Date(wbDay(d).getTime()+n*86400000));
+const wbToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(x=>['year','month','day'].includes(x.type)).reduce((o,x)=>(o[x.type]=x.value,o),{}); 
+function wbTodayISO(){const d=wbToday();return d.year+'-'+d.month+'-'+d.day;}
+const wbJ=new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'UTC',year:'numeric',month:'numeric',day:'numeric'});
+const wbParts=d=>Object.fromEntries(wbJ.formatToParts(wbDay(d)).filter(x=>['year','month','day'].includes(x.type)).map(x=>[x.type,+x.value]));
+const wbLabel=(d,full=false)=>new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'UTC',year:full?'numeric':undefined,month:'long',day:'numeric'}).format(wbDay(d));
+function wbRange(s){
+ const cursor=s.calCursor||wbTodayISO(),mode=s.calMode||'month';let start=cursor,end;
+ if(mode==='undated')return {start:null,end:null};
+ if(mode==='week'){start=wbShift(cursor,-((wbDay(cursor).getUTCDay()+1)%7));end=wbShift(start,7);}
+ else {start=wbShift(cursor,1-wbParts(cursor).day);end=wbShift(start,29);while(wbParts(end).month===wbParts(start).month)end=wbShift(end,1);}
+ return {start,end};
+}
+function wbCalField(s){const ff=visibleFields(s),k=s.config.groupField;return k?ff.find(f=>f.id===k&&['date','datetime'].includes(f.type)):ff.find(f=>['date','datetime'].includes(f.type));}
+function wbTehranBoundary(d){const utc=Date.parse(d+'T00:00:00Z'),fmt=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Tehran',timeZoneName:'longOffset'});const off=fmt.formatToParts(new Date(utc)).find(x=>x.type==='timeZoneName')?.value.match(/([+-])(\d\d):(\d\d)/);return d+'T00:00:00'+(off?off[1]+off[2]+':'+off[3]:'+03:30');}
+function wbCalendarFilters(s){const f=wbCalField(s);if(getView(s)?.kind!=='calendar'||!f)return s.filters;const {start,end}=wbRange(s);const rule=(op,value)=>({field:f.id,op,...(value===undefined?{}:{value})});const date=x=>f.type==='datetime'?wbTehranBoundary(x):x;
+ return {op:'and',conditions:[s.filters,...(start?[rule('gte',date(start)),rule('lt',date(end))]:[rule('empty')])]};
+}
+function wbCard(s,r,ff){
+ const title=ff.find(f=>f.id===s.config.cardTitle)||ff[0],image=ff.find(f=>f.id===s.config.cardImage&&f.type==='image'),detail=Array.isArray(s.config.cardFields)?s.config.cardFields.map(id=>ff.find(f=>f.id===id)).filter(Boolean):ff.filter(f=>f!==title&&f!==image).slice(0,4);
+ return '<article class="wb-advanced-card"><button type="button" class="wb-card-open" data-wb="record" data-r="'+e(r.id)+'"><strong dir="auto">'+(title?e(shown(s,r,title)||'رکورد بدون عنوان'):'رکورد')+'</strong></button>'+(image?'<div class="wb-card-media">'+fileObjects(val(s,r,image)).filter(x=>/^image\//.test(x.mime)).slice(0,1).map(file=>'<img alt="'+e(file.name||'')+'" loading="lazy" src="/workbook-file?id='+encodeURIComponent(s.id)+'&file='+encodeURIComponent(file.id)+'">').join('')+'</div>':'')+detail.filter(f=>f!==title&&f!==image).map(f=>'<div class="wb-card-detail '+conditionStyle(s,r,f)+'"><small>'+e(f.label)+'</small>'+display(s,f,shown(s,r,f))+'</div>').join('')+'</article>';
+}
+function wbLaneOptions(s,f){if(f.type==='single_select')return [['','بدون مقدار'],...options(f)];if(f.type==='checkbox')return [['','بدون مقدار'],['true','انجام شد'],['false','انجام نشده']];if(f.type==='user')return [['','بدون مقدار'],...(s.opts.people||[]).filter(p=>p.active!==false).map(p=>[String(p.id),p.name])];return [];}
+function wbCalendarHTML(s,ff,rr){
+ const f=wbCalField(s);if(!f)return '<p class="wb-empty">یک ستون تاریخ یا تاریخ و ساعت را در تنظیم نما انتخاب کنید.</p>';
+ const mode=s.calMode||'month',{start,end}=wbRange(s),days=new Map();const key=r=>{let v=val(s,r,f);if(f.type==='datetime'&&v){const d=new Date(v);if(!isNaN(d))return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d).filter(x=>['year','month','day'].includes(x.type)).map(x=>x.value).join('-');}return v.slice(0,10);};
+ rr.forEach(r=>{const k=key(r);if(!days.has(k))days.set(k,[]);days.get(k).push(r)});
+ let ret='<div class="wb-cal-controls">'+btn('calprev','قبلی','chevron',start?'':'disabled')+'<strong>'+e(start?wbLabel(start,true)+' تا '+wbLabel(wbShift(end,-1),true):'بدون تاریخ')+'</strong>'+btn('calnext','بعدی','back',start?'':'disabled')+btn('caltoday','امروز','refresh')+'<select data-change="calmode" aria-label="نمای تقویم">'+opt([['month','ماه'],['week','هفته'],['undated','بدون تاریخ']],mode)+'</select></div>';
+ if(!start)return ret+'<div class="wb-gallery">'+rr.map(r=>wbCard(s,r,ff)).join('')+'</div>';
+ const first=wbShift(start,-((wbDay(start).getUTCDay()+1)%7)),last=wbShift(end,(7-(wbDay(end).getUTCDay()+1)%7)%7);ret+='<div class="wb-cal-grid">'+['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'].map(n=>'<b>'+n+'</b>').join('');
+ for(let d=first;d<last;d=wbShift(d,1)){const recs=days.get(d)||[],out=d<start||d>=end;ret+='<section class="wb-cal-day'+(out?' wb-cal-out':'')+(d===wbTodayISO()?' wb-cal-today':'')+'"><header><b>'+fa(wbParts(d).day)+'</b><small>'+e(wbLabel(d))+'</small></header>'+recs.map(r=>wbCard(s,r,ff)).join('')+'</section>';}
+ return ret+'</div>';
+}
 function renderCards(s,kind){
- const ff=visibleFields(s),rr=rows(s);if(!rr.length)return '<p class="wb-empty">رکوردی برای نمایش وجود ندارد.</p>';
- function card(r){return '<button class="wb-card" data-wb="record" data-r="'+e(r.id)+'"><strong dir="auto">'+e(val(s,r,ff[0])||'رکورد بدون عنوان')+'</strong>'+ff.slice(1,5).map(f=>'<span><small>'+e(f.label)+'</small>'+display(s,f,shown(s,r,f))+'</span>').join('')+'</button>'}
- if(kind==='kanban'||kind==='calendar'){
-  const g=fieldBy(s,s.config.groupField)||(kind==='calendar'?ff.find(f=>f.type==='date'||f.type==='datetime'):ff.find(f=>f.type==='single_select'));
-  if(!g)return '<p class="wb-empty">برای این نما، یک ستون مناسب در تنظیمات نما انتخاب کنید.</p>';
-  const all=new Map();rr.forEach(r=>{let k=val(s,r,g)||'بدون مقدار';if(kind==='calendar')k=k.slice(0,10);if(!all.has(k))all.set(k,[]);all.get(k).push(r)});
-  return '<div class="wb-lanes">'+[...all.entries()].sort((a,b)=>a[0].localeCompare(b[0],'fa')).map(([name,recs])=>'<section><h3>'+e(name)+' <small>'+fa(recs.length)+'</small></h3>'+recs.map(card).join('')+'</section>').join('')+'</div>';
+ const ff=visibleFields(s),rr=rows(s);
+ if(kind==='calendar')return wbCalendarHTML(s,ff,rr);
+ if(kind==='kanban'){
+  const g=s.config.groupField?ff.find(f=>f.id===s.config.groupField):ff.find(f=>f.type==='single_select');if(!g)return '<p class="wb-empty">ستون گروه‌بندی کانبان را در تنظیم نما انتخاب کنید.</p>';
+  const choices=wbLaneOptions(s,g),all=new Map(choices.map(([id,label])=>[String(id),{label,recs:[]}]));
+  rr.forEach(r=>{const k=val(s,r,g);if(!all.has(k))all.set(k,{label:shown(s,r,g)||'بدون مقدار',recs:[]});all.get(k).recs.push(r)});
+  return '<p class="muted wb-view-hint">ستون: '+e(g.label)+' · رکوردهای صفحه جاری'+(choices.length&&canEdit(s,g)?' · انتقال با انتخاب مقصد':' · فقط نمایش')+'</p><div class="wb-lanes">'+[...all.entries()].map(([key,lane])=>'<section class="wb-advanced-lane"><h3>'+e(lane.label)+' <small>'+fa(lane.recs.length)+'</small></h3>'+lane.recs.map(r=>wbCard(s,r,ff)+(choices.length&&canEdit(s,g)?'<select class="wb-lane-move" data-lane-row="'+e(r.id)+'" data-lane-field="'+e(g.id)+'" aria-label="انتقال رکورد">'+opt(choices,key)+'</select>':'')).join('')+'</section>').join('')+'</div>';
  }
- return '<div class="wb-gallery">'+rr.map(card).join('')+'</div>';
+ return rr.length?'<div class="wb-gallery">'+rr.map(r=>wbCard(s,r,ff)).join('')+'</div>':'<p class="wb-empty">رکوردی مطابق فیلتر نیست.</p>';
 }
 function render(s){
  if(!current(s))return;const h=s.h,wasGrid=!!document.activeElement?.closest?.('td[data-r]')&&h.contains(document.activeElement),grid=$('.wb-gridwrap',h),scroll=grid&&!s.resetScroll?[grid.scrollLeft,grid.scrollTop]:null,input=$('[data-change=search]',h),searching=input===document.activeElement,sel=searching?[input.selectionStart,input.selectionEnd]:null;
@@ -385,7 +420,7 @@ function columnsDialog(s){
 async function fieldDialog(s,f=null,duplicating=false){
  if(!writable(s))return;const fields0=fields(s),old=f?.settings||{};
  const d=dialog(s,f&&!duplicating?'تنظیم ستون «'+f.label+'»':duplicating?'کپی ستون':'ستون جدید','<div class="wb-two"><label>نام ستون<input name="label" required maxlength="120" value="'+e(duplicating?f.label+' - کپی':f?.label||'')+'"></label><label>نوع داده<select name="type">'+opt(Object.entries(TYPE),f?.type||'text')+'</select></label></div><label>توضیحات<textarea name="description" rows="2">'+e(old.description||'')+'</textarea></label><div class="wb-type-settings"></div><label>مقدار پیش‌فرض<input name="default" value="'+e(typeof old.default==='object'?JSON.stringify(old.default):old.default??'')+'" dir="auto"></label><div class="wb-inline"><label><input type="checkbox" name="required" '+(old.required?'checked':'')+'> اجباری</label><label><input type="checkbox" name="unique" '+(old.unique?'checked':'')+'> غیرتکراری</label></div><label>موقعیت ستون<select name="position">'+opt(fields0.map((x,i)=>[i+1,'قبل از '+x.label]).concat([[fields0.length+1,'انتهای کاربرگ']]),f&&!duplicating?fields0.indexOf(f)+1:fields0.length+1)+'</select></label><p class="wb-field-preview" role="status"></p>'+foot('بررسی و ذخیره'),async (form,dlg)=>{
-  const fd=new FormData(form),type=fd.get('type'),label=String(fd.get('label')).trim(),settings={...(f?.type===type?old:{}),description:String(fd.get('description')||''),required:fd.has('required'),unique:fd.has('unique')};
+  const fd=new FormData(form),type=fd.get('type'),label=String(fd.get('label')).trim(),settings={...(f?.type===type?old:{}),description:String(fd.get('description')||''),cardTitle:String(fd.get('cardTitle')||''),cardImage:String(fd.get('cardImage')||''),cardFields:fd.getAll('cardFields').map(String),required:fd.has('required'),unique:fd.has('unique')};
   if(fd.has('default')&&fd.get('default')!=='')settings.default=String(fd.get('default'));else delete settings.default;
   for(const name of ['precision','currency','calendar','timezone','formula','target_sheet','cardinality','relation_field','target_field','aggregate','delimiter','prefix','start','on_delete','min','max','max_length'])if(fd.has(name)){let v=fd.get(name);settings[name]=['precision','start','max_length'].includes(name)?Number(v):String(v)}
   if(fd.has('options'))settings.options=String(fd.get('options')).split('\n').map(x=>x.trim()).filter(Boolean).map(label=>{const oldOpt=(old.options||[]).find(x=>(typeof x==='object'?x.label:x)===label);return oldOpt||label});
@@ -438,7 +473,7 @@ async function fieldDialog(s,f=null,duplicating=false){
 }
 function viewDialog(s,copy=false){
  const v=getView(s),c=selectedConfig(s);
- dialog(s,copy?'کپی نما':v?'تنظیم نما':'ساخت نما','<label>نام نما<input name="name" required value="'+e(copy?(v?.name||'جدول')+' - کپی':v?.name||'')+'" maxlength="100"></label><label>نوع نما<select name="kind">'+opt(Object.entries(VIEWS),v?.kind||'grid')+'</select></label><label>ستون مبنا (کانبان / تقویم)<select name="groupField">'+opt([['','خودکار'],...fields(s).map(f=>[f.id,f.label])],c.groupField)+'</select></label><label>توضیحات فرم<textarea name="description" rows="2">'+e(c.description||'')+'</textarea></label><label class="wb-inline"><input type="checkbox" name="shared" '+(!copy&&v?.shared?'checked':'')+'> نمای مشترک با اعضای دارای دسترسی</label><p class="muted">نماهای جدید به‌صورت پیش‌فرض خصوصی‌اند. فیلتر، ترتیب، گروه‌بندی، ستون‌ها و عرض فعلی ذخیره می‌شوند.</p>'+foot('ذخیره نما'),async f=>{const fd=new FormData(f),config={...c,groupField:String(fd.get('groupField')||''),description:String(fd.get('description')||'')};const d=await action(s,'view_save',{...(v&&!copy?{view:v.id}:{}),name:String(fd.get('name')).trim(),kind:String(fd.get('kind')),shared:fd.has('shared'),config});if(d.id||d.view?.id)setView(s,d.id||d.view.id)});
+ dialog(s,copy?'کپی نما':v?'تنظیم نما':'ساخت نما','<label>نام نما<input name="name" required value="'+e(copy?(v?.name||'جدول')+' - کپی':v?.name||'')+'" maxlength="100"></label><label>نوع نما<select name="kind">'+opt(Object.entries(VIEWS),v?.kind||'grid')+'</select></label><label>ستون مبنا (کانبان / تقویم)<select name="groupField">'+opt([['','خودکار'],...fields(s).map(f=>[f.id,f.label])],c.groupField)+'</select></label><label>عنوان کارت<select name="cardTitle">'+opt([['','خودکار'],...fields(s).map(f=>[f.id,f.label])],c.cardTitle)+'</select></label><label>تصویر کارت<select name="cardImage">'+opt([['','بدون تصویر'],...fields(s).filter(f=>f.type==='image').map(f=>[f.id,f.label])],c.cardImage)+'</select></label><label>جزئیات کارت<select name="cardFields" multiple size="4">'+fields(s).map(f=>'<option value="'+e(f.id)+'" '+((c.cardFields||fields(s).slice(1,5).map(x=>x.id)).includes(f.id)?'selected':'')+'>'+e(f.label)+'</option>').join('')+'</select></label><label>توضیحات فرم<textarea name="description" rows="2">'+e(c.description||'')+'</textarea></label><label class="wb-inline"><input type="checkbox" name="shared" '+(!copy&&v?.shared?'checked':'')+'> نمای مشترک با اعضای دارای دسترسی</label><p class="muted">نماهای جدید به‌صورت پیش‌فرض خصوصی‌اند. فیلتر، ترتیب، گروه‌بندی، ستون‌ها و عرض فعلی ذخیره می‌شوند.</p>'+foot('ذخیره نما'),async f=>{const fd=new FormData(f),config={...c,groupField:String(fd.get('groupField')||''),description:String(fd.get('description')||''),cardTitle:String(fd.get('cardTitle')||''),cardImage:String(fd.get('cardImage')||''),cardFields:fd.getAll('cardFields').map(String)};const d=await action(s,'view_save',{...(v&&!copy?{view:v.id}:{}),name:String(fd.get('name')).trim(),kind:String(fd.get('kind')),shared:fd.has('shared'),config});if(d.id||d.view?.id)setView(s,d.id||d.view.id)});
 }
 function formRulesDialog(s){
  const v=getView(s);if(!v||v.kind!=='form')return;
@@ -506,7 +541,7 @@ function importDialog(s){
  $('[name=file]',d).addEventListener('change',()=>{delete d.dataset.headers;delete d.dataset.validation;$('.wb-import-preview',d).innerHTML='';$('button[type=submit]',d).textContent='پیش‌نمایش'});
 }
 function download(s,kind){
- const p=new URLSearchParams({id:s.id,kind,q:s.q,filters:JSON.stringify(s.filters),sort:JSON.stringify(s.sort),groups:JSON.stringify(s.groups),fields:JSON.stringify(visibleFields(s).map(f=>f.id))});if(s.view)p.set('view',s.view);
+ const p=new URLSearchParams({id:s.id,kind,q:s.q,filters:JSON.stringify(wbCalendarFilters(s)),sort:JSON.stringify(s.sort),groups:JSON.stringify(s.groups),fields:JSON.stringify(visibleFields(s).map(f=>f.id))});if(s.view)p.set('view',s.view);
  const a=el('a');a.href='/workbook-export?'+p;a.download='کاربرگ.'+kind;a.hidden=true;document.body.append(a);a.click();a.remove();
 }
 function fieldMenu(s,f){
@@ -529,7 +564,7 @@ function bind(s){
   cancelAnimationFrame(scrollFrame);scrollFrame=requestAnimationFrame(()=>{if(!box.isConnected)return;const step=s.config.density==='compact'?30:38,next=Math.min(Math.max(0,Math.floor(box.scrollTop/step)-10),Math.max(0,rows(s).length-35));if(Math.abs((s.windowStart||0)-next)>=8){s.windowStart=next;render(s)}});
  },true);
  h.addEventListener('input',ev=>{const x=ev.target;if(x.closest('[data-wb-form=addrow]'))applyFormRules(s);if(x.matches('[data-change=search]')){clearTimeout(searchTimer);s.q=x.value;s.offset=0;searchTimer=setTimeout(()=>load(s),300)}});
- h.addEventListener('change',ev=>{const x=ev.target;if(x.closest('[data-wb-form=addrow]'))applyFormRules(s);if(x.matches('[data-change=view]'))setView(s,x.value);if(x.matches('[data-change=limit]')){s.limit=+x.value;s.offset=0;load(s)}});
+ h.addEventListener('change',ev=>{const x=ev.target;if(x.closest('[data-wb-form=addrow]'))applyFormRules(s);if(x.matches('[data-change=calmode]')){s.calMode=x.value;s.offset=0;load(s);return}if(x.matches('[data-lane-row]')){const r=rows(s).find(y=>String(y.id)===x.dataset.laneRow),f=fieldBy(s,x.dataset.laneField);if(r&&f&&canEdit(s,f)&&wbLaneOptions(s,f).some(([id])=>String(id)===x.value)){const old=val(s,r,f);if(old!==x.value)saveChanges(s,[{row:r.id,field:f.id,value:x.value,expected:old}]).catch(err=>{report(s,err);load(s)})}return}if(x.matches('[data-change=view]'))setView(s,x.value);if(x.matches('[data-change=limit]')){s.limit=+x.value;s.offset=0;load(s)}});
  h.addEventListener('pointerdown',ev=>{
   if(ev.target.closest('.wb-dialog'))return;
   const grip=ev.target.closest('[data-resize]');if(grip){ev.preventDefault();ev.stopPropagation();const f=fieldBy(s,grip.dataset.resize),start=ev.clientX,old=width(s,f),th=grip.closest('th');grip.setPointerCapture(ev.pointerId);
@@ -550,6 +585,7 @@ function bind(s){
   if(ev.target.closest('.wb-dialog'))return;
   const td=ev.target.closest('td[data-r]');if(td&&!td.classList.contains('wb-editing')&&!ev.target.closest('a')){select(s,td,ev.shiftKey);return}
   const b=ev.target.closest('[data-wb]');if(!b)return;const a=b.dataset.wb;
+  if(['calprev','calnext','caltoday'].includes(a)){const {start,end}=wbRange(s);if(a==='caltoday'){s.calCursor=wbTodayISO();if(s.calMode==='undated')s.calMode='month'}else if(start)s.calCursor=a==='calprev'?wbShift(start,-1):end;s.offset=0;load(s);return}
   try{
    if(a==='reload')await load(s);else if(a==='next'){s.offset+=s.limit;s.anchor=s.focus=null;await load(s)}else if(a==='prev'){s.offset=Math.max(0,s.offset-s.limit);s.anchor=s.focus=null;await load(s)}
    else if(a==='collapse'){const k=b.dataset.group;s.collapsed.has(k)?s.collapsed.delete(k):s.collapsed.add(k);render(s)}

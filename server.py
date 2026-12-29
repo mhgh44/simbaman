@@ -5,7 +5,7 @@ import threading,phone
 import sync,local_llm,ntf_engine,pwa_device,ai_tool_routes
 import web_voice
 import native_docs
-import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports
+import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports,doc_drafts
 import correlation_lab
 import team_ai
 import workbook
@@ -98,7 +98,7 @@ class App(BaseHTTPRequestHandler):
             data={}
             if self.command!='GET':
                 check(self.headers.get('Origin')==('https://simba.example.invalid' if self.external else 'http://'+host),403)
-                if path.startswith('/api/v1/') or path in ('/web-voice','/quick-transcribe','/web-image-ocr','/native-doc','/editor-state','/state','/workbook-action','/doc-import') or path in task_routes.WRITES or path in relation_routes.WRITES or path in ai_tool_routes.WRITES:
+                if path.startswith('/api/v1/') or path in ('/web-voice','/quick-transcribe','/web-image-ocr','/native-doc','/editor-state','/state','/workbook-action','/doc-import','/doc-draft-action') or path in task_routes.WRITES or path in relation_routes.WRITES or path in ai_tool_routes.WRITES:
                     check(self.command==('PUT' if path=='/state' else 'POST'),404)
                     jar=SimpleCookie(self.headers.get('Cookie',''))
                     token=sha(jar['simba'].value if 'simba' in jar else '')
@@ -106,7 +106,7 @@ class App(BaseHTTPRequestHandler):
                         check(db.execute('SELECT 1 FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=%s AND s.expires>%s AND u.active=1',(token,int(time.time()))).fetchone(),401)
                     if path=='/editor-state':return self.send(None,409)
                 n=int(self.headers.get('Content-Length','0'))
-                check(0<=n<=(256*1024 if path.startswith('/api/v1/') else 65536 if path in rpt_routes.ROUTES else 50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 180000 if path in ai_tool_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action','/calendar-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 3400000 if path=='/web-image-ocr' else 8192),413)
+                check(0<=n<=(256*1024 if path.startswith('/api/v1/') else 65536 if path in rpt_routes.ROUTES else 50 * 1024 * 1024 if path in ('/editor-state','/native-doc','/doc-import','/doc-draft-action') else 24*1024*1024 if path=='/workbook-action' else 14*1024*1024 if path=='/task-discussion' else 2*1024*1024 if path in task_routes.WRITES else 180000 if path in ai_tool_routes.WRITES else 1024*1024 if path in ('/doc-tree-action','/doc-comment-action','/calendar-action') else int(os.getenv('SIMBA_WRITE_LIMIT','8388608')) if path == '/state' else 710000 if path == '/avatar' else 28000000 if path in ('/web-voice','/quick-transcribe') else 3400000 if path=='/web-image-ocr' else 8192),413)
                 data=json.loads(self.rfile.read(n) or b'{}')
                 check(isinstance(data,dict))
             with connect() as db:
@@ -355,11 +355,11 @@ class App(BaseHTTPRequestHandler):
             out=profile_avatar.save(db,u,d)
             db.commit()
             return self.send(out)
-        if path in ('/doc-tree','/doc-tree-action','/doc-comments','/doc-comment-action','/doc-mentions','/doc-search','/doc-storage','/doc-embed-sheets','/doc-embed-data','/doc-versions','/doc-version-action','/doc-presence','/doc-export','/doc-import'):
+        if path in ('/doc-tree','/doc-tree-action','/doc-comments','/doc-comment-action','/doc-mentions','/doc-search','/doc-storage','/doc-embed-sheets','/doc-embed-data','/doc-versions','/doc-version-action','/doc-presence','/doc-export','/doc-import','/doc-drafts','/doc-draft-action'):
             from urllib.parse import parse_qs
             q=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
             arg=lambda k,default='':q.get(k,[default])[0]
-            is_get=path in ('/doc-tree','/doc-comments','/doc-mentions','/doc-storage','/doc-embed-sheets','/doc-embed-data','/doc-versions','/doc-export')
+            is_get=path in ('/doc-tree','/doc-comments','/doc-mentions','/doc-storage','/doc-embed-sheets','/doc-embed-data','/doc-versions','/doc-export','/doc-drafts')
             check(self.command==('GET' if is_get else 'POST'),404)
             check(role!='guest',403)
             try:
@@ -398,6 +398,8 @@ class App(BaseHTTPRequestHandler):
                         out=doc_collab.restore(db,u,did,d,check)
                         if out.get('blocks') is not None:doc_knowledge.check_embeds(db,u,doc_knowledge.scope(db,u,did),out['blocks'])
                     else:raise ValueError('version operation')
+                elif path=='/doc-drafts':out=doc_drafts.list_drafts(db,u,arg('id'))
+                elif path=='/doc-draft-action':out=doc_drafts.action(db,u,d)
                 elif path=='/doc-presence':
                     doc_knowledge.scope(db,u,d['doc'],active=True)
                     out=doc_collab.presence(db,u,d['doc'],d.get('editing',False))

@@ -234,7 +234,7 @@ def decorate(db,u,sid,fields,rows):
             elif t=='relation':
                 # Raw values are just IDs; supply visible target labels as separate display detail.
                 try:
-                    target=lookup_target(db,u,f); ids=[x for x in relation_ids(r['values'][i]) if row_allowed(db,u,target,x)]; r['values'][i]=jsontext(ids);labels={x['row_key']:x['cells'][0] if x['cells'] else x['row_key'] for x in db.execute("SELECT row_key,cells FROM sheet_records WHERE sheet=%s AND row_key=ANY(%s)",(target,ids))} if ids else {}
+                    target=lookup_target(db,u,f); ids=[x for x in relation_ids(r['values'][i]) if row_allowed(db,u,target,x)]; r['values'][i]=jsontext(ids);data[f['id']]=ids;labels={x['row_key']:x['cells'][0] if x['cells'] else x['row_key'] for x in db.execute("SELECT row_key,cells FROM sheet_records WHERE sheet=%s AND row_key=ANY(%s)",(target,ids))} if ids else {}
                     r.setdefault('display',{})[f['id']]='، '.join(str(labels.get(k,'…')) for k in ids)
                 except (PermissionError,ValueError):
                     r['values'][i]='';data[f['id']]=None
@@ -253,7 +253,7 @@ def data_page(db,u,p):
     if ue.engaged(db,u):return ue.data_page(db,u,sid,fields,p)
     views=view_list(db,u,sid)
     view=next((x for x in views if x['id']==p.get('view')),None);config=view['config'] if view else {}
-    search=p.get('q','');filters=parsed(p,'filters',config.get('filters'));sort=parsed(p,'sort',config.get('sort'));groups=parsed(p,'groups',config.get('groups'))
+    search=p.get('q',config.get('q',''));filters=parsed(p,'filters',config.get('filters'));sort=parsed(p,'sort',config.get('sort'));groups=parsed(p,'groups',config.get('groups'))
     virtual={f['id'] for f in fields if f['type'] in types.READONLY or f['type']=='relation'}
     used=set()
     def referenced(x):
@@ -420,6 +420,28 @@ def form_rules(fields,config,values=None):
         cache[fid]=result;return result
     for k in values:
         if k not in fm or not visible(k) or k in (config.get('hidden') or []):raise ValueError('field not visible in submitted form')
+def validate_view_config(fields,kind,config,previous=None):
+    # Old saved views remain readable. Preserve unchanged legacy settings; only
+    # newly introduced/edited advanced references must validate.
+    previous=previous or {}
+    fm={f['id']:f for f in fields}
+    def changed(key):
+        return key in config and config[key]!=previous.get(key)
+    for key in ('groupField','cardTitle','cardImage'):
+        if not changed(key):continue
+        value=config[key]
+        if not isinstance(value,str) or (value and value not in fm):raise ValueError('invalid view field')
+        if value and key=='cardImage' and fm[value]['type']!='image':raise ValueError('invalid card image')
+        if value and key=='groupField' and kind=='calendar' and fm[value]['type'] not in ('date','datetime'):raise ValueError('invalid calendar date field')
+    if changed('cardFields'):
+        values=config['cardFields']
+        if not isinstance(values,list) or len(values)>100 or any(not isinstance(k,str) or k not in fm for k in values) or len(set(values))!=len(values):raise ValueError('invalid card fields')
+    if changed('colors'):
+        rules=config['colors']
+        if not isinstance(rules,list) or len(rules)>50:raise ValueError('invalid color rules')
+        for rule in rules:
+            if not isinstance(rule,dict) or rule.get('field') not in fm or rule.get('target','') not in ({''}|set(fm)) or rule.get('op') not in ('eq','ne','contains','empty','not_empty','gt','gte','lt','lte') or rule.get('color') not in ('accent','red','green','amber') or not isinstance(rule.get('value',''),str) or len(rule.get('value',''))>1000:raise ValueError('invalid color rule')
+
 def action(db,u,d):
     sid=ident(d['sheet']);scope(db,u,sid);a=d['action']
     if u['role'] not in WRITE:raise PermissionError()
@@ -458,6 +480,10 @@ def action(db,u,d):
         name=d['name'].strip();kind=d.get('kind','grid');config=d.get('config') or {}; vid=d.get('view') or new_id()
         if not name or len(name)>120 or kind not in ('grid','form','kanban','calendar','gallery') or not isinstance(config,dict) or len(json.dumps(config))>24000:raise ValueError('invalid view')
         if d.get('shared') and u['role'] not in DELETE:raise PermissionError()
+        old_view=db.execute('SELECT kind,config FROM wb_view WHERE id=%s AND sheet=%s AND owner=%s',(vid,sid,u['id'])).fetchone() if d.get('view') else None
+        if d.get('view') and not old_view:raise PermissionError()
+        previous=old_view['config'] if old_view and old_view['kind']==kind else {}
+        validate_view_config(fields,kind,config,previous)
         if kind=='form':form_rules(fields,config)
         if d.get('view'):
             if not db.execute("UPDATE wb_view SET name=%s,kind=%s,shared=%s,config=%s WHERE id=%s AND sheet=%s AND owner=%s RETURNING id",(name,kind,bool(d.get('shared')),Jsonb(config),vid,sid,u['id'])).fetchone():raise PermissionError()
@@ -613,9 +639,18 @@ def export_data(db,u,p):
     else:data=lambda args:data_page(db,u,args)
     first=data(dict(p,offset='0',limit='200'))
     fields=first['fields'];views=first['views'];view=next((v for v in views if v['id']==p.get('view')),None)
-    order=(view or {}).get('config',{}).get('columns') or [f['id'] for f in fields]
-    hidden=set((view or {}).get('config',{}).get('hidden') or [])
-    indices=[fields_map(fields)[k][0] for k in order if k in fields_map(fields) and k not in hidden]
+    config=(view or {}).get('config',{})
+    fm=fields_map(fields)
+    requested=parsed(p,'fields',None)
+    if requested is not None:
+        if not isinstance(requested,list) or not requested or any(not isinstance(k,str) or k not in fm for k in requested) or len(set(requested))!=len(requested):raise ValueError('invalid export fields')
+        order=requested
+        hidden=set()
+    else:
+        order=config.get('order') or config.get('columns') or [f['id'] for f in fields]
+        order=[k for k in order if k in fm]+[f['id'] for f in fields if f['id'] not in order]
+        hidden=set(config.get('hidden') or [])
+    indices=[fm[k][0] for k in order if k in fm and k not in hidden]
     if first['total']>10000:raise ValueError('export limit')
     rows=first['rows']
     for off in range(200,first['total'],200):rows.extend(data(dict(p,offset=str(off),limit='200'))['rows'])

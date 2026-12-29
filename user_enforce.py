@@ -227,6 +227,9 @@ def route_gate(c,u,path,method,url,d):
     if get and path=='/workbook-file':need(attachment(c,u,arg('file'),sid=arg('id')));return
     if path in ('/native-doc','/native-doc-meta','/editor.html','/doc-export','/document-history','/doc-versions'):
         did=arg('id');act='export' if path=='/doc-export' else 'view' if get else 'edit';need(doc_content(c,u,did,act));return
+    if path=='/doc-drafts' and get:need(doc_content(c,u,arg('id'),'edit'));return
+    if path=='/doc-draft-action' and method=='POST':need(doc_content(c,u,d.get('doc'),'edit'));return
+    if path=='/doc-presence' and method=='POST':need(doc_content(c,u,d.get('doc'),'view'));return
     if path=='/doc-version-action':
         op=d.get('op');act='restore' if op=='restore' else 'edit' if op=='name' else 'view';need(doc_content(c,u,d.get('doc'),act));return
     if path=='/doc-tree' and get:return

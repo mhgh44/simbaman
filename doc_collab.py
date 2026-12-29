@@ -5,7 +5,7 @@ from copy import deepcopy
 from html.parser import HTMLParser
 import json,re,time
 from psycopg.types.json import Jsonb
-import native_docs,doc_assets
+import native_docs,doc_assets,doc_drafts
 WRITE={'owner','admin','manager','member'}
 HISTORY={'owner','admin'}
 TTL=45
@@ -24,6 +24,7 @@ def ensure(db):
     )""")
     db.execute('CREATE INDEX IF NOT EXISTS simba_doc_versions_recent ON simba_doc_versions(doc,project,id DESC)')
     doc_assets.ensure(db,'version')
+    doc_drafts.ensure(db)
     db.execute("""CREATE TABLE IF NOT EXISTS simba_doc_presence(
         doc text NOT NULL,uid bigint NOT NULL,seen bigint NOT NULL,
         editing boolean NOT NULL DEFAULT false,PRIMARY KEY(doc,uid)
@@ -163,6 +164,38 @@ def _order(base,current,incoming,merged):
         if n<len(order):out.append(order[n])
     return out
 
+def _text_edits(before,after):
+    a=0
+    while a<len(before) and a<len(after) and before[a]==after[a]:a+=1
+    z=0
+    while z<len(before)-a and z<len(after)-a and before[-1-z]==after[-1-z]:z+=1
+    return a,len(before)-z,after[a:len(after)-z]
+def _text_merge(base,current,incoming):
+    kind=base.get('type')
+    if kind not in ('paragraph','header','code') or current.get('type')!=kind or incoming.get('type')!=kind:raise MergeError('same_block_changed')
+    field='code' if kind=='code' else 'text'
+    def meta(b):return {**b,'data':{k:v for k,v in b['data'].items() if k!=field}}
+    if meta(base)!=meta(current) or meta(base)!=meta(incoming):raise MergeError('same_block_changed')
+    vals=[b['data'].get(field) for b in (base,current,incoming)]
+    if not all(isinstance(v,str) and len(v)<=16000 for v in vals):raise MergeError('same_block_changed')
+    if kind!='code' and any('<' in v or '>' in v or '&' in v for v in vals):raise MergeError('formatted_text_conflict')
+    x,y=sorted((_text_edits(vals[0],vals[1]),_text_edits(vals[0],vals[2])),key=lambda e:(e[0],e[1]))
+    if x[1]>y[0] or x[1]==y[0] and (x[0]==x[1] or y[0]==y[1]):raise MergeError('same_text_range_changed')
+    out=deepcopy(base);out['data'][field]=vals[0][:x[0]]+x[2]+vals[0][x[1]:y[0]]+y[2]+vals[0][y[1]:]
+    return out
+
+def _compat_unchanged(base,current,incoming):
+    original=_ids(base)
+    others=[_ids(current),_ids(incoming)]
+    for key,b in original.items():
+        data=b.get('data',{});protected=b.get('type')=='legacyReference' or 'compat' in data or 'legacyFormat' in data
+        if not protected:continue
+        for other in others:
+            v=other.get(key)
+            if not v or v.get('type')!=b.get('type'):raise MergeError('legacy_metadata_merge_requires_review',[{'id':key,'kind':'legacy_metadata'}])
+            if b['type']=='legacyReference' and v!=b:raise MergeError('legacy_metadata_merge_requires_review',[{'id':key,'kind':'legacy_metadata'}])
+            for k in ('compat','legacyFormat'):
+                if v['data'].get(k,MISSING)!=data.get(k,MISSING):raise MergeError('legacy_metadata_merge_requires_review',[{'id':key,'kind':'legacy_metadata'}])
 def merge_blocks(base,current,incoming):
     """Pure conservative 3-way block merger, conflicts with stable ID only."""
     b,c,i=map(_ids,(base,current,incoming));merged={};conflicts=[]
@@ -174,6 +207,9 @@ def merge_blocks(base,current,incoming):
                 try:v=_table_merge(bv,cv,iv)
                 except MergeError as exc:
                     conflicts.extend(exc.conflicts or [{'id':key,'kind':exc.reason}]);continue
+            elif all(x is not MISSING for x in (bv,cv,iv)):
+                try:v=_text_merge(bv,cv,iv)
+                except MergeError as exc:conflicts.append({'id':key,'kind':exc.reason});continue
             else:conflicts.append({'id':key,'kind':'same_block_changed'});continue
         if v is not MISSING:merged[key]=deepcopy(v)
     if conflicts:raise MergeError('block_conflict',conflicts[:200])
@@ -245,6 +281,7 @@ def plain_blocks(blocks):
         elif t=='delimiter':s='---'
         elif t=='attachment':s='[پیوست: '+str(d.get('name',''))+']'
         elif t=='legacyReference':s=str(d.get('preview') or '')[:50000]
+        elif t=='embeddedSheet':s='[کاربرگ]'
         else:raise MergeError('unsupported_plain_format')
         out.append(s)
     result='\n'.join(out)
@@ -274,6 +311,14 @@ def _conflict(state,reason,conflicts=None):
     return {'conflict':True,'merge_conflict':True,'reason':reason,'conflicts':(conflicts or [])[:200],
         'rev':state['rev'],'legacy_rev':state['legacy_rev'],'base':state['base'],'body_sha':state['body_sha']}
 
+def _durable_conflict(db,target,member,state,d,reason,conflicts=None):
+    out=_conflict(state,reason,conflicts)
+    if d.get('resolution') is not None:return out
+    try:iid=doc_drafts.stash(db,target,member,d,reason)
+    except (ValueError,PermissionError,TypeError,KeyError):iid=None
+    out.update(draft_id=iid,draft_saved=bool(iid))
+    return out
+
 def _persist(db,target,u,d,check,merged=False,restored_from=None):
     state=native_docs.get(db,target)
     if not merged and restored_from is None and not state['conflict'] and state['source']=='native' and d.get('resolution') is None and d.get('blocks')==state['blocks'] and d.get('title')==state['title']:
@@ -299,32 +344,33 @@ def save(db,doc,u,d,check):
     target=_canonical(db,_doc_id(doc),True);member=_member(db,target,u,WRITE)
     state=native_docs.get(db,target)
     if type(d.get('rev')) is int and d['rev']==state['rev'] and d.get('base')==state['base'] and type(d.get('legacy_rev')) is int and d['legacy_rev']==state['legacy_rev']:
+        if state['conflict'] and d.get('resolution') is None:return _durable_conflict(db,target,member,state,d,'canonical_conflict')
         return _persist(db,target,member,d,check)
     # No stale merge by unmodified clients or with uncertain canonical provenance.
     if d.get('merge') is not True or d.get('resolution') is not None or state['source']!='native' or state['conflict'] or type(d.get('rev')) is not int or not 0<d['rev']<state['rev'] or type(d.get('legacy_rev')) is not int or d['legacy_rev']!=state['legacy_rev'] or not isinstance(d.get('base'),str) or not isinstance(d.get('body_sha'),str):
-        return _conflict(state,'stale_or_unverified_base')
+        return _durable_conflict(db,target,member,state,d,'stale_or_unverified_base')
     old=db.execute("""SELECT * FROM simba_doc_versions WHERE doc=%s AND project=%s AND source='native'
         AND rev=%s AND legacy_rev=%s AND fingerprint=%s AND body_sha=%s AND NOT conflict
         ORDER BY id DESC LIMIT 1""",(target['id'],str(target.get('project') or ''),d['rev'],d['legacy_rev'],d['base'],d['body_sha'])).fetchone()
     if old:old=doc_assets.hydrate(db,'version',old)
-    if not old or old['blocks'] is None:return _conflict(state,'base_snapshot_missing')
+    if not old or old['blocks'] is None:return _durable_conflict(db,target,member,state,d,'base_snapshot_missing')
     if not native_docs.validate(d.get('blocks')) or not isinstance(d.get('title'),str) or not 1<=len(d['title'].strip())<=300 or not isinstance(d.get('plain'),str) or len(d['plain'])>2000000:
         raise ValueError('invalid document save')
     try:
         # Legacy reference metadata compatibility is not yet a tested merge.
-        if any(b.get('type')=='legacyReference' or 'compat' in b.get('data',{}) for group in (old['blocks'],state['blocks'],d['blocks']) for b in group):
-            raise MergeError('legacy_metadata_merge_requires_review')
+        _compat_unchanged(old['blocks'],state['blocks'],d['blocks'])
         # Never change canonical body unless our projection agrees with BOTH
         # recorded canonical snapshots and the incoming client projection.
         if plain_blocks(old['blocks'])[:50000]!=old['body'] or plain_blocks(state['blocks'])[:50000]!=target['body'] or plain_blocks(d['blocks'])!=d['plain']:
             raise MergeError('plain_provenance_mismatch')
         blocks=merge_blocks(old['blocks'],state['blocks'],d['blocks'])
+        doc_drafts.embeds(db,member,target,blocks)
         try:title=_three(old['title'],target['title'],d['title'].strip())
         except MergeError:raise MergeError('title_conflict',[{'kind':'title'}]) from None
         plain=plain_blocks(blocks)
         if not native_docs.validate(blocks):raise MergeError('invalid_merged_blocks')
-    except (MergeError,TypeError,KeyError,AttributeError) as exc:
-        return _conflict(state,getattr(exc,'reason','unsupported_plain_format'),getattr(exc,'conflicts',[]))
+    except (MergeError,TypeError,KeyError,AttributeError,PermissionError) as exc:
+        return _durable_conflict(db,target,member,state,d,getattr(exc,'reason','unsupported_plain_format'),getattr(exc,'conflicts',[]))
     payload={**d,'rev':state['rev'],'legacy_rev':state['legacy_rev'],'base':state['base'],'body_sha':state['body_sha'],
         'title':title,'plain':plain,'blocks':blocks}
     return _persist(db,target,member,payload,check,merged=True)
@@ -405,7 +451,7 @@ def presence(db,u,doc_id,editing=False):
     now=int(time.time());docid=doc['id'];project=str(doc.get('project') or '')
     db.execute('DELETE FROM simba_doc_presence WHERE seen<%s',(now-TTL,))
     db.execute("""INSERT INTO simba_doc_presence(doc,uid,seen,editing) VALUES(%s,%s,%s,%s)
-        ON CONFLICT(doc,uid) DO UPDATE SET seen=excluded.seen,editing=excluded.editing""",(docid,member['id'],now,editing and member['role'] in WRITE))
+        ON CONFLICT(doc,uid) DO UPDATE SET seen=excluded.seen,editing=excluded.editing""",(docid,member['id'],now,editing and member['role'] in WRITE and ue.doc_content(db,u,docid,'edit')))
     # Re-check all active names against current project membership before return.
     if project:
         rows=db.execute("""SELECT u.id,u.name,p.seen AS ts,p.editing FROM simba_doc_presence p JOIN users u ON u.id=p.uid
@@ -415,4 +461,10 @@ def presence(db,u,doc_id,editing=False):
     else:
         rows=db.execute("""SELECT u.id,u.name,p.seen AS ts,p.editing FROM simba_doc_presence p JOIN users u ON u.id=p.uid
             WHERE p.doc=%s AND p.seen>=%s AND u.active=1 AND u.role<>'guest' ORDER BY u.id""",(docid,now-TTL))
-    return {'rows':[dict(x) for x in rows],'ttl':TTL}
+    allowed=[]
+    for x in rows:
+        try:
+            if not ue.doc_content(db,{'id':x['id']},docid,'view'):continue
+            allowed.append(dict(x,editing=bool(x['editing'] and ue.doc_content(db,{'id':x['id']},docid,'edit'))))
+        except (ValueError,PermissionError):continue
+    return {'rows':allowed,'ttl':TTL}
