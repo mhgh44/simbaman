@@ -24,10 +24,17 @@ from pathlib import Path
 from urllib.parse import urlsplit
 DB=os.getenv('SIMBA_DB','simba')
 PORT=int(os.getenv('SIMBA_PORT','8765'))
+BASE_FONTS=('vazir','estedad','noto','system','pinar','sahel','shabnam')
+PRIVATE_FONTS={'iranyekanx':('iranyekanx-vf.woff',),'dana':('dana-medium.woff2','dana-bold.woff2'),'iransans':('iransans-ultralight.woff2','iransans-light.woff2','iransans-regular.woff2','iransans-medium.woff2','iransans-bold.woff2','iransans-black.woff2')}
+FONT_ASSETS={name for names in PRIVATE_FONTS.values() for name in names}
+def available_fonts():
+    return BASE_FONTS+tuple(family for family,names in PRIVATE_FONTS.items() if all((Path('private-fonts')/name).is_file() for name in names))
+
 def connect():
     return psycopg.connect(dbname=DB,connect_timeout=6,row_factory=psycopg.rows.dict_row)
 with connect() as db:
     assert db.execute("SELECT id FROM users WHERE role='owner'").fetchone()
+    db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS font_heading text NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS font_controls text NOT NULL DEFAULT ''")
     disk_metrics.ensure(db)
     web_voice.ensure(db)
     local_llm.ensure(db)
@@ -170,6 +177,12 @@ class App(BaseHTTPRequestHandler):
             return self.send({'username':u['username']},cookie=key)
         u=db.execute('SELECT users.* FROM users JOIN sessions ON uid=id WHERE token=%s AND sessions.expires>%s AND active=1 FOR SHARE OF users',(token,now)).fetchone()
         check(u,401)
+        if path.startswith('/font-assets/'):
+            name=path.removeprefix('/font-assets/')
+            check(self.command=='GET' and name in FONT_ASSETS,404)
+            f=Path('private-fonts')/name
+            check(f.is_file(),404)
+            return self.send(f.read_bytes(),200,'font/woff2' if name.endswith('.woff2') else 'font/woff')
         role=u['role']
         user_access.session_seen(db,u,token,self.headers.get('User-Agent',''))
         if self.command!='GET':store.actor(db,u['id'])
@@ -554,7 +567,8 @@ class App(BaseHTTPRequestHandler):
             if role=='guest':
                 obj=dict(tasks=[dict(t,sheet='',doc='',project='') for t in obj['tasks'] if t.get('uid')==u['id']],docs=[],sheets=[])
             people=[public(x,manage) for x in db.execute('SELECT * FROM users ORDER BY id') if manage or (x['active'] and role!='guest') or x['id']==u['id']]
-            me={k:u[k] for k in ('id','username','name','role','theme','accent','size','font')}
+            me={k:u[k] for k in ('id','username','name','role','theme','accent','size','font','font_heading','font_controls')}
+            me['available_fonts']=available_fonts()
             profile_avatar.add_versions(db,me,people)
             if not compact_mode:versions={r['id']:r['version'] for r in db.execute("SELECT id,version FROM arc.objects WHERE kind='tasks' AND scope='' AND id=ANY(%s)",([t['id'] for t in obj['tasks']],))}
             return self.send(dict(me=me,people=people,rev=rev,value=obj,taskVersions=[versions[t['id']] for t in obj['tasks']],projects=[] if role=='guest' else projects))
@@ -629,8 +643,19 @@ class App(BaseHTTPRequestHandler):
             db.commit()
             return self.send(row)
         if path=='/prefs':
-            check(d['theme'] in ('light','dark','system') and d['font'] in ('vazir','estedad','noto','system','pinar','sahel','shabnam') and d['accent'] in ('iris','sea','rose','blue','teal','amber') and type(d['size'])==int and 13<=d['size']<=21)
-            db.execute('UPDATE users SET theme=%s,font=%s,size=%s,accent=%s WHERE id=%s',(d['theme'],d['font'],d['size'],d['accent'],u['id']))
+            check(self.command=='POST',404)
+            if set(d)=={'font','font_heading','font_controls'}:
+                fonts=available_fonts()
+                check(isinstance(d['font'],str) and d['font'] in fonts and all(isinstance(d[k],str) and d[k] in ('',)+fonts for k in ('font_heading','font_controls')))
+                db.execute('UPDATE users SET font=%s,font_heading=%s,font_controls=%s WHERE id=%s',(d['font'],d['font_heading'],d['font_controls'],u['id']))
+            else:
+                check(set(d) in ({'theme','size','accent'},{'theme','font','size','accent'}))
+                check(d['theme'] in ('light','dark','system') and d['accent'] in ('iris','sea','rose','blue','teal','amber') and type(d['size'])==int and 13<=d['size']<=21)
+                if 'font' in d:
+                    check(isinstance(d['font'],str) and d['font'] in available_fonts())
+                    db.execute('UPDATE users SET theme=%s,font=%s,size=%s,accent=%s WHERE id=%s',(d['theme'],d['font'],d['size'],d['accent'],u['id']))
+                else:
+                    db.execute('UPDATE users SET theme=%s,size=%s,accent=%s WHERE id=%s',(d['theme'],d['size'],d['accent'],u['id']))
             db.commit()
             return self.send({})
         if path=='/profile':

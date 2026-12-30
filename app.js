@@ -110,10 +110,27 @@ const active=()=>people.filter(p=>p.active)
 const late=t=>t.due&&t.due<today()&&t.state!==2
 const byDue=(a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:b.level-a.level
 
+const FONT_OPTIONS=[['vazir','وزیرمتن'],['estedad','استعداد'],['pinar','پینار'],['sahel','ساحل'],['shabnam','شبنم'],['noto','نوتو'],['system','قلم دستگاه'],['iranyekanx','ایران یکان X'],['dana','دانا'],['iransans','ایران سنس']]
+const FONT_ROLES=['font','font_heading','font_controls']
+const fontAllowed=()=>FONT_OPTIONS.filter(([id])=>(me.available_fonts||FONT_OPTIONS.slice(0,7).map(x=>x[0])).includes(id))
+const fontFace=id=>fontAllowed().some(([v])=>v===id)?(id==='system'?'system-ui':id):'vazir'
+const fontSaved=()=>({font:me.font||'vazir',font_heading:me.font_heading||'',font_controls:me.font_controls||''})
+let fontDraft=null,fontSaving=false
+function ensureFontDraft(){if(fontDraft?.uid!==me.id)fontDraft={uid:me.id,...fontSaved()};return fontDraft}
+function fontChanged(){const d=ensureFontDraft(),saved=fontSaved();return FONT_ROLES.some(k=>d[k]!==saved[k])}
+function fontRoleTokens(el,p){const body=fontFace(p.font);el.style.setProperty('--font',body);el.style.setProperty('--font-heading',p.font_heading?fontFace(p.font_heading):body);el.style.setProperty('--font-controls',p.font_controls?fontFace(p.font_controls):body)}
+function refreshFontSample(){const d=ensureFontDraft(),e=document.getElementById('font-preview');if(e)fontRoleTokens(e,d);const b=document.getElementById('font-save');if(b)b.disabled=fontSaving||!fontChanged();const status=document.getElementById('font-change-status');if(status)status.textContent=fontChanged()?'تغییرات هنوز ذخیره نشده‌اند.':'تنظیمات فعلی ذخیره شده‌اند.'}
+function typographyPanel(){
+ const d=ensureFontDraft(),fonts=fontAllowed(),roles=[['font','قلم بدنه','متن‌ها، توضیحات و داده‌ها'],['font_heading','قلم عنوان‌ها','عنوان صفحه، کارت و پنجره'],['font_controls','قلم کنترل‌ها','دکمه، برچسب فیلد، منو و ورودی']]
+ const selectRole=([k,title,desc])=>`<label class="font-role" for="font-role-${k}"><span><strong>${title}</strong><small>${desc}</small></span><select id="font-role-${k}" data-font-role="${k}">${opts(k==='font'?fonts:[['','همان قلم بدنه'],...fonts],d[k])}</select></label>`
+ const body=fontFace(d.font),head=d.font_heading?fontFace(d.font_heading):body,control=d.font_controls?fontFace(d.font_controls):body
+ return `<section class="font-settings" aria-labelledby="font-settings-heading"><header><h2 id="font-settings-heading">قلم و نوشتار</h2><p class="muted">قلم هر بخش را مستقل انتخاب کنید؛ ابتدا پیش‌نمایش ببینید و سپس ذخیره کنید.</p></header><div class="font-role-grid">${roles.map(selectRole).join('')}</div><div id="font-preview" class="font-preview" style="--font:${body};--font-heading:${head};--font-controls:${control}"><small>پیش‌نمایش</small><h3>جلسه تیم محصول · ۱۴۰۵</h3><p>پیشرفت کارها و وظایف هفته را در سیمبا مرور کنید.</p><div class="font-example"><span class="font-example-input">نام پروژه <span dir="ltr">Simba 24</span></span><span class="font-example-button">مشاهده کارها</span></div></div><footer><span id="font-change-status" role="status">${fontChanged()?'تغییرات هنوز ذخیره نشده‌اند.':'تنظیمات فعلی ذخیره شده‌اند.'}</span><div class="line"><button type="button" class="line-btn" data-act="fontreset">پیش‌فرض</button><button type="button" class="line-btn" data-act="fontcancel">انصراف</button><button type="button" class="primary" data-act="fontapply" id="font-save" ${fontChanged()&&!fontSaving?'':'disabled'}>ذخیره قلم‌ها</button></div></footer></section>`
+}
+async function applyTypography(){if(fontSaving||!fontChanged())return;const d=ensureFontDraft(),uid=me.id,data=Object.fromEntries(FONT_ROLES.map(k=>[k,d[k]]));fontSaving=true;refreshFontSample();try{await api('/prefs',data);if(me?.id!==uid)return;Object.assign(me,data);fontDraft={uid,...data};theme();render(true);toast('قلم‌ها ذخیره شدند.')}catch(e){if(me?.id===uid)fail(e)}finally{fontSaving=false;if(me?.id===uid)refreshFontSample()}}
 const systemDark=matchMedia('(prefers-color-scheme: dark)')
 function theme(){
  const h=document.documentElement;h.classList.toggle('dark',me.theme==='dark'||me.theme==='system'&&systemDark.matches)
- h.style.setProperty('--font',me.font==='system'?'system-ui':me.font);h.style.fontSize=me.size+'px';h.dataset.accent=me.accent
+ fontRoleTokens(h,fontSaved());h.style.fontSize=me.size+'px';h.dataset.accent=me.accent
  $('meta[name=theme-color]').content=getComputedStyle(h).getPropertyValue('--bg').trim()
 }
 systemDark.onchange=()=>me&&theme()
@@ -943,8 +960,7 @@ team(){
 },
 prefs(){
  const colors=[['iris','بنفش','#5b3fa8'],['teal','فیروزه‌ای','#00727f'],['amber','زعفرانی','#a14a00'],['sea','یشمی','#0f5c53'],['blue','لاجوردی','#2b4c9b'],['rose','ارغوانی','#9b2c5e']]
- const fonts=[['vazir','وزیرمتن'],['estedad','استعداد'],['pinar','پینار'],['sahel','ساحل'],['shabnam','شبنم'],['noto','نوتو'],['system','قلم دستگاه']]
- const look=()=>setting('حالت نمایش','',seg('حالت نمایش',[['light','روشن'],['dark','تاریک'],['system','مثل دستگاه']].map(([v,t])=>['pref:theme:'+v,t,me.theme===v])))+setting('رنگ اصلی','',`<div class="line" style="gap:.9rem">${colors.map(([v,t,c])=>`<button type="button" class="sw" style="--c:${c}" data-act="pref:accent:${v}" aria-pressed="${me.accent===v}" aria-label="${t}" title="${t}">${icon('check')}</button>`).join('')}</div>`)+setting('قلم','',`<select id="font" aria-label="قلم">${opts(fonts,me.font)}</select>`)+setting('اندازهٔ متن',num(me.size)+' پیکسل',`<span class="line">${btn('pref:size:'+Math.max(13,me.size-1),'کوچک‌تر','','line-btn')}${btn('pref:size:'+Math.min(21,me.size+1),'بزرگ‌تر','','line-btn')}</span>`)
+ const look=()=>setting('حالت نمایش','',seg('حالت نمایش',[['light','روشن'],['dark','تاریک'],['system','مثل دستگاه']].map(([v,t])=>['pref:theme:'+v,t,me.theme===v])))+setting('رنگ اصلی','',`<div class="line" style="gap:.9rem">${colors.map(([v,t,c])=>`<button type="button" class="sw" style="--c:${c}" data-act="pref:accent:${v}" aria-pressed="${me.accent===v}" aria-label="${t}" title="${t}">${icon('check')}</button>`).join('')}</div>`) +typographyPanel()+setting('اندازهٔ متن',num(me.size)+' پیکسل',`<span class="line">${btn('pref:size:'+Math.max(13,me.size-1),'کوچک‌تر','','line-btn')}${btn('pref:size:'+Math.min(21,me.size+1),'بزرگ‌تر','','line-btn')}</span>`)
  const decor=()=>setting('جلوه‌های سه‌بعدی','فقط ظاهر؛ در این دستگاه',btn('decor-toggle',window.SimbaDecor3D?.enabled()?'خاموش کردن':'روشن کردن','','line-btn'))
  const profile=()=>`<div class="profile-picture-row">${avatar(me.name,me.id)}<div class="profile-picture-actions"><b>عکس پروفایل</b><div class="line">${btn('avatarpick',me.avatar?'تغییر عکس':'انتخاب عکس','pencil','line-btn')}${me.avatar?btn('avatarremove','حذف عکس','trash','danger'):''}</div><small>عکس برای اعضای مجاز تیم نمایش داده می‌شود.</small></div></div><form id="profile" class="stack" style="max-width:420px;padding-top:1rem">${field('نام نمایشی','name',me.name,'required maxlength="60"')}<details><summary>تغییر رمز عبور</summary><div class="stack" style="padding-top:.8rem">${field('رمز فعلی','old','','type="password" dir="ltr" autocomplete="current-password"')}${field('رمز جدید (دست‌کم ۱۲ کاراکتر)','password','','type="password" dir="ltr" minlength="12" maxlength="128" autocomplete="new-password"')}</div></details><div class="line"><button class="primary">ذخیرهٔ حساب</button>${btn('logout','خروج از حساب','exit','danger')}</div></form>`+setting('نشست‌ها و دستگاه‌ها','مشاهده دستگاه‌های واردشده و پایان نشست سایر دستگاه‌ها',btn('usrsessions','مدیریت نشست‌ها','','line-btn'))
  const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('حافظهٔ دستیار','تعداد پیام‌های قبلی و زمان استفاده از آن‌ها',btn('memory','مدیریت حافظه','','line-btn'))
@@ -1288,7 +1304,7 @@ function hits(){
  },320)
 }
 let prefTimer
-function pref(k,v){me[k]=k==='size'?+v:v;theme();render(true);clearTimeout(prefTimer);const {theme:t,font,size,accent}=me;prefTimer=setTimeout(()=>api('/prefs',{theme:t,font,size,accent}).catch(fail),500)}
+function pref(k,v){me[k]=k==='size'?+v:v;theme();render(true);clearTimeout(prefTimer);const {theme:t,size,accent}=me;const uid=me.id;prefTimer=setTimeout(()=>me?.id===uid&&api('/prefs',{theme:t,size,accent}).catch(fail),500)}
 async function team(d){const r=await api('/team',d);modal.close();await load();r.key?pop('لینک دعوت',`<div class="stack"><p>این لینک یک‌بارمصرف است و ۲۴ ساعت اعتبار دارد. فقط برای خود عضو بفرستید.</p><input readonly dir="ltr" id="link" value="${esc('https://simba.example.invalid/#join='+r.key)}">${btn('copy','کپی لینک','','primary')}</div>`):toast('تغییرات ذخیره شد')}
 const copyField=(l,v)=>`<label>${l}<input readonly dir="ltr" value="${esc(v)}"></label>`
 
@@ -1430,6 +1446,7 @@ const A={
  uxfilterclear(k){if(page!=='tasks')return;if(k==='all'||k==='q')S.q='';if(k==='all'||k==='project')S.project='';if(k==='all'||k==='owner')S.owner='';if(k==='all'||k==='quick')S.quick='all';if(k==='all'||k==='advanced'){const b=$('#task-filter-holder [data-tf=clear]');if(b)b.click()}render(true)},
  quick(k){S.quick=k;render(true)},view(k){if(window.SimbaTaskViews?.isView(k)||['board','list'].includes(k)){S.view=k;render(true)}},day(d){S.day=d;render(true)},note(k){S.note=k;render(true)},tab(k){S.tab=k;render(true)},
  pref(k,v){if(modal.open)modal.close();pref(k,v)},
+ fontreset(){fontDraft={uid:me.id,font:'vazir',font_heading:'',font_controls:''};render(true)},fontcancel(){fontDraft={uid:me.id,...fontSaved()};render(true)},fontapply:applyTypography,
  dochistory(id){if(manage&&S.doc===id)dkOpenPanel('versions')},
  doc(id){return dkOpenNode(id)},
  async docedit(){if(!dkCanEdit(dkCurrent()))return;if(S.edit&&!await window.SimbaNativeDocs.finish())return;S.edit=!S.edit;render(true);dkPresence(true)},
@@ -1570,7 +1587,7 @@ document.addEventListener('change',e=>{
  if(t.id==='sheet-project-filter'){if(window.SimbaWorkbook?.active()){t.value=S.sheetProject;if(t.nextElementSibling?.classList.contains('choose8'))choiceButton8(t.nextElementSibling,t);toast('پس از پایان ویرایش یا ذخیره کاربرگ، فیلتر را تغییر دهید.',null,true);return}S.sheetProject=t.value;S.sheet='';S.record=null;t.blur();render(true);return}
  if(t.id==='doc-project-filter'){const next=t.value,apply=()=>{S.docProject=next;S.doc='';S.edit=false;DK.folder='';DK.tab='all';DK.category='';DK.search='';DK.results=[];DK.panel='';DK.panelState=null;DK.seq++;t.blur();render(true)};if(window.SimbaNativeDocs?.active(S.doc)){window.SimbaNativeDocs.finish().then(ok=>{if(ok)apply();else if(t.isConnected){t.value=S.docProject;if(t.nextElementSibling?.classList.contains('choose8'))choiceButton8(t.nextElementSibling,t)}}).catch(fail)}else apply();return}
  if(t.id==='docproject'){const id=S.doc,v=t.value;t.blur();commit(d=>{const x=find(d,'docs',id);if(!x)return false;x.project=v},'پروژهٔ سند عوض شد')}
- if(t.id==='font')pref('font',t.value)
+ if(t.dataset.fontRole&&FONT_ROLES.includes(t.dataset.fontRole)){const k=t.dataset.fontRole;if((k!=='font'&&!t.value)||fontAllowed().some(([v])=>v===t.value)){ensureFontDraft()[k]=t.value;refreshFontSample()}return}
  if(t.name==='role')$('#rights').textContent=RIGHTS[t.value]
  if(t.id==='docbody'||t.id==='doctitle')saveDoc()
  if(t.dataset.line){const id=S.doc,i=+t.dataset.line,on=t.checked,l=find(db,'docs',id).body.split('\n')[i];commit(d=>{const x=find(d,'docs',id),a=x?.body.split('\n');if(!a||a[i]!==l)return false;a[i]=l.replace(/^- \[[ x]\]/,on?'- [x]':'- [ ]');x.body=a.join('\n')})}

@@ -1200,3 +1200,35 @@ dialog.cl-dialog .cl-checklist label:has(input[name=reminders]){border:1px solid
 #view .lane .card .meta{flex-wrap:wrap}
 #view .lane .card .meta .tagp{flex:0 1 auto}
 #view .lane .card .meta .avatar{margin-inline-start:auto}
+
+/* Typography roles. Private webfont binaries are served only for signed-in accounts. */
+@font-face{font-family:iranyekanx;src:url('/font-assets/iranyekanx-vf.woff') format('woff');font-weight:100 1000;font-display:swap}
+@font-face{font-family:dana;src:url('/font-assets/dana-medium.woff2') format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:dana;src:url('/font-assets/dana-bold.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:iransans;src:url('/font-assets/iransans-ultralight.woff2') format('woff2');font-weight:200;font-display:swap}
+@font-face{font-family:iransans;src:url('/font-assets/iransans-light.woff2') format('woff2');font-weight:300;font-display:swap}
+@font-face{font-family:iransans;src:url('/font-assets/iransans-regular.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:iransans;src:url('/font-assets/iransans-medium.woff2') format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:iransans;src:url('/font-assets/iransans-bold.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:iransans;src:url('/font-assets/iransans-black.woff2') format('woff2');font-weight:900;font-display:swap}
+:root{--font-heading:var(--font);--font-controls:var(--font)}
+body :is(h1,h2,h3,h4,h5,h6,.card-title,.section-title,.ux-sheet-title,.dk-tree-toolbar strong,.dk-title,.ux-command-heading):not(.native-doc-holder *,.prose *,.fp-viewer *,.preview-content *,.ce-block *){font-family:var(--font-heading),vazir,"Segoe UI",Tahoma,sans-serif}
+body :is(button,input,textarea,select,summary,label,[role=button],[role=menuitem]):not(.native-doc-holder *,.prose *,.fp-viewer *,.preview-content *,.ce-block *,input[type=hidden],input[type=checkbox],input[type=radio],.native-code-text,.native-code-source){font-family:var(--font-controls),vazir,"Segoe UI",Tahoma,sans-serif}
+#prefs-panel .font-settings{margin-block:18px;padding:18px;display:grid;gap:14px;border:1px solid var(--line);border-radius:var(--r3);background:var(--paper)}
+.font-settings header{display:grid;gap:4px}
+.font-role-grid{display:grid;gap:8px}
+.font-role{display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,40%);align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.font-role>span{display:grid;gap:2px;min-width:0}
+.font-role strong{font-size:.92rem;font-weight:650}
+.font-role small{font-size:.78rem}
+.font-role select{width:100%;min-height:40px}
+.font-preview{display:grid;gap:7px;min-width:0;padding:16px;border:1px solid var(--line);border-radius:var(--r2);background:var(--bg);font-family:var(--font),vazir,"Segoe UI",Tahoma,sans-serif}
+.font-preview h3{font-size:1.13rem;line-height:1.5}
+.font-example{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-family:var(--font-controls),vazir,"Segoe UI",Tahoma,sans-serif}
+.font-example-input,.font-example-button{display:inline-flex;align-items:center;gap:8px;min-height:36px;border-radius:var(--r2);padding:4px 10px}
+.font-example-input{border:1px solid var(--line);background:var(--paper);color:var(--ink)}
+.font-example-input span{color:var(--sub)}
+.font-example-button{background:var(--accent);color:white;font-weight:600}
+.font-settings footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#font-change-status{color:var(--sub);font-size:.8rem}
+@media(max-width:620px){#prefs-panel .font-settings{padding:12px;gap:12px}.font-role{grid-template-columns:1fr;gap:6px;padding:8px 0}.font-preview{padding:12px}.font-settings footer .line{flex:1 1 100%;justify-content:flex-end;flex-wrap:wrap}}

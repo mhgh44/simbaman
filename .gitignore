@@ -22,3 +22,6 @@ __pycache__/
 node_modules/
 data/
 backups/
+
+# User-supplied licensed/private webfonts are deployed separately
+private-fonts/
