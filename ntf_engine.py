@@ -198,6 +198,8 @@ def url(kind,eid,event=None):
     return base+('notification='+str(event) if event else 'alerts')
 def publish(c,uid,event_type,entity_kind,entity_id,text,dedupe_key,urgent=False,targets=None,defer=False,source_project=None,ack_channel=''):
     # This API is server-internal. No arbitrary text/entity request from UI.
+    import demo_guard
+    if demo_guard.seed_mode(c):return None
     if not actor(c,uid):return None
     check(event_type in EVENTS and entity_kind in KINDS and isinstance(entity_id,str) and len(entity_id)<=128 and isinstance(text,str) and 0<len(text)<=1500 and isinstance(dedupe_key,str) and 0<len(dedupe_key)<=250 and type(urgent) is bool)
     check((event_type=='storage')==(entity_kind=='storage'))
@@ -378,6 +380,14 @@ def finish(c,job,status,provider_id=None,ts=None):
         c.execute("UPDATE simba_ntf_action SET message_id=%s WHERE event=%s AND uid=%s AND chat=%s AND message_id IS NULL",(str(provider_id),job['event'],job['uid'],job['target']))
     return bool(n)
 def deliver_once(connect,channel,provider):
+    if channel in ('bale','bale_group'):
+        import demo_guard
+        with connect() as gate:
+            if not demo_guard.allow_bale(gate):return False
+            return _deliver_once(connect,channel,provider)
+    return _deliver_once(connect,channel,provider)
+
+def _deliver_once(connect,channel,provider):
     with connect() as c:job=claim(c,channel)
     if not job:return False
     try:
@@ -689,7 +699,7 @@ def visible_legacy_notes(c,uid,rows):
     for r in rows:
         if r['id'] not in mapped:out.append(r);continue
         p=event_payload(c,uid,mapped[r['id']])
-        if p:out.append(dict(r,text=p['text']) if p.get('scheduled_report') else r)
+        if p:out.append(dict(r,notification_id=p['id'],event_type=p['event_type'],text=p['text'] if p.get('scheduled_report') else r['text']))
     return out
 def read_legacy_note(c,uid,legacy):
     row=c.execute('SELECT id FROM simba_ntf_event WHERE uid=%s AND legacy_id=%s',(uid,legacy)).fetchone()

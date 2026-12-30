@@ -77,13 +77,13 @@ const stamp=t=>near(tehranDay(t))+'، '+clock(t)
 /* ========== وضعیت برنامه ========== */
 const ROLES={owner:'مالک',admin:'مدیر',manager:'سرپرست',member:'عضو',viewer:'مشاهده‌گر',guest:'مهمان'}
 const RIGHTS={owner:'مدیریت کامل تیم، مدیران و اتصال ربات',admin:'مدیریت اعضای عادی و همهٔ محتوا',manager:'افزودن، ویرایش و حذف محتوا',member:'ایجاد و ویرایش محتوا، بدون حذف',viewer:'فقط مشاهدهٔ محتوا',guest:'فقط مشاهدهٔ وظایف ارجاع‌شده به خودش'}
-const PAGES={reports:["گزارش‌ها","board"],disk:['فضای ذخیره‌سازی','disk'],home:['پیشخوان','sun'],projects:['پروژه‌ها','folder'],project:['پروژه','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
+const PAGES={reports:["گزارش‌ها","board"],disk:['فضای ذخیره‌سازی','disk'],home:['پیشخوان','sun'],projects:['پروژه‌ها','folder'],project:['پروژه','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['اعلان‌ها','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
 const STATES=['برای انجام','در حال انجام','انجام شده'],LEVELS=['عادی','مهم','فوری']
 const TYPES={text:'متن (تشخیص خودکار)',number:'عدد',url:'پیوند'} // فقط همین سه قالب را سرور می‌پذیرد
 let me,people=[],projects=[],db,base,rev,write,del,manage,page='home',feed={notes:[],chat:[],pending:[],menu:[]}
 let boardOrder='due',taskViewRows=[],taskViewFilter={active:false}
 let lastUid=0,pending=[],flushing=false,down=false,later=false,toastTimer,tick=0
-const S={project:'',hubId:'',hubMine:false,docProject:'',sheetProject:'',view:matchMedia('(max-width:820px)').matches?'list':'board',quick:'all',owner:'',q:'',day:today(),week:today(),peek:'',sheet:'',sort:{},cell:null,cq:'',rows:200,doc:'',edit:false,note:'all',tab:'look',ctx:{},just:''}
+const S={project:'',hubId:'',hubMine:false,docProject:'',sheetProject:'',view:matchMedia('(max-width:820px)').matches?'list':'board',quick:'all',owner:'',q:'',day:today(),week:today(),peek:'',sheet:'',sort:{},cell:null,cq:'',rows:200,doc:'',edit:false,note:'new',tab:'look',ctx:{},just:''}
 const allowed=k=>PAGES[k]&&(k!=='disk'||me.role==='owner')&&!(me.role==='guest'&&['projects','project','sheets','docs','team','reports'].includes(k))&&(k!=='project'||!!project(S.hubId))
 const find=(d,k,id)=>d[k].find(x=>x.id===id),task=id=>find(db,'tasks',id)
 const project=id=>projects.find(p=>String(p.id)===String(id||'')),projectList=()=>[['','بدون پروژه'],...projects.map(p=>[p.id,p.title])]
@@ -373,7 +373,7 @@ function remove(kind,id){
 /* ========== چارچوب و رسم ========== */
 const brand=`<div class="brand"><span class="mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M24 7H12a5 5 0 0 0 0 10h8a4 4 0 0 1 0 8H7"/><path class="d" d="M20 11l3 3 6-7"/></svg></span>سیمبا</div>`
 function login(note=''){
- const invite=location.hash.startsWith('#join=');modal.close();me=null;S.peek=''
+ const invite=location.hash.startsWith('#join=');modal.close();closePeek({history:false,focus:false});me=null;S.peek='';document.documentElement.classList.remove('ux-peek-modal')
  root.innerHTML=`<div class="login"><div class="auth">${brand}<form id="auth" class="stack"><h1>${invite?'رمز حسابتان را بسازید':'ورود به فضای کار'}</h1>${note?`<p class="muted">${esc(note)}</p>`:''}${invite?'':field('نام کاربری','username','','required dir="ltr" autocomplete="username" autocapitalize="none"')}${field('رمز عبور','password','',`type="password" dir="ltr" minlength="12" maxlength="128" required autocomplete="${invite?'new-password':'current-password'}"`)}${invite?'<small>دست‌کم ۱۲ کاراکتر</small>':''}<p class="error" role="alert"></p><button class="primary">${invite?'ساخت رمز و ورود':'ورود'}</button></form></div></div>`
 }
 document.addEventListener('invalid',e=>{const el=e.target;if(!el.matches('#auth input'))return;el.setCustomValidity('');if(el.validity.valueMissing)el.setCustomValidity(el.name==='username'?'نام کاربری را وارد کنید.':'رمز عبور را وارد کنید.');else if(el.validity.tooShort)el.setCustomValidity('رمز عبور باید دست‌کم ۱۲ کاراکتر باشد.')},true)
@@ -385,7 +385,7 @@ const UX_NAV_SECTIONS=[
  ['پیگیری و ارتباط',['alerts','chat','reports']],
  ['مدیریت',['team','prefs','disk']]
 ];
-const uxNavLabel={home:'پیشخوان و برنامهٔ روز',tasks:'کارها و نماها',projects:'فضاهای پروژه',calendar:'تقویم و زمان‌بندی',docs:'اسناد و دانش',sheets:'کاربرگ‌ها',alerts:'صندوق اعلان‌ها',chat:'دستیار سیمبا',reports:'گزارش‌ها',team:'اعضای تیم',prefs:'تنظیمات حساب',disk:'فضای ذخیره‌سازی'};
+const uxNavLabel={home:'پیشخوان و برنامهٔ روز',tasks:'کارها و نماها',projects:'فضاهای پروژه',calendar:'تقویم و زمان‌بندی',docs:'اسناد و دانش',sheets:'کاربرگ‌ها',alerts:'اعلان‌ها',chat:'دستیار سیمبا',reports:'گزارش‌ها',team:'اعضای تیم',prefs:'تنظیمات حساب',disk:'فضای ذخیره‌سازی'};
 const uxNavAliases={home:'امروز برنامه روز پیشخوان',tasks:'تسک وظیفه کانبان برد',projects:'پروژه فضای کاری',docs:'مستند دانش یادداشت',sheets:'شیت جدول داده',alerts:'اعلان یادآوری پیام',chat:'چت ربات هوش مصنوعی',prefs:'تنظیمات پروفایل حساب'};
 function uxProject(){
  if(!me||me.role==='guest')return null;
@@ -410,7 +410,7 @@ function shell(){
  root.innerHTML=`<div class="app"><aside class="side" aria-label="ناوبری سیمبا"><div class="ux-brand-row">${brand}${ibtn('uxside','جمع کردن منوی کناری','right','ux-side-toggle')}</div>${write?btn('new','کار جدید','plus','primary','aria-label="کار جدید" title="کار جدید"'):''}<button type="button" class="find ux-find" data-act="palette" aria-haspopup="dialog" aria-label="جستجو و فرمان" title="جستجو و فرمان (Ctrl+K)">${icon('search')}<span>جستجو و فرمان</span><kbd dir="ltr">Ctrl K</kbd></button>
  <nav class="ux-nav" aria-label="منوی اصلی">${uxNavGroups()}</nav><div class="gap"></div>
  <button type="button" class="meb" data-act="account" aria-label="تنظیمات حساب" title="تنظیمات حساب">${avatar(me.name,me.id)}<span><bdi dir="auto">${esc(me.name)}</bdi><br><small>${ROLES[me.role]}</small></span></button></aside>
- <main id="ux-main" tabindex="-1"><div id="view"></div></main></div><aside id="peek" tabindex="-1" aria-label="جزئیات کار"></aside>
+ <main id="ux-main" tabindex="-1"><div id="view"></div></main></div><div id="peek-backdrop" hidden aria-hidden="true"></div><aside id="peek" tabindex="-1" aria-label="جزئیات کار"></aside>
  <nav class="dock" aria-label="ناوبری گوشی">${nav('home')}${nav('tasks')}${write?ibtn('new','کار جدید','plus','primary'):nav('alerts')}${nav('calendar')}${btn('more','بیشتر','more','','aria-haspopup="dialog"')}</nav>`
  uxSidebarApply();paintNav()
 }
@@ -426,7 +426,7 @@ function paintNav(){
  const n=feed.notes.filter(x=>!x.seen).length
  $$('[data-nav]').forEach(b=>{
   (b.dataset.nav===page||page==='project'&&b.dataset.nav==='projects')?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')
-  if(b.dataset.nav==='alerts'){let c=$('.count',b);if(!c)b.insertAdjacentHTML('beforeend','<span class="count"></span>'),c=$('.count',b);c.textContent=n?num(n):'';b.setAttribute('aria-label',n?'صندوق، '+num(n)+' اعلان خوانده‌نشده':'صندوق')}
+  if(b.dataset.nav==='alerts'){let c=$('.count',b);if(!c)b.insertAdjacentHTML('beforeend','<span class="count"></span>'),c=$('.count',b);c.textContent=n?num(n):'';b.setAttribute('aria-label',n?'اعلان‌ها، '+num(n)+' اعلان خوانده‌نشده':'اعلان‌ها')}
  })
  uxPaintContext();
  document.title=(n?`(${num(n)}) `:'')+(page==='project'?project(S.hubId)?.title||'پروژه':PAGES[page][0])+' | سیمبا'
@@ -515,11 +515,11 @@ document.addEventListener('focusout',()=>setTimeout(()=>later&&render(),0))
 function go(p,push=true){
  if(!me||!allowed(p))return
  if(page==='docs'&&p!=='docs'&&window.SimbaNativeDocs?.active(S.doc)){window.SimbaNativeDocs.finish().then(ok=>{if(ok)go(p,push)});return}
- if(modal.open)modal.close();closePeek();if(page==='home'&&p!=='home'){homeCal={key:'',seq:homeCal.seq+1,rows:[],notes:[],holidays:[]}}page=p;if(p==='home')S.week=S.homeDay||today();S.q='';S.edit=false;S.cell=null;S.record=null
- if(push)try{history.pushState(null,'',p==='project'?'#project='+encodeURIComponent(S.hubId):'#'+p)}catch{}
+ const replacePeekEntry=!!history.state?.simbaPeek;if(modal.open)modal.close();closePeek({history:false,focus:false});if(page==='home'&&p!=='home'){homeCal={key:'',seq:homeCal.seq+1,rows:[],notes:[],holidays:[]}}page=p;if(p==='home')S.week=S.homeDay||today();S.q='';S.edit=false;S.cell=null;S.record=null
+ if(push)try{history[replacePeekEntry?'replaceState':'pushState'](null,'',p==='project'?'#project='+encodeURIComponent(S.hubId):'#'+p)}catch{}
  scrollTo(0,0);if(p==='project'){loadProjectReminders(S.hubId,true);loadHubDocTree(S.hubId,true)}if(p==='docs')loadDocTree(true,false).then(()=>{if(page==='docs'){if(window.SimbaNativeDocs?.active(S.doc))refreshDocChrome();else render(true)}});render(true)
 }
-addEventListener('popstate',()=>{const h=location.hash.slice(1);if(h.startsWith('join='))return login();if(me){const mt=h.match(/^meeting=([a-f0-9]{32}:\d{4}-\d{2}-\d{2})$/);if(mt&&allowed('calendar')){go('calendar',false);window.SimbaCalendar?.open(mt[1]);return}const nt=h.match(/^notification=([0-9]+)$/);if(nt&&allowed('alerts')){go('alerts',false);window.SimbaNotifications?.openEvent(nt[1]);return}const pid=h.match(/^project=([a-zA-Z0-9_-]{1,64})$/);if(pid){if(project(pid[1])&&me.role!=='guest')return openProject(pid[1],false);return go(allowed('projects')?'projects':'home',false)}const doc=h.match(/^document=([a-zA-Z0-9_-]{1,64})(?:&block=([a-zA-Z0-9_-]{1,64}))?$/);if(doc&&me.role!=='guest'&&(find(db,'docs',doc[1])||dkNode(doc[1])))return dkOpenNode(doc[1],doc[2]||'',false);const wb=h.match(/^workbook=([a-zA-Z0-9_-]{1,64})(?:&row=([a-zA-Z0-9_-]{1,64}))?$/);if(wb&&me.role!=='guest'&&find(db,'sheets',wb[1])){wbOpenSelection(find(db,'sheets',wb[1]));go('sheets',false);S.record=wb[2]||null;render(true);return}const member=h.match(/^member=([a-zA-Z0-9_-]{1,64})$/);if(member&&allowed('team')){const person=people.find(x=>String(x.id)===member[1]);if(person){go('team',false);S.q=person.name||person.username||'';render(true);return}}const t=h.match(/^task=([a-zA-Z0-9_-]{1,64})$/);if(t&&task(t[1])){go('tasks',false);openPeek(t[1]);return}if(S.peek&&h===page)return closePeek();go(PAGES[h]&&h!=='project'?h:'home',false)}})
+addEventListener('popstate',()=>{if(me&&restorePeekHistory())return;const h=location.hash.slice(1);if(h.startsWith('join='))return login();if(me){const mt=h.match(/^meeting=([a-f0-9]{32}:\d{4}-\d{2}-\d{2})$/);if(mt&&allowed('calendar')){go('calendar',false);window.SimbaCalendar?.open(mt[1]);return}const nt=h.match(/^notification=([0-9]+)$/);if(nt&&allowed('alerts')){go('alerts',false);window.SimbaNotifications?.openEvent(nt[1]);return}const pid=h.match(/^project=([a-zA-Z0-9_-]{1,64})$/);if(pid){if(project(pid[1])&&me.role!=='guest')return openProject(pid[1],false);return go(allowed('projects')?'projects':'home',false)}const doc=h.match(/^document=([a-zA-Z0-9_-]{1,64})(?:&block=([a-zA-Z0-9_-]{1,64}))?$/);if(doc&&me.role!=='guest'&&(find(db,'docs',doc[1])||dkNode(doc[1])))return dkOpenNode(doc[1],doc[2]||'',false);const wb=h.match(/^workbook=([a-zA-Z0-9_-]{1,64})(?:&row=([a-zA-Z0-9_-]{1,64}))?$/);if(wb&&me.role!=='guest'&&find(db,'sheets',wb[1])){wbOpenSelection(find(db,'sheets',wb[1]));go('sheets',false);S.record=wb[2]||null;render(true);return}const member=h.match(/^member=([a-zA-Z0-9_-]{1,64})$/);if(member&&allowed('team')){const person=people.find(x=>String(x.id)===member[1]);if(person){go('team',false);S.q=person.name||person.username||'';render(true);return}}const t=h.match(/^task=([a-zA-Z0-9_-]{1,64})$/);if(t&&task(t[1])){go('tasks',false);openPeek(t[1],{history:false});return}if(S.peek&&h===page)return closePeek();go(PAGES[h]&&h!=='project'?h:'home',false)}})
 
 /* ========== اجزای مشترک ========== */
 const head=(t,sub='',acts='')=>`<div class="head"><div><h1>${t}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="line">${acts}</div></div>`
@@ -975,6 +975,7 @@ function homeOverdueRow(t){return `<div class="trow home-overdue-row" data-flip=
 function homeOverdue(tasks,selected){const list=[...tasks].sort((a,b)=>(b.due===selected)-(a.due===selected)||byDue(a,b)),limit=homeCompact.matches?2:3;return `<section class="home-overdue" aria-labelledby="homeOverdueTitle"><div class="row home-overdue-head"><h2 id="homeOverdueTitle">کارهای عقب‌افتادهٔ انجام‌نشده <span data-home-overdue-count>${num(list.length)}</span></h2></div>${list.length?list.slice(0,limit).map(homeOverdueRow).join(''):'<p class="home-overdue-empty">کار عقب‌افتاده‌ای ندارید.</p>'}${list.length>limit?`<details class="home-overdue-more" ${S.homeOverdueOpen?'open':''}><summary>${num(list.length-limit)} کار عقب‌افتادهٔ دیگر</summary>${list.slice(limit).map(homeOverdueRow).join('')}</details>`:''}</section>`}
 function homeRelative(d,baseDay=today()){const n=diff(d,baseDay),abs=Math.abs(n);if(n===0)return 'امروز';if(n===-1)return 'دیروز';if(n===1)return 'فردا';if(abs<=6)return num(abs)+' روز '+(n<0?'پیش':'بعد');if(abs===7)return 'یک هفته '+(n<0?'قبل':'بعد');return ''}
 const homeExact=d=>WD[wk(d)]+' '+fa(d,{year:'numeric',month:'long',day:'numeric'});
+function releasePreview93(x){const header=String(x.text||'').split('\n')[0];const match=header.match(/^(.*?) نسخه ([0-9]+(?:-ux[0-9]+)?)(.*)$/);return match?esc(match[1]+' نسخه ')+'<bdi dir="ltr">'+esc(match[2])+'</bdi>'+esc(match[3]):esc(header)}
 function homeSummary(dayAll,part){const c=homeCalendarData(),ready=!!c&&!c.error&&(!c.loading||c.loaded>0),items=homeDayItems(S.homeDay||today(),c),counts={meeting:items.filter(x=>x.kind==='meeting').length,reminder:items.filter(x=>x.kind==='reminder').length,note:items.filter(x=>x.kind==='note').length};
  const stats=part==='tasks'?[['todo','برای انجام',dayAll.filter(t=>t.state===0).length],['doing','در حال انجام',dayAll.filter(t=>t.state===1).length],['done','تکمیل‌شده',dayAll.filter(t=>t.state===2).length]]:[['meeting','جلسه',ready?counts.meeting:c?.error?'—':'…'],['reminder','یادآوری',counts.reminder],['note','یادداشت',ready?counts.note:c?.error?'—':'…']];
  return `<div class="home-metrics home-metrics-inline" role="group" aria-label="${part==='tasks'?'وضعیت کارهای دارای موعد این روز':'رویدادهای این روز'}">${stats.map(([k,label,value])=>`<div class="home-metric ${k}" ${k==='note'&&!c?.notesSupported?'hidden':''}><b data-home-count="${k}">${typeof value==='number'?num(value):value}</b><span>${label}</span></div>`).join('')}</div>`
@@ -1091,11 +1092,11 @@ docs(){return dkView()
 alerts(){
  const p=feed.pending,n=feed.notes.filter(x=>S.note==='all'||!x.seen),unread=feed.notes.some(x=>!x.seen)
  const st={queued:'در صف بله',sent:'در بله هم ارسال شد',failed:'ارسال به بله ناموفق بود',sending:'در حال ارسال به بله'}
- const item=x=>`<div data-ux-note data-note-id="${esc(x.id)}" class="note ${x.seen?'':'new'}"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)}${st[x.status]?' · '+st[x.status]:''}</small></div><div class="line">${x.task&&task(x.task)?btn('opennote:'+x.id+':'+x.task,'باز کردن','','line-btn'):''}${btn('snooze:'+x.id,'یک ساعت بعد')}${x.status==='failed'&&!x.task&&feed.linked?btn('retry:'+x.id,'ارسال دوباره'):''}${x.seen?'':ibtn('seen:'+x.id,'خواندم','check')}</div></div>`
+ const item=x=>{const release=x.event_type==='release',openTask=x.task&&task(x.task),detail=release&&x.notification_id;return `<div data-ux-note data-note-id="${esc(x.id)}" class="note ${x.seen?'':'new'} ${release?'ux-release-note':''}"><i class="dot" aria-hidden="true"></i><div><p ${release?'dir="rtl"':'dir="auto"'}>${release?releasePreview93(x):esc(x.text)}</p><small>${stamp(x.ts)}${st[x.status]?' · '+st[x.status]:''}</small></div><div class="line">${openTask?btn('opennote:'+x.id+':'+x.task,'باز کردن','','line-btn'):detail?btn('notedetail:'+x.notification_id,'جزئیات','','line-btn'):''}${release?'':btn('snooze:'+x.id,'یک ساعت بعد')}${!release&&x.status==='failed'&&!x.task&&feed.linked?btn('retry:'+x.id,'ارسال دوباره'):''}${x.seen?'':ibtn('seen:'+x.id,'خواندم','check')}</div></div>` }
  const pendingPanel=p.length?`<details class="ux-reminders-fold group" data-reminders-fold ${S.remindersOpen?'open':''}><summary><h2>یادآوری‌های پیش رو <small>${num(p.length)}</small></h2>${icon('down')}</summary><div class="ux-reminders-list">${p.map(x=>`<div class="note" data-reminder-id="${esc(x.id)}"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${{1:'هر روز',7:'هر هفته'}[x.period]||'یک‌بار'}</small></div>${x.personal?btn('cancel:'+x.id,'لغو'):''}</div>`).join('')}</div></details>`:''
  const groups=[['خوانده‌نشده',n.filter(x=>!x.seen)],['امروز',n.filter(x=>x.seen&&tehranDay(x.ts)===today())],['پیش‌تر',n.filter(x=>x.seen&&tehranDay(x.ts)!==today())]]
- const content=groups.filter(([,items])=>items.length).map(([caption,items])=>`<section class="uxInbox"><h2>${caption} <small>${num(items.length)}</small></h2>${items.map(item).join('')}</section>`).join('')||'<div class="empty ux-empty"><span class="ux-empty-symbol" aria-hidden="true">'+icon('bell')+'</span><h2>چیز تازه‌ای ندارید</h2><p>'+(S.note==='new'?'همه را خوانده‌اید.':'ارجاع‌ها و یادآوری‌ها اینجا می‌آیند.')+'</p>'+btn('reminder','یادآوری جدید','plus','line-btn')+'</div>'
- return `<div class="narrow">${head('صندوق','',btn('reminder','یادآوری جدید','plus','primary'))}<div class="bar">${seg('نمایش',[['note:all','همه',S.note==='all'],['note:new','خوانده‌نشده',S.note==='new']])}<span class="push">${unread?btn('read','همه را خواندم','check'):''}</span></div>${content}${pendingPanel}</div>`
+ const content=groups.filter(([,items])=>items.length).map(([caption,items])=>`<section class="uxInbox"><h2>${caption} <small>${num(items.length)}</small></h2>${items.map(item).join('')}</section>`).join('')||'<div class="empty ux-empty"><span class="ux-empty-symbol" aria-hidden="true">'+icon('bell')+'</span><h2>'+(S.note==='new'?'اعلان خوانده‌نشده‌ای ندارید':'هنوز اعلانی ندارید')+'</h2><p>'+(S.note==='new'?'برای دیدن اعلان‌های قبلی، «همه» را انتخاب کنید.':'ارجاع‌ها و یادآوری‌ها اینجا می‌آیند.')+'</p>'+btn('reminder','یادآوری جدید','plus','line-btn')+'</div>'
+ return `<div class="narrow">${head('اعلان‌ها','',btn('reminder','یادآوری جدید','plus','primary'))}<div class="bar">${seg('نمایش',[['note:new','خوانده‌نشده',S.note==='new'],['note:all','همه',S.note==='all']])}<span class="push">${unread?btn('read','همه را خواندم','check'):''}</span></div>${content}${pendingPanel}</div>`
 },
  chat(){
   const own=me.role==='owner'?btn('bot','ربات تیم'):''
@@ -1272,10 +1273,47 @@ function gridKeys(e,td){
 }
 
 /* ========== پنل وظیفه ========== */
-let opener=''
+let peekOpener=null,peekBase='',peekPage='',peekMode='',peekClosePending=null
 const uxPeekMobile=matchMedia('(max-width:820px)')
-function syncPeekModal(){const p=$('#peek'),show=!!S.peek&&uxPeekMobile.matches;if(!p)return;for(const el of [$('.app'),$('.dock')])if(el)el.inert=show;if(show){p.setAttribute('role','dialog');p.setAttribute('aria-modal','true')}else{p.removeAttribute('role');p.removeAttribute('aria-modal')}}
+const uxPeekWide=matchMedia('(min-width:1280px)')
+const peekDockPages=new Set(['home','tasks','calendar','project'])
+function peekIsModal(){return !!S.peek&&(peekMode==='modal'||!peekDockPages.has(page)||!uxPeekWide.matches)}
+function syncPeekModal(){
+ const p=$('#peek'),app=$('.app'),back=$('#peek-backdrop'),open=!!S.peek,show=peekIsModal();
+ document.documentElement.classList.toggle('ux-peek-modal',show);
+ if(!p)return;
+ app?.classList.toggle('ux-peek-docked',open&&!show);
+ for(const el of [app,$('.dock')])if(el)el.inert=show;
+ if(back)back.hidden=!show||uxPeekMobile.matches;
+ if(open){
+  p.dataset.mode=show?'modal':'dock';
+  p.setAttribute('role',show?'dialog':'complementary');
+  if(show)p.setAttribute('aria-modal','true');else p.removeAttribute('aria-modal');
+ }else{delete p.dataset.mode;p.removeAttribute('role');p.removeAttribute('aria-modal')}
+}
 uxPeekMobile.addEventListener('change',syncPeekModal)
+uxPeekWide.addEventListener('change',syncPeekModal)
+function peekOrigin(){
+ const el=document.activeElement;
+ if(!el||$('#peek')?.contains(el))return null;
+ const attr=['data-act','data-cal','data-notification','data-task-id','id'].find(a=>el.hasAttribute(a));
+ return {el,attr,value:attr?el.getAttribute(attr):''};
+}
+function restorePeekFocus(){
+ const o=peekOpener;peekOpener=null;
+ let target=o?.el;
+ if(!target?.isConnected||!target.getClientRects().length){
+  target=o?.attr?Array.from(document.querySelectorAll('['+o.attr+'="'+CSS.escape(o.value)+'"]')).find(el=>!$('#peek')?.contains(el)&&el.getClientRects().length&&el.tabIndex>=0):null;
+ }
+ (target?.tabIndex>=0?target:$('#ux-main'))?.focus({preventScroll:true});
+}
+function restorePeekHistory(){
+ const marker=history.state?.simbaPeek;
+ if(peekClosePending){const pending=peekClosePending;peekClosePending=null;if(!marker&&location.hash===pending.hash&&page===pending.page)return true}
+ if(S.peek&&location.hash===peekBase&&page===peekPage&&!marker){closePeek({history:false});return true}
+ if(marker&&marker.hash===location.hash&&marker.page===page&&task(marker.id)){openPeek(marker.id,{mode:marker.mode,history:false});return true}
+ return false
+}
 const taskStatusCache=new Map();
 async function taskStatusHeader(t,host){
  if(!host||me.role==='guest')return;
@@ -1296,11 +1334,31 @@ async function taskStatusHeader(t,host){
  sel.addEventListener('change',async()=>{const next=sel.value;sel.disabled=true;try{const result=await api('/task-core-action',{op:'status_set',id:t.id,status:next,rev:d.rev});await pull();render(true);toast(result.warnings?.length?'وضعیت با هشدار ذخیره شد.':'وضعیت ذخیره شد.')}catch(err){sel.value=item.workflow_status;sel.disabled=!write;toast(err.message||'تغییر وضعیت مجاز نیست.',null,true);await pull().catch(()=>{});render(true)}})
 }
 function canTaskWorkflow(p){return !!p&&(me.role==='owner'||me.role==='admin'||me.role==='manager'&&+p.created_by===+me.id)&&!p.archived}
-function openPeek(id){const t=task(id);if(!t)return toast('این کار دیگر وجود ندارد.');opener=document.activeElement?.dataset?.act||'';S.peek=id;drawPeek(true);syncPeekModal();$('#peek').focus({preventScroll:true})}
-function closePeek(){const p=$('#peek');if(!p||!S.peek)return;if(p.contains(document.activeElement))document.activeElement.blur();S.peek='';window.SimbaTaskDetail?.unmount();p.innerHTML='';syncPeekModal();if(!opener)$('#ux-main')?.focus({preventScroll:true});if(opener){const selector=`[data-act="${CSS.escape(opener)}"]`,target=$$('#view button'+selector+',#view a'+selector+',#view '+selector+'[tabindex]').find(x=>x.getClientRects().length&&x.tabIndex>=0)||$$(`.side ${selector},.dock ${selector}`).find(x=>x.getClientRects().length);(target||$("#ux-main"))?.focus({preventScroll:true})}}
+function openPeek(id,options={}){
+ const t=task(id);if(!t)return toast('این کار دیگر وجود ندارد.');
+ if(!S.peek){peekOpener=peekOrigin();peekBase=location.hash;peekPage=page;peekMode=options?.mode==='modal'?'modal':''}
+ else if(options?.mode==='modal')peekMode='modal';
+ const marker={id:String(id),mode:peekMode,hash:peekBase,page:peekPage};
+ if(options?.history!==false)try{
+  history[history.state?.simbaPeek?'replaceState':'pushState']({simbaPeek:marker},'',location.href);
+ }catch{}
+ S.peek=id;drawPeek(true);syncPeekModal();$('#peek').focus({preventScroll:true});
+}
+function closePeek(options={}){
+ const p=$('#peek');if(!p||!S.peek)return;
+ const marker=history.state?.simbaPeek;
+ if(p.contains(document.activeElement))document.activeElement.blur();
+ S.peek='';window.SimbaTaskDetail?.unmount();p.innerHTML='';syncPeekModal();
+ if(options?.focus!==false)restorePeekFocus();else peekOpener=null;
+ if(options?.history!==false&&marker&&marker.hash===location.hash){
+  peekClosePending={hash:location.hash,page};history.back();
+ }
+ peekMode='';peekBase='';peekPage='';
+}
+document.addEventListener('click',e=>{if(e.target.id==='peek-backdrop')closePeek()})
 function drawPeek(force){
  const p=$('#peek');if(!p)return
- const t=S.peek&&task(S.peek),planHost=p.querySelector('[data-tsk-planning]'),planOpen=planHost?.dataset.taskId===String(S.peek)&&!!planHost.querySelector('details')?.open;if(!t){S.peek='';window.SimbaTaskDetail?.unmount();p.innerHTML='';syncPeekModal();return}
+ const t=S.peek&&task(S.peek),planHost=p.querySelector('[data-tsk-planning]'),planOpen=planHost?.dataset.taskId===String(S.peek)&&!!planHost.querySelector('details')?.open;if(!t){if(S.peek)closePeek();else{window.SimbaTaskDetail?.unmount();p.innerHTML='';syncPeekModal()}return}
  if(!force&&typing(p))return
  const ppl=active().map(x=>[x.id,x.name]),validOwner=!!t.uid&&ppl.some(x=>x[0]===t.uid),canRemind=validOwner&&!!t.due&&t.state!==2;if(t.uid&&!ppl.some(x=>x[0]===t.uid))ppl.push([t.uid,ownerOf(t)])
  const link=(k,l,a,i)=>`<div class="prop"><span>${l}</span><span class="line" style="flex-wrap:nowrap"><select data-f="${k}" aria-label="${l}">${opts([['','بدون '+l],...a.map(x=>[x.id,x.title])],t[k])}</select>${t[k]?ibtn('goto:'+k+':'+t[k],'باز کردن '+l,i):''}</span></div>`,checks=steps(t)
@@ -1643,8 +1701,9 @@ const A={
  col(i){const s=sheet(),old=i!==undefined;if(old&&!write)return A.sort(i,1);pop(old?'ستون «'+esc(s.cols[i])+'»':'ستون جدید',(old?`<div class="line" style="margin-bottom:1rem">${btn('sort:'+i+':1','صعودی','up','line-btn')}${btn('sort:'+i+':-1','نزولی','down','line-btn')}${S.sort[s.id]?btn('sort','بدون ترتیب'):''}</div>`:'')+form('colform',`<input type="hidden" name="i" value="${i??''}">${field('نام ستون','name',old?s.cols[i]:'','required maxlength="120"')}<label>نوع ستون<select name="type">${opts(Object.entries(TYPES),old?s.formats?.[i]||'text':'text')}</select></label>`,old?'ذخیرهٔ ستون':'افزودن ستون')+(old&&del&&s.cols.length>1?btn('dropcol:'+i,'حذف ستون','trash','danger'):''))},
  sort(c,d){if(modal.open)modal.close();c===undefined?delete S.sort[S.sheet]:S.sort[S.sheet]={c:+c,d:+d};render(true)},
  async dropcol(i){const id=S.sheet,name=sheet().cols[i],cid=sheet().colIds[i];if(!await ask('ستون «'+name+'» و همهٔ داده‌هایش حذف شود؟','حذف ستون'))return;modal.close();delete S.sort[id];S.cell=null;commit(d=>{const s=find(d,'sheets',id);if(!s||s.colIds[i]!==cid||s.cols[i]!==name||s.cols.length<2)return false;s.colIds.splice(i,1);s.cols.splice(i,1);s.formats?.splice(i,1);s.rows.forEach(r=>r.splice(i,1))},'ستون حذف شد')},
- say,async seen(id){await api('/seen',{id:+id});await poll();render()},async read(){await api('/read',{});await poll();render()},async retry(id){await api('/retry',{id:+id});await poll();render()},async cancel(id){await api('/cancel',{id:+id});await poll();render();toast('یادآوری لغو شد')},
- async opennote(id,t){openPeek(t);await api('/seen',{id:+id});await poll();render()},
+ say,async seen(id){const n=feed.notes.find(x=>x.id==id);if(n?.notification_id)await api('/notification-read',{id:+n.notification_id});else await api('/seen',{id:+id});await poll();render()},async read(){if(feed.restricted){for(const n of feed.notes.filter(x=>!x.seen&&x.notification_id))await api('/notification-read',{id:+n.notification_id})}else await api('/read',{});await poll();render()},async retry(id){await api('/retry',{id:+id});await poll();render()},async cancel(id){await api('/cancel',{id:+id});await poll();render();toast('یادآوری لغو شد')},
+ async opennote(id,t){if(!task(t))return toast('این کار دیگر در دسترس نیست.');openPeek(t,{mode:'modal'});await A.seen(id)},
+ notedetail(id){return window.SimbaNotifications?.openEvent(id)},
  async snooze(id){const n=feed.notes.find(x=>x.id==id);await api('/reminder',{ts:Math.floor(Date.now()/1000)+3600,text:n.text.replace(/^یادآوری • /,'').slice(0,500),period:0});await api('/seen',{id:+id});await poll();render();toast('یک ساعت دیگر یادآوری می‌شود')},
  reminder(d){S.rday=d&&d>=today()?d:shift(today(),1);pop('یادآوری جدید',form('reminder',`${field('چه چیزی را یادآوری کنم؟','text','','required maxlength="500" autofocus')}<div class="two"><label>روز${btn('rday',longDay(S.rday),'calendar','line-btn ux-picker-trigger','aria-haspopup="dialog"')}</label><label>ساعت به وقت تهران${clockField('time','09:00')}</label></div><label>تکرار<select name="period">${opts([[0,'یک‌بار'],[1,'هر روز'],[7,'هر هفته']],0)}</select></label>`,'ثبت یادآوری'))},
  rday(){pickDate(this,S.rday,v=>{S.rday=v;$('[data-act=rday] span',modal).textContent=longDay(v)},false)},
@@ -1804,7 +1863,7 @@ document.addEventListener('keydown',e=>{
  if(t.matches('#peek .title')&&e.key==='Enter'){e.preventDefault();return t.blur()}
  if(modal.open||$('#pop').open)return
  if(e.key==='Escape'&&S.peek)return closePeek()
- if(e.key==='Tab'&&S.peek&&uxPeekMobile.matches){const p=$('#peek'),a=[...p.querySelectorAll('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex="0"]')].filter(x=>x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden');if(!a.length){e.preventDefault();p.focus()}else if(e.shiftKey&&(document.activeElement===a[0]||document.activeElement===p)){e.preventDefault();a.at(-1).focus()}else if(!e.shiftKey&&document.activeElement===a.at(-1)){e.preventDefault();a[0].focus()}return}
+ if(e.key==='Tab'&&S.peek&&peekIsModal()){const p=$('#peek'),a=[...p.querySelectorAll('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex="0"]')].filter(x=>x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden');if(!a.length){e.preventDefault();p.focus()}else if(e.shiftKey&&(document.activeElement===a[0]||document.activeElement===p)){e.preventDefault();a.at(-1).focus()}else if(!e.shiftKey&&document.activeElement===a.at(-1)){e.preventDefault();a[0].focus()}return}
  if(t.matches('.grid td'))return gridKeys(e,t)
  const c=t.closest('[data-drag]');if(c&&e.shiftKey&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();const s=task(c.dataset.drag).state+(e.key==='ArrowLeft'?1:-1);if(s>=0&&s<3)patch(c.dataset.drag,{state:s},'وضعیت: '+STATES[s]);return}
  if(!free||e.ctrlKey||e.metaKey||e.altKey)return
@@ -2092,14 +2151,16 @@ async function drawDisk(v){
 
 async function openAlert(id,refresh=false){
  if(refresh){
-  if(modal.open||S.peek||page==='docs')return toast('اعلان تازه در صندوق شماست.')
+  if(modal.open||S.peek||page==='docs')return toast('اعلان تازه‌ای دارید.')
   try{await pull();feed=chatFeed(await api('/feed'))}catch{return toast('دریافت اعلان ممکن نشد.',null,true)}
  }
  if(!me||modal.open||S.peek)return
  const target=feed.notes?.find(n=>String(n.id)===String(id))?.task
- if(target&&task(target))openPeek(target)
- else go('alerts')
+ if(target&&task(target)){openPeek(target,{mode:'modal'});await A.seen(id)}
+ else {go('alerts');const note=feed.notes.find(n=>String(n.id)===String(id));if(note?.notification_id&&note.event_type==='release')window.SimbaNotifications?.openEvent(note.notification_id)}
 }
+window.SimbaOpenNotificationTask=id=>{if(!task(id)){toast('این کار دیگر در دسترس نیست.');return false}openPeek(id,{mode:'modal'});return true};
+window.SimbaRefreshNotifications=async()=>{await poll();render()};
 function clockField(key,value='',disabled=false){
  return `<input type="hidden" ${key==='remind'?'data-f="remind"':'name="'+key+'"'} value="${esc(value||'')}"><button class="sim-time line-btn ux-picker-trigger" type="button" aria-haspopup="dialog" ${disabled?'disabled':''}>${icon('clock')}<span>${value?digits(value):'انتخاب ساعت'}</span></button>`
 }
@@ -2142,7 +2203,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){const menu=document
 
 document.addEventListener('click',ev=>{
  const note=ev.target.closest('[data-ux-note]');if(!note||ev.target.closest('button,a,input')||getSelection()?.toString())return
- note.querySelector('[data-act^="opennote:"]')?.click()
+ note.querySelector('[data-act^="opennote:"],[data-act^="notedetail:"]')?.click()
 })
 
 document.addEventListener('click',e=>document.querySelectorAll('.ux-view-menu[open],.cl-menu[open],.ux-page-menu[open],.wb-tool-menu[open]').forEach(x=>{if(!x.contains(e.target))x.open=false}),true)

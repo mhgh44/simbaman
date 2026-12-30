@@ -124,7 +124,11 @@ def changed(c,old,new,actor,task_statuses=None,channel='unknown'):
     task_runtime.audit(c,old,new,actor,channel)
     return guard
 def fire(c):
+    import demo_guard
     for r in c.execute('SELECT * FROM reminders WHERE ts<=%s',(now(),)).fetchall():
+        if demo_guard.quiet_reminder(c,r):
+            c.execute('DELETE FROM reminders WHERE id=%s',(r['id'],))
+            continue
         # Project-only reminders are not delivered after membership/account loss
         # or project removal. Personal and task-originated reminders are unchanged.
         if r.get('project') is not None and r['task'] is None and r['extra_task'] is None and not project_hub.can_access(c,r['uid'],r['project']):
@@ -331,7 +335,7 @@ def incoming(c,up,token=None):
                         else:emit(c,uid,'جزئیات وظیفه: '+result['url'],'bot')
             except (ValueError,TypeError,KeyError,PermissionError):
                 logging.warning('Notification callback rejected')
-            if token and isinstance(cb.get('id'),str):
+            if token and isinstance(cb.get('id'),str) and __import__('demo_guard').allow_bale(c):
                 try:api(token,'answerCallbackQuery',callback_query_id=cb['id'])
                 except Exception:logging.warning('Notification callback acknowledgement failed')
             return
@@ -342,7 +346,7 @@ def incoming(c,up,token=None):
         if action and chat.get('type')=='private' and cid==str((cb.get('from') or {}).get('id')):
             row=c.execute('SELECT uid FROM links JOIN users ON uid=id WHERE chat=%s AND active=1',(cid,)).fetchone()
             if row:message(c,row['uid'],action,'bale',local=True)
-        if token and isinstance(cb.get('id'),str):
+        if token and isinstance(cb.get('id'),str) and __import__('demo_guard').allow_bale(c):
             try:api(token,'answerCallbackQuery',callback_query_id=cb['id'])
             except Exception as e:logging.warning('Callback acknowledgement: %s',type(e).__name__)
         return
@@ -517,6 +521,12 @@ def local_bale_voice_worker(connect):
         except Exception as e:logging.warning('Local Bale worker: %s',type(e).__name__)
         finally:_local_bale_queue.task_done()
 def outbound(connect):
+    import demo_guard
+    with connect() as gate:
+        if not demo_guard.allow_bale(gate):return
+        return _outbound(connect)
+
+def _outbound(connect):
     bs.recover_media(connect)
     with connect() as c:
         bot=c.execute('SELECT token FROM bale').fetchone()
