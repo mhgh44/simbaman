@@ -290,7 +290,7 @@ def handle(c,u,path,d,check):
         import protected_assistant as pa
         return dict(guard_epoch=pa.epoch(c,uid),menu=assistant.KEYS,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
           chat=history['messages'],chat_more=history['has_more'],
-          notes=ntf_engine.visible_legacy_notes(c,uid,rows("SELECT e.id,e.text,e.ts,e.seen,e.status,e.task FROM events e WHERE e.uid=%s AND e.side='note' AND "+ua.EVENT_VISIBLE_SQL+" ORDER BY e.id DESC LIMIT 100")),
+          notes=ntf_engine.visible_legacy_notes(c,uid,rows("SELECT e.id,e.text,e.ts,e.seen,e.viewed_at,e.status,e.task FROM events e WHERE e.uid=%s AND e.side='note' AND "+ua.EVENT_VISIBLE_SQL+" ORDER BY e.id DESC LIMIT 100")),
           pending=rows("SELECT id,text,ts,period,project,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" AND "+ua.REMINDER_VISIBLE_SQL+" ORDER BY ts"))
     if path=='/pair':
         check(not linked(c,uid) and c.execute('SELECT id FROM bale').fetchone())
@@ -336,7 +336,8 @@ def incoming(c,up,token=None):
                     result=ntf_engine.callback(c,cb)
                     if result:
                         uid=result['uid'];action=result['action']
-                        if action in ('start','done'):
+                        if action=='read':pass
+                        elif action in ('start','done'):
                             ans=flow.plan_batch(c,uid,[dict(command='task.'+action,arguments={'title':result['title']})])
                             emit(c,uid,ans,'bot')
                         elif action=='snooze':

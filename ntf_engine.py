@@ -58,6 +58,8 @@ def ensure(c):
         verified bigint,created bigint NOT NULL);
     """)
     c.execute("ALTER TABLE simba_ntf_event ADD COLUMN IF NOT EXISTS ack_channel text NOT NULL DEFAULT ''")
+    c.execute('ALTER TABLE events ADD COLUMN IF NOT EXISTS viewed_at bigint')
+    c.execute('ALTER TABLE simba_ntf_event ADD COLUMN IF NOT EXISTS read_at bigint')
 def channels(c,uid,event):
     if event=='storage':
         import disk_notify
@@ -310,7 +312,12 @@ def event_payload(c,uid,event_id):
         if not action_authorized(c,e):return None
         text=report_text(c,uid,e['dedupe'].split(':')[1]) if e['event_type']=='report' and e['dedupe'].startswith('report:') else e['text']
     out=dict(id=e['id'],text=text,kind=e['entity_kind'],entity_id=e['entity_id'],event_type=e['event_type'],created=e['created'],url=url(e['entity_kind'],e['entity_id'],e['id']))
-    out['snoozable']=e['event_type']!='release' and e['dedupe']!='operator:update-announcements-paused:20261230:v1'
+    out['snoozable']=e['entity_kind'] in ('task','personal','project','doc','sheet','meeting') and e['dedupe']!='operator:update-announcements-paused:20261230:v1'
+    if out['snoozable'] and e['entity_kind']=='task':
+        t=c.execute('SELECT assignee,status FROM task_index WHERE id=%s',(e['entity_id'],)).fetchone()
+        out['snoozable']=bool(t and t['assignee']==uid and t['status']!=2)
+    elif out['snoozable'] and e['entity_kind']=='personal':out['snoozable']=authorized(c,uid,'personal','')
+    out['read']=bool(e.get('read_at') or (e['legacy_id'] is not None and c.execute('SELECT 1 FROM events WHERE uid=%s AND id=%s AND seen=1',(uid,e['legacy_id'])).fetchone()) or c.execute('SELECT 1 FROM simba_ntf_outbox WHERE event=%s AND read_at IS NOT NULL',(event_id,)).fetchone())
     if scheduled:out['scheduled_report']=True
     return out
 def history(c,uid,before=None,limit=30):
@@ -329,6 +336,7 @@ def history(c,uid,before=None,limit=30):
     return dict(events=result,next=cursor if cursor and (len(result)>=limit or len(rows)>=limit*4+1) else None)
 def mark_read(c,uid,event):
     check(event_payload(c,uid,event))
+    c.execute('UPDATE simba_ntf_event SET read_at=coalesce(read_at,%s) WHERE uid=%s AND id=%s',(now(),uid,event))
     c.execute("UPDATE simba_ntf_outbox SET state='read',read_at=coalesce(read_at,%s) WHERE event=%s AND channel='app' AND state IN ('delivered','read')",(now(),event))
     c.execute("UPDATE events SET seen=1 WHERE uid=%s AND id=(SELECT legacy_id FROM simba_ntf_event WHERE id=%s AND uid=%s)",(uid,event,uid))
 def retry(c,uid,delivery):
@@ -423,6 +431,12 @@ def _deliver_once(connect,channel,provider):
     return True
 def bale_buttons(c,job):
     btn=[[{'text':'مشاهده در سیمبا','url':job['url']}]]
+    # Read is an explicit user acknowledgement of this accepted private message,
+    # never a provider receipt or an app viewport observation.
+    if job.get('event_type')!='release' and job.get('dedupe')!='operator:update-announcements-paused:20261230:v1':
+        token=secrets.token_urlsafe(20);h=hashlib.sha256(token.encode()).hexdigest()
+        c.execute('INSERT INTO simba_ntf_action(token_hash,uid,chat,event,action,expires) VALUES(%s,%s,%s,%s,%s,%s)',(h,job['uid'],job['target'],job['event'],'read',now()+7*86400))
+        btn.append([{'text':'خواندم','callback_data':'ntf:'+token}])
     if job['entity_kind']!='task':return {'inline_keyboard':btn}
     import task_core
     user=actor(c,job['uid'])
@@ -457,10 +471,20 @@ def callback(c,cb,apply=None):
     message=cb.get('message') or {};chat=message.get('chat') or {};sender=cb.get('from') or {}
     if chat.get('type')!='private' or str(chat.get('id'))!=str(sender.get('id')):return False
     h=hashlib.sha256(data[4:].encode()).hexdigest()
-    a=c.execute("""SELECT a.*,e.entity_id,e.entity_kind,e.source_project FROM simba_ntf_action a JOIN simba_ntf_event e ON e.id=a.event
-        JOIN links l ON l.uid=a.uid AND l.chat=a.chat WHERE a.token_hash=%s AND a.chat=%s AND a.message_id=%s AND a.used IS NULL AND a.expires>%s FOR UPDATE OF a""",
+    a=c.execute("""SELECT a.*,e.entity_id,e.entity_kind,e.source_project,e.event_type,e.dedupe FROM simba_ntf_action a JOIN simba_ntf_event e ON e.id=a.event
+        JOIN links l ON l.uid=a.uid AND l.chat=a.chat WHERE a.token_hash=%s AND a.chat=%s AND a.message_id=%s AND (a.used IS NULL OR a.action='read') AND a.expires>%s FOR UPDATE OF a""",
         (h,str(chat['id']),str(message.get('message_id')),now())).fetchone()
-    if not a or not authorized(c,a['uid'],a['entity_kind'],a['entity_id'],a['source_project']):return False
+    if not a:return False
+    if a['action']=='read':
+        if a['event_type']=='release' or a['dedupe']=='operator:update-announcements-paused:20261230:v1' or not event_payload(c,a['uid'],a['event']):return False
+        # The token is bound to the exact accepted provider message and verified
+        # private linked chat; replay sets the same receipt, not another message.
+        row=c.execute("UPDATE simba_ntf_outbox SET state='read',read_at=coalesce(read_at,%s) WHERE event=%s AND channel='bale' AND target=%s AND provider_id=%s AND state IN ('accepted','delivered','read') RETURNING id",(now(),a['event'],a['chat'],a['message_id'])).fetchone()
+        if not row:return False
+        mark_read(c,a['uid'],a['event'])
+        c.execute('UPDATE simba_ntf_action SET used=coalesce(used,%s) WHERE token_hash=%s',(now(),h))
+        return dict(uid=a['uid'],action='read',event=a['event'])
+    if not authorized(c,a['uid'],a['entity_kind'],a['entity_id'],a['source_project']):return False
     import task_core
     u=actor(c,a['uid'])
     import user_enforce as ue
@@ -517,12 +541,60 @@ def reminders(c,uid,tid=None):
     return [dict(r) for r in rows if authorized(c,uid,'task',r['task'])]
 def reminder_cancel(c,uid,rid):
     check(type(rid) is int and c.execute('UPDATE simba_ntf_reminder SET active=false WHERE uid=%s AND id=%s',(uid,rid)).rowcount)
+def snooze_source(c,uid,event):
+    e=event_payload(c,uid,event);check(e and e['snoozable'],'یادآوری دوباره برای این اعلان مجاز نیست.')
+    if e['kind']=='task':
+        t=task_for_reminder(c,uid,e['entity_id'])
+        text=t['title']
+    else:
+        check(authorized(c,uid,e['kind'],e['entity_id']),'یادآوری دوباره برای این اعلان مجاز نیست.')
+        text=re.sub(r'^(?:یادآوری(?: مجدد)?\s*•\s*)+','',e['text'])
+    source=c.execute('SELECT source_project FROM simba_ntf_event WHERE id=%s AND uid=%s',(event,uid)).fetchone()['source_project']
+    return e,text,source
+
+def visible_note(c,uid,legacy,lock=False):
+    import user_access as ua, user_enforce as ue
+    u=actor(c,uid)
+    if not u:return None
+    r=c.execute("SELECT e.* FROM events e WHERE e.uid=%s AND e.id=%s AND e.side='note' AND NOT e.dismissed AND "+ua.EVENT_VISIBLE_SQL+(" FOR UPDATE OF e" if lock else ""),(uid,legacy)).fetchone()
+    if not r:return None
+    mapped=c.execute('SELECT id FROM simba_ntf_event WHERE uid=%s AND legacy_id=%s ORDER BY id LIMIT 1',(uid,legacy)).fetchone()
+    if mapped:
+        if not event_payload(c,uid,mapped['id']):return None
+    elif ue.engaged(c,u) and (not r['task'] or not ue.task(c,u,r['task'])):return None
+    return r,mapped
+
+def mark_viewed(c,uid,ids):
+    check(isinstance(ids,list) and 1<=len(ids)<=100 and all(type(x) is int and x>0 for x in ids) and len(ids)==len(set(ids)))
+    out=[]
+    for legacy in sorted(ids):
+        if not visible_note(c,uid,legacy,True):continue
+        row=c.execute('UPDATE events SET viewed_at=%s WHERE uid=%s AND id=%s AND viewed_at IS NULL RETURNING viewed_at',(now(),uid,legacy)).fetchone() or c.execute('SELECT viewed_at FROM events WHERE uid=%s AND id=%s',(uid,legacy)).fetchone()
+        if row:out.append(dict(id=legacy,viewed_at=row['viewed_at']))
+    return out
+
+def snooze_legacy(c,uid,legacy,choice,custom=None,ts=None):
+    check(type(legacy) is int and legacy>0)
+    found=visible_note(c,uid,legacy,True);check(found,'اعلان در دسترس نیست.')
+    r,mapped=found
+    if mapped:return snooze(c,uid,mapped['id'],choice,custom,ts)
+    # Normalize only the existing visible legacy note. No new app row, no
+    # provider outbox, no change to the original read or delivery state.
+    kind='task' if r['task'] else 'personal';eid=r['task'] or ''
+    if kind=='task':task_for_reminder(c,uid,eid)
+    else:check(authorized(c,uid,kind,eid))
+    source=entity_project(c,kind,eid) or ''
+    event=c.execute("""INSERT INTO simba_ntf_event(uid,event_type,entity_kind,entity_id,text,created,dedupe,prepared,legacy_id,source_project)
+      VALUES(%s,'generic',%s,%s,%s,%s,%s,true,%s,%s) RETURNING id""",(uid,kind,eid,r['text'][:1500],r['ts'],'snooze-source:'+str(legacy),legacy,source)).fetchone()['id']
+    return snooze(c,uid,event,choice,custom,ts)
+
 def snooze(c,uid,event,choice,custom=None,ts=None):
     ts=now() if ts is None else ts
-    e=event_payload(c,uid,event);check(e)
-    check(e['kind']=='task','فقط برای اعلان وظیفه قابل استفاده است.')
-    task_for_reminder(c,uid,e['entity_id'])
-    if choice in ('10','30','60'):when=ts+int(choice)*60
+    check(type(event) is int and event>0)
+    snooze_source(c,uid,event)
+    if isinstance(choice,str) and re.fullmatch(r'[1-9][0-9]{0,4}',choice):
+        minutes=int(choice);check(1<=minutes<=10080,'فاصله یادآوری باید ۱ دقیقه تا ۷ روز باشد.')
+        when=ts+minutes*60
     elif choice=='tomorrow':when=int(dt.datetime.combine(dt.datetime.fromtimestamp(ts,TZ).date()+dt.timedelta(days=1),dt.time(9),TZ).timestamp())
     elif choice=='custom':check(type(custom) is int and ts<custom<=ts+366*86400);when=custom
     else:raise ValueError('زمان نامعتبر است.')
@@ -530,6 +602,7 @@ def snooze(c,uid,event,choice,custom=None,ts=None):
     c.execute('CREATE TABLE IF NOT EXISTS simba_ntf_snooze(uid bigint,event bigint REFERENCES simba_ntf_event(id),due bigint NOT NULL,active boolean NOT NULL DEFAULT true,PRIMARY KEY(uid,event))')
     c.execute('INSERT INTO simba_ntf_snooze(uid,event,due) VALUES(%s,%s,%s) ON CONFLICT(uid,event) DO UPDATE SET due=excluded.due,active=true',(uid,event,when))
     return when
+
 def refresh_task(c,task,old=None,ts=None):
     """Call within canonical task transition; never creates provider requests."""
     if not isinstance(task,dict) or not task.get('id'):return
@@ -560,9 +633,9 @@ def run_due(c,ts=None):
         c.execute('UPDATE simba_ntf_reminder SET active=%s,last_ts=%s,next_ts=%s WHERE id=%s',(n is not None,r['next_ts'],n,r['id']))
     if c.execute("SELECT to_regclass('simba_ntf_snooze') AS t").fetchone()['t']:
         for r in c.execute('SELECT s.*,e.entity_id FROM simba_ntf_snooze s JOIN simba_ntf_event e ON e.id=s.event WHERE s.active AND s.due<=%s FOR UPDATE OF s SKIP LOCKED LIMIT 50',(ts,)).fetchall():
-            try:t=task_for_reminder(c,r['uid'],r['entity_id'])
-            except (ValueError,PermissionError):t=None
-            if t:publish(c,r['uid'],'reminder','task',r['entity_id'],'یادآوری مجدد • '+t['title'],'snooze:'+str(r['event'])+':'+str(r['due']))
+            try:e,text,source=snooze_source(c,r['uid'],r['event'])
+            except (ValueError,PermissionError):e=None
+            if e:publish(c,r['uid'],'reminder',e['kind'],e['entity_id'],('یادآوری مجدد • '+text)[:1500],'snooze:'+str(r['event'])+':'+str(r['due']),source_project=source)
             c.execute('UPDATE simba_ntf_snooze SET active=false WHERE uid=%s AND event=%s',(r['uid'],r['event']))
     run_reports(c,ts)
 def report_text(c,uid,kind):
@@ -654,8 +727,10 @@ def handle(c,u,path,method,d):
         if method=='GET':return dict(reminders=reminders(c,uid,d.get('task')))
         if d.get('action')=='cancel':reminder_cancel(c,uid,d['id']);return dict(ok=True)
         return dict(id=reminder_set(c,uid,d))
+    if path=='/notification-viewed' and method=='POST':return dict(viewed=mark_viewed(c,uid,d['ids']))
     if path=='/notification-snooze' and method=='POST':
-        return dict(due=snooze(c,uid,d['id'],d['choice'],d.get('custom')))
+        check(set(d)<={'id','legacy','choice','custom'} and ('id' in d)!=('legacy' in d))
+        return dict(due=snooze_legacy(c,uid,d['legacy'],d['choice'],d.get('custom')) if 'legacy' in d else snooze(c,uid,d['id'],d['choice'],d.get('custom')))
     if path=='/notification-group-send' and method=='POST':
         check(set(d)=={'chat','nonce','confirmed'} and d['confirmed'] is True)
         return dict(id=group_notify(c,uid,d['chat'],d['nonce']))

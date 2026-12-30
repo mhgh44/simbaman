@@ -198,7 +198,7 @@ class App(BaseHTTPRequestHandler):
         if path in ai_tool_routes.ROUTES:return ai_tool_routes.handle(self,db,u,path,d)
         if path in ('/workbook','/workbook-action','/workbook-record','/workbook-export','/workbook-file'):
             return workbook.handle(self,db,u,path,d)
-        if path in ('/notification-settings','/notification-history','/notification-event','/notification-read','/notification-retry','/notification-reminders','/notification-snooze','/notification-groups','/notification-group-send'):
+        if path in ('/notification-settings','/notification-history','/notification-event','/notification-read','/notification-viewed','/notification-retry','/notification-reminders','/notification-snooze','/notification-groups','/notification-group-send'):
             from urllib.parse import parse_qs
             args={k: vals[-1] for k,vals in parse_qs(urlsplit(self.path).query).items()} if self.command=='GET' else d
             try:
