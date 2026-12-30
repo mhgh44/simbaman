@@ -125,3 +125,18 @@
  #view .dk-workspace.dk-document-open.dk-tree-open .dk-tree-toggle{display:none}
 }
 #view[data-page=docs]:has(.dk-workspace.dk-document-open)>.ux-project-mobile{display:none!important}
+
+/* V105: the knowledge tree docks at the physical left in the RTL workspace. */
+@media(min-width:761px){
+ #view .dk-workspace.dk-tree-open{grid-template-columns:minmax(0,1fr) minmax(210px,250px)}
+ #view .dk-workspace.dk-tree-open>.dk-main{grid-column:1;grid-row:1}
+ #view .dk-workspace.dk-tree-open>.dk-tree{grid-column:2;grid-row:1}
+ #view .dk-workspace.dk-tree-open.dk-panel-open{grid-template-columns:minmax(0,1fr) minmax(245px,300px) minmax(205px,235px);gap:14px}
+ #view .dk-workspace.dk-tree-open.dk-panel-open>.dk-tree{grid-column:3;grid-row:1}
+ #view .dk-workspace.dk-tree-open.dk-panel-open>.dk-panel{grid-column:2;grid-row:1}
+}
+@media(min-width:761px) and (max-width:1180px){
+ #view .dk-workspace.dk-tree-open.dk-panel-open{grid-template-columns:minmax(0,1fr) minmax(200px,230px)}
+ #view .dk-workspace.dk-tree-open.dk-panel-open>.dk-tree{grid-column:2;grid-row:1}
+ #view .dk-workspace.dk-tree-open.dk-panel-open>.dk-panel{grid-column:1;grid-row:2}
+}
