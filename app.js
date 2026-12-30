@@ -288,6 +288,7 @@ async function flush(){
      }
      if(r.warnings?.length)toast('این کار وابستگی تکمیل‌نشده دارد.',null,true)
      base=next;rev=Math.max(rev,r.rev)
+     if(op.cycleId&&!r.replayed&&find(next,'tasks',op.cycleId)?.state===2)window.SimbaDecor3D?.celebrate(op.cycleId)
     }
     pending.shift();tries=0
     // قاعدهٔ «ارتقای اولویت» روی سرور اجرا می‌شود؛ نتیجه‌اش را قبل از ذخیرهٔ بعدی می‌گیریم
