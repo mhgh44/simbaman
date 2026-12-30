@@ -149,6 +149,40 @@ def answer(c,uid,spec):
             return (head+'\n'+'\n\n'.join(_detail(c,m,a,guarded,f) for f in selected))[:2500]
         return UNAVAILABLE
     except (ValueError,OSError,TypeError,KeyError,PermissionError):return UNAVAILABLE
+def guide_catalog(c,uid):
+    """Role-scoped presentation of the same versioned product knowledge; no data/tool execution."""
+    actor,guarded=_actor(c,uid)
+    m=manifest();rows=_visible(m,actor,guarded)
+    registry={x['command']:x for x in m['tool_inventory']}
+    hints={'tasks':'در دستیار «کارهای من» یا «جستجوی کار …» را بپرسید.','projects':'در دستیار «پروژه‌ها» را بپرسید.','docs':'در دستیار «جستجوی سند …» را بپرسید.','workbooks':'در دستیار «جستجوی رکورد …» را بپرسید.'}
+    write_samples={'وظیفه «نمونه آزمایشی» ثبت کن':'task.create','یادم بنداز فردا ساعت ۹ جلسه':'reminder.create'}
+    features=[]
+    for f in rows:
+        base={k:f[k] for k in ('id','title','category')}
+        if guarded:
+            hint=hints.get(f['id'],'اطلاعات قابل دسترسی خود را بپرسید.')
+            features.append(dict(base,keywords=[f['title']],description='مسیر خواندنی و محدود به اطلاعات مجاز حساب شما.',steps=[hint],examples=[],pages=[],read_tools=[],proposal_tools=[],limitations='قابلیت تغییر، جزئیات مدیریتی یا دسترسی خارج از مجوز این حساب ارائه نمی‌شود.'))
+            continue
+        tool=f['assistant'];proposals=_proposals(c,actor,f,guarded)
+        reads=tool['read_tools'];examples=[]
+        for value in f['examples']:
+            target=write_samples.get(value)
+            if target:
+                if target in proposals:examples.append({'text':value,'kind':'propose'})
+                continue
+            # Information questions and known read queries only; unfamiliar mutation-shaped examples stay hidden.
+            q=norm(value)
+            if classify(value) or '?' in value or '؟' in value:
+                examples.append({'text':value,'kind':'learn'})
+            elif reads and not re.search(r'ثبت کن|ایجاد کن|ویرایش کن|حذف کن|لغو کن|تغییر بده|اضافه کن|بساز|یادم بنداز',q):
+                examples.append({'text':value,'kind':'read'})
+        def info(command):return {'command':command,'description':registry[command]['description']}
+        steps=[x.strip(' .؛') for x in re.split(r'؛|(?<=\.)\s+',f['use']) if x.strip(' .؛')]
+        limitations=tool['limitations']
+        if tool['proposal_tools'] and not proposals:limitations+=' این نقش مجوز عمومی پیشنهاد تغییر این بخش را ندارد.'
+        features.append(dict(base,keywords=f['keywords'],description=f['description'],steps=steps,examples=examples,pages=f['pages'],read_tools=[info(x) for x in reads],proposal_tools=[info(x) for x in proposals],limitations=limitations))
+    return {'release':m['release'],'model':m['assistant_model'],'guarded':guarded,'features':features,'direct_execute':False}
+
 def respond(c,uid,text):
     spec=classify(text)
     return answer(c,uid,spec) if spec else None

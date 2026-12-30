@@ -198,7 +198,7 @@ def route_gate(c,u,path,method,url,d):
     q=parse_qs(urlsplit(url).query,keep_blank_values=True);arg=lambda k:q.get(k,[None])[0]
     get=method=='GET'
     if path in ('/user-sessions','/prefs','/profile','/avatar','/push-key'):return
-    if get and path in ('/feed','/assignment-targets','/chat-history') or method=='POST' and path=='/message':return
+    if get and path in ('/feed','/assignment-targets','/chat-history','/product-help') or method=='POST' and path=='/message':return
     if path=='/notification-settings' or get and path in ('/notification-history','/notification-event','/notification-reminders') or method=='POST' and path in ('/notification-read','/notification-retry','/notification-snooze','/notification-viewed'):return
     if get and path=='/state':return
     if get and path in ('/relations','/relation-types','/relation-search','/relation-graph','/relation-impact'):return

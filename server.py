@@ -247,6 +247,11 @@ class App(BaseHTTPRequestHandler):
         user_enforce.route_gate(db,u,path,self.command,self.path,d)
         if path in rpt_routes.ROUTES:return rpt_routes.handle(self,db,u,path,d)
         if path in automation_routes.ROUTES:return automation_routes.handle(self,db,u,path,d)
+        if path=='/product-help' and self.command=='GET':
+            import product_capabilities as pc
+            try:return self.send(pc.guide_catalog(db,u['id']))
+            except PermissionError:return self.send({'error':'راهنما در محدوده مجاز حساب در دسترس نیست.'},403)
+            except (ValueError,OSError,TypeError,KeyError):return self.send({'error':'راهنمای این نسخه موقتاً در دسترس نیست.'},503)
         if path=='/feed' and self.command=='GET' and user_enforce.engaged(db,u):return self.send(user_enforce.safe_feed(db,u))
         if path in user_routes.ROUTES:return user_routes.handle(self,db,u,path,d,token)
         if path.startswith('/api/v1/'):return arc_api.route(self,db,u,path,d)
