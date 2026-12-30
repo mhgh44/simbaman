@@ -18,3 +18,25 @@
 .dk-workspace .doc.native-document.dk-document{max-width:none;width:100%;margin:0}.dk-document .native-doc-holder{padding-inline:clamp(.65rem,3vw,2rem);min-height:320px}.dk-document .native-doc-holder .ce-block__content,.dk-document .native-doc-holder .ce-toolbar__content{max-width:100%;margin-inline:0}.dk-document .native-doc-holder .ce-toolbar__content{position:relative}.dk-document .native-doc-holder .codex-editor__redactor{padding-bottom:100px!important}.dk-document .native-doc-holder .ce-block__content{min-width:0}.dk-message p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.dk-version-list .row{flex-wrap:wrap;gap:4px}.dk-version-list p{max-height:100px;overflow:auto;line-height:1.75;color:var(--sub);font-size:.83rem}.dk-panel-body form button:not([type=button]){align-self:start}.dk-menu{display:grid;gap:6px}.dk-menu button{justify-content:flex-start}.dk-version-full{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:65dvh;font:inherit;line-height:1.8;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px}
 @media(min-width:761px){.dk-main{min-height:calc(100dvh - 180px)}}
 @media(max-width:760px){.dk-document .native-doc-holder{padding-inline:7px;min-height:180px}.dk-doc-top .doc-native-head h1{max-width:calc(100% - 88px)}.dk-doc-top .doc-native-head .line{flex:0 0 auto}}
+/* Hierarchy of knowledge workspace: keep reading above auxiliary actions. */
+.dk-presence:empty{display:none}
+.dk-mobile-version{display:none!important}
+@media(max-width:760px){
+ .dk-workspace.dk-document-open{gap:8px}
+ .dk-document-open .dk-mobile-bar{padding:0 0 6px;border-bottom:1px solid var(--line);justify-content:space-between;min-height:44px}
+ .dk-document-open .dk-mobile-bar>button{min-height:44px}
+ .dk-doc-top{gap:6px}
+ .dk-doc-top>.row:first-child{gap:8px;align-items:center;flex-wrap:nowrap}
+ .dk-doc-top .dk-breadcrumb{flex:1 1 0;min-width:0;max-width:100%;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:thin;padding-block:4px}
+ .dk-doc-top .dk-breadcrumb>*{flex:none}
+ .dk-doc-top .dk-breadcrumb strong{max-width:14rem;overflow:hidden;text-overflow:ellipsis}
+ .dk-doc-top .dk-doc-actions{flex:0 0 auto;gap:4px;justify-content:flex-end}
+ .dk-doc-top .dk-doc-actions .dk-desktop-comment,.dk-doc-top .dk-doc-actions .dk-desktop-version{display:none!important}
+ .dk-mobile-version{display:inline-flex!important}
+ #view .dk-doc-top .rl-context-bar .rl-mount,.dk-doc-top .dk-doc-actions>button{min-height:44px}
+ .dk-doc-top .doc-native-head{gap:8px}
+ .dk-doc-top .doc-native-head h1{font-size:1.3rem;line-height:1.5;flex:1 1 0;max-width:none}
+ .dk-doc-top .doc-native-head .line{flex:0 0 auto}
+ .dk-document .native-doc-holder{padding-inline:8px}
+ .dk-presence{min-height:0}
+}

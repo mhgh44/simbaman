@@ -188,3 +188,15 @@
 
 /* Advanced workbook views */
 .wb-cal-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:10px;border-bottom:1px solid var(--line,#ddd)}.wb-cal-controls strong{flex:1;min-width:135px;text-align:center}.wb-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:8px;overflow:auto;align-items:stretch}.wb-cal-grid>b{text-align:center;color:var(--muted);font-size:.77rem;padding:5px}.wb-cal-day{min-width:0;min-height:110px;border:1px solid var(--line,#ddd);border-radius:8px;padding:5px;overflow:hidden}.wb-cal-day header{display:flex;align-items:center;justify-content:space-between;gap:4px}.wb-cal-day header small{font-size:.68rem;color:var(--muted)}.wb-cal-out{opacity:.42}.wb-cal-today{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.wb-advanced-card{border:1px solid var(--line,#ddd);border-radius:9px;padding:8px;margin:6px 0;min-width:0;overflow:hidden;background:var(--surface,transparent)}.wb-card-open{appearance:none;display:block;width:100%;text-align:start;border:0;background:transparent;color:inherit;padding:5px 0;cursor:pointer;overflow-wrap:anywhere}.wb-card-detail{display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere;padding:3px}.wb-card-detail small{color:var(--muted);font-size:.71rem;min-width:42px}.wb-card-media img{max-width:100%;max-height:160px;object-fit:contain}.wb-cal-day .wb-card-detail{display:none}.wb-lane-move{width:100%;margin-bottom:10px;font-size:.8rem}.wb-advanced-lane{min-width:240px}.wb-view-hint{padding:5px 10px;margin:0}.wb-gallery{align-items:start}@media(max-width:680px){.wb-cal-grid{display:block}.wb-cal-grid>b,.wb-cal-out,.wb-cal-day:not(:has(.wb-advanced-card)):not(.wb-cal-today){display:none}.wb-cal-day{min-height:0;margin:6px 0}.wb-cal-day .wb-card-detail{display:flex}.wb-cal-controls strong{order:-1;flex-basis:100%}.wb-advanced-lane{min-width:220px}}
+/* Explicit danger styling limited to the column action and confirmation. */
+.wb-dialog .wb-menu [data-wb=field-delete]{color:var(--red);border-block-start:1px solid var(--line);border-radius:0 0 8px 8px;margin-block-start:4px}
+.wb-dialog .wb-menu [data-wb=field-delete]:hover:not(:disabled){background:color-mix(in srgb,var(--red) 9%,var(--paper))}
+.wb-delete-dialog .wb-dialog-body{gap:12px;line-height:1.75}
+.wb-delete-notice{display:grid;gap:6px;padding:12px;border:1px solid color-mix(in srgb,var(--red) 45%,var(--line));border-radius:8px;background:color-mix(in srgb,var(--red) 7%,var(--paper))}
+.wb-delete-notice strong,.wb-impact-error{color:var(--red);overflow-wrap:anywhere}
+.wb-delete-notice p,.wb-impact-warning,.wb-impact-neutral{margin:0}
+.wb-impact-warning{color:var(--amber);font-weight:600}
+.wb-impact-neutral{color:var(--sub)}
+.wb-dialog .wb-btn.wb-danger-primary{background:var(--red)!important;color:var(--paper)!important;border-color:var(--red);min-height:44px}
+.wb-dialog .wb-btn.wb-danger-primary:hover{filter:brightness(.93)}
+.wb-delete-dialog footer .wb-btn{min-height:44px}

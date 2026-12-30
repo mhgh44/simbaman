@@ -27,3 +27,12 @@ dialog.avatar-crop-dialog::backdrop{background:#0009}
 @media(max-width:480px){dialog.avatar-crop-dialog{width:calc(100vw - 20px);max-width:calc(100vw - 20px)}.avatar-crop-stage{height:clamp(220px,42dvh,340px)}.profile-picture-row{gap:.7rem}.profile-picture-row .avatar{width:4.5rem;height:4.5rem}}
 .avatar{position:relative}.avatar .avatar-photo{position:absolute;inset:0}
 .avatar .avatar-photo[hidden]{display:none}
+
+/* Same profile renderer in lists, fields, and detail participants. */
+.choose8>.avatar,.list8 button>.avatar,.wb-person>.avatar,.td-person>.avatar{width:24px;height:24px;min-width:24px;flex:none;font-size:.75rem}
+#quick .quick-field .choose8>.avatar{width:24px;height:24px;flex:none;background:hsl(var(--h,170) 38% 86%);color:hsl(var(--h,170) 55% 20%);border-radius:50%;font-size:.75rem}
+.dark #quick .quick-field .choose8>.avatar{background:hsl(var(--h,170) 28% 27%);color:hsl(var(--h,170) 55% 86%)}
+.td-person{display:inline-flex;align-items:center;gap:.45rem}
+
+.tv-person,.usr-identity{display:inline-flex;align-items:center;gap:.45rem;min-width:0}
+.tv-person>.avatar,.usr-identity>.avatar,.cl-member .avatar{width:24px;height:24px;min-width:24px;flex:none;font-size:.75rem}

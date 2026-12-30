@@ -4,3 +4,17 @@ dialog.aut-dialog{width:min(860px,calc(100vw - 24px));max-height:90dvh;padding:0
 @media(max-width:600px){dialog.aut-dialog{width:calc(100vw - 12px);max-height:96dvh}.aut-form{grid-template-columns:1fr}.aut-dialog main{padding:12px}.aut-dialog button,.aut-dialog input,.aut-dialog select{min-height:40px}.aut-form-row{align-items:flex-start}.aut-form-row div{max-width:100%}}
 
 .aut-condition-group{border-inline-start:2px solid var(--border,#ddd);padding-inline-start:12px;max-width:100%;margin-block:8px}.aut-condition-item{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}.aut-condition-item>.aut-form-row{flex:1;min-width:0}.aut-preview{padding:10px;border:1px solid var(--border,#ddd);border-radius:8px;margin-block:8px}.aut-preview pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}.aut-dialog input[type=checkbox]{min-height:18px;width:18px}.aut-form section>div{display:flex;flex-wrap:wrap;gap:8px}.aut-form select{min-width:120px}@media(max-width:600px){.aut-condition-group{padding-inline-start:6px}.aut-condition-item>.aut-form-row{flex-basis:100%}.aut-form select{max-width:100%;min-width:0}}
+/* Empty rule list: one useful CTA and a separate secondary template path. */
+.aut-status:empty{display:none}
+.aut-intro{margin-block-end:6px}
+.aut-intro p,.aut-dialog main>small{color:var(--sub);line-height:1.7}
+.aut-empty{display:grid;justify-items:start;gap:10px;padding:20px;margin-block:16px;background:var(--surface);border:1px solid var(--border);border-radius:10px}
+.aut-empty h3{margin:0;font-size:1rem;color:var(--ink)}
+.aut-empty p{margin:0;color:var(--sub);font-size:.87rem;line-height:1.7;max-width:62ch}
+.aut-empty button{min-height:44px}
+.aut-template-row{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding-block:8px 16px}
+.aut-template-row .aut-field{flex:1 1 240px;min-width:0;max-width:420px;gap:6px}
+.aut-template-row select,.aut-template-row button{min-height:44px}
+@media(max-width:600px){.aut-empty{padding:16px;margin-block:12px}.aut-template-row .aut-field{flex-basis:100%;max-width:none}.aut-template-row button{width:100%}.aut-empty button{width:100%}}
+/* Do not inherit the global page-level main viewport sizing inside a dialog. */
+.aut-dialog main{min-height:0;margin:0;border:0;border-radius:0;background:transparent;overflow:visible}

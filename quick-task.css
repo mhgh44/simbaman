@@ -18,3 +18,11 @@
 #quick .quick-confidence:empty{display:none}
 #quick>.primary{position:sticky;bottom:0;z-index:2;min-height:46px}
 @media(max-width:480px){#modal.quick-task{width:100%;max-width:100%;padding:1rem}#quick .parsed{gap:.42rem}#quick .quick-field{padding:.45rem .5rem}#quick .quick-field select{font-size:.88rem}#quick .quick-raw textarea{min-height:66px}}
+
+#quick .quick-title-row{flex-wrap:wrap}
+#quick .quick-title-row>[data-act=quickvoice]{min-height:44px}
+#quick [data-act=quickvoice][aria-pressed=true]{color:var(--danger,#b42318);border-color:currentColor;background:var(--bg)}
+#quick .quick-voice-status:not([hidden]){flex:0 0 100%;font-size:.82rem;line-height:1.55;color:var(--sub)}
+#quick .quick-voice-status.is-error{color:var(--danger,#b42318)}
+#quick .quick-voice-file{font-size:.81rem;color:var(--sub);display:grid;gap:4px;width:100%;min-width:0}
+#quick .quick-voice-file input{max-width:100%;font:inherit}

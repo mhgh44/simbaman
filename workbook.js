@@ -153,7 +153,7 @@ function display(s,f,value){
  if(f.type==='single_select'||f.type==='multiple_select'||f.type==='relation'){
   const ary=f.type==='single_select'?[v]:rawArray(v),labels=new Map(options(f));return '<span class="wb-tags">'+ary.slice(0,8).map(x=>'<span class="wb-tag" dir="auto">'+e(labels.get(String(x))??(typeof x==='object'?x.label??x.name??x.id:String(x)))+'</span>').join('')+(ary.length>8?'<small>+'+fa(ary.length-8)+'</small>':'')+'</span>';
  }
- if(['user','created_by','updated_by'].includes(f.type)){let user=(s.opts.people||[]).find(p=>String(p.id)===v);return '<span class="wb-person"><i>'+e((user?.name||v).slice(0,1))+'</i>'+e(user?.name||v)+'</span>'}
+ if(['user','created_by','updated_by'].includes(f.type)){let user=(s.opts.people||[]).find(p=>String(p.id)===v);return '<span class="wb-person">'+(window.SimbaUserAvatar?.render(user?.name||v,user?.id)||'<i>'+e((user?.name||v).slice(0,1))+'</i>')+e(user?.name||v)+'</span>'}
  if(f.type==='lookup'){const x=J(v);if(Array.isArray(x))return '<bdi dir="auto">'+e(x.map(i=>typeof i==='object'?i.label||i.name||i.id:String(i)).join('، '))+'</bdi>'}
  if(f.type==='url'&&/^https?:\/\//i.test(v))return '<a href="'+e(v)+'" target="_blank" rel="noopener noreferrer" dir="ltr">'+e(v)+'</a>';
  if(f.type==='date'||['datetime','created_at','updated_at'].includes(f.type)){
@@ -409,7 +409,7 @@ async function history(s,redo=false){
  const changes=redo?b:b.map(x=>({...x,value:x.expected,expected:x.value}));await saveChanges(s,changes,[],false);from.pop();to.push(b);render(s);
 }
 function dialog(s,title,body,onSubmit){
- const d=el('dialog',undefined,'wb-dialog');d.dir='rtl';d.lang='fa';d.innerHTML='<form class="wb-dialog-inner"><header><h2>'+e(title)+'</h2>'+icon('close-dialog','بستن','x')+'</header><div class="wb-dialog-body">'+body+'</div><p class="wb-dialog-error" role="alert"></p></form>';
+ const d=el('dialog',undefined,'wb-dialog');d.dir='rtl';d.lang='fa';d.setAttribute('aria-label',title);d.innerHTML='<form class="wb-dialog-inner"><header><h2>'+e(title)+'</h2>'+icon('close-dialog','بستن','x')+'</header><div class="wb-dialog-body">'+body+'</div><p class="wb-dialog-error" role="alert"></p></form>';
  s.h.append(d);d.showModal();const f=$('form',d);d.addEventListener('close',()=>d.remove(),{once:true});
  d.addEventListener('click',ev=>{if(ev.target===d)d.close();if(ev.target.closest('[data-wb=close-dialog]'))d.close()});
  f.addEventListener('submit',async ev=>{ev.preventDefault();if(!onSubmit)return;const b=ev.submitter;if(b)b.disabled=true;const er=$('.wb-dialog-error',d);er.textContent='';try{const r=await onSubmit(f,d,ev);if(r!==false&&d.open)d.close()}catch(err){er.textContent=err?.message||'عملیات انجام نشد.'}finally{if(b)b.disabled=false}});
@@ -572,7 +572,14 @@ function fieldMenu(s,f){
  if(a==='freeze-field'){const fs=new Set(s.config.freeze||[]);fs.has(f.id)?fs.delete(f.id):fs.add(f.id);s.config.freeze=[...fs];render(s)}
  if(a==='field-edit')fieldDialog(s,f);if(a==='field-copy')fieldDialog(s,f,true);
  if(a==='field-revert')dialog(s,'بازگردانی ستون','<p>در صورت وجود نسخه پیشین، نوع و مقادیر ستون به آخرین نسخه قبل از تبدیل بازمی‌گردد.</p>'+foot('بازگردانی'),async()=>{await action(s,'field_revert',{field:f.id})});
- if(a==='field-delete')Promise.resolve(s.opts.api('/rpt',{op:'field_impact',sheet:s.id,field:f.id},'POST')).then(r=>r?.count||0,()=>null).then(count=>dialog(s,'حذف ستون','<p>ستون «'+e(f.label)+'» و مقادیر آن حذف می‌شوند. در صورت وجود وابستگی کاربرگ، سرور حذف را متوقف می‌کند.</p>'+(count===null?'<p>بررسی گزارش‌های وابسته در دسترس نبود.</p>':count?'<p>این ستون در '+e(count)+' گزارش مجاز شما استفاده شده است. پس از حذف، گزارش‌های وابسته نیاز به اصلاح دارند.</p>':'')+foot('حذف ستون'),async()=>{await action(s,'field_delete',{field:f.id})}));
+ if(a==='field-delete'){
+  const check=async()=>{
+   let count=null;try{const r=await s.opts.api('/rpt',{op:'field_impact',sheet:s.id,field:f.id},'POST');if(Number.isInteger(r?.count)&&r.count>=0)count=r.count}catch{}
+   const notice='<div class="wb-delete-notice"><strong>ستون «'+e(f.label)+'» و مقادیر همه رکوردهای آن حذف می‌شوند.</strong><p>این عملیات از طریق واگردانی جدول قابل بازگشت نیست. اگر فقط نمی‌خواهید ستون را ببینید، از «پنهان کردن ستون» استفاده کنید.</p></div><p>ستون دارای وابستگی در کاربرگ، به تشخیص سرور، حذف نمی‌شود.</p>'+(count===null?'<p class="wb-impact-error" role="alert">بررسی گزارش‌های وابسته ممکن نشد. برای جلوگیری از حذف ناخواسته، دوباره تلاش کنید.</p>':count?'<p class="wb-impact-warning">این ستون در '+fa(count)+' گزارش مجاز شما استفاده شده است؛ گزارش‌های وابسته پس از حذف نیاز به اصلاح دارند.</p>':'<p class="wb-impact-neutral">در گزارش‌های مجاز شما وابستگی شناسایی نشد.</p>');
+   const confirm=dialog(s,'حذف ستون',notice+'<footer><button type="button" class="wb-btn" data-wb="close-dialog" autofocus>انصراف</button>'+(count===null?'<button type="button" data-wb="retry-impact" class="wb-btn wb-primary">تلاش دوباره</button>':'<button type="submit" class="wb-btn wb-danger-primary">حذف ستون</button>')+'</footer>',count===null?null:async()=>{await action(s,'field_delete',{field:f.id})});
+   confirm.classList.add('wb-delete-dialog');confirm.querySelector('[data-wb=retry-impact]')?.addEventListener('click',()=>{confirm.close();check()});
+  };check();
+ }
  });
 }
 function bind(s){

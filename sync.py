@@ -2,6 +2,8 @@ import user_access as ua
 import ntf_engine
 import user_enforce as ue
 import voice_core
+import bale_status as bs
+import urllib.error
 import bridge
 import assistant,flow,team_ai,project_hub,correlation_lab
 import datetime as dt,time,json,secrets,hashlib,threading,urllib.request,re,logging,os
@@ -19,7 +21,7 @@ def linked(c,uid):
     return r and r['chat']
 def ntf_ready(c):
     return bool(c.execute("SELECT to_regclass('simba_ntf_event') AS t").fetchone()['t'])
-def emit(c,uid,text,side='note',task=None,ephemeral=False):
+def emit(c,uid,text,side='note',task=None,ephemeral=False,progress=None,terminal=True):
     if not uid or not text:return
     if side=='note' and not ephemeral and ntf_ready(c):
         return ntf_engine.stage_note(c,uid,text,task)
@@ -30,6 +32,8 @@ def emit(c,uid,text,side='note',task=None,ephemeral=False):
         c.execute("NOTIFY simba_delivery")
     if side=='note':
         c.execute('INSERT INTO phone_jobs(endpoint,event,due) SELECT endpoint,%s,%s FROM phone_subs WHERE uid=%s',(inserted,now(),uid))
+    if side=='bot' and not ephemeral:
+        bs.register(c,inserted,uid,progress if progress is not None else bs.current(uid),terminal)
     return inserted
 def log_rule(c,pid,kind,actor,detail,task=None):
     c.execute('INSERT INTO project_rule_runs(project,kind,actor,detail,task,ts) VALUES(%s,%s,%s,%s,%s,%s)',(int(pid),kind,actor,detail,task,now()))
@@ -197,7 +201,7 @@ def message(c,uid,text,side,local=False,record=True):
         emit(c,uid,'مثلاً «یادم بنداز فردا ساعت ۹ جلسه».','bot');return
     if not local_menu and not security_control and not re.fullmatch(r'(?:جزئیات |شماره )?(اولی|دومی|سومی|[0-9]{1,3})(?: چی)?|تاریخچه|/history|حافظه|آخرین پیام|پیام قبلی',cmd):
         import local_llm
-        emit(c,uid,local_llm.enqueue(c,uid,text,side),'bot');return
+        emit(c,uid,local_llm.enqueue(c,uid,text,side,progress=bs.current(uid) if side=='bale' else None),'bot');return
     today=dt.datetime.now(TZ).date().isoformat()
     tasks=ua.assigned_tasks(c,uid)
     cmd=assistant.norm(text)
@@ -224,6 +228,7 @@ def unlink(c,uid,disconnect_ai=False):
         team_ai.cancel(c,uid)
         flow.clear(c,uid)
         c.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
+    c.execute('UPDATE simba_bale_status SET abandoned=true WHERE uid=%s AND progress IN (SELECT id FROM events WHERE uid=%s AND NOT dismissed)',(uid,uid))
     c.execute('DELETE FROM links WHERE uid=%s',(uid,))
     c.execute("UPDATE events SET status='local' WHERE uid=%s AND status='queued'",(uid,))
 
@@ -341,34 +346,51 @@ def incoming(c,up,token=None):
     if not row:return
     photo=msg.get('photo') or []
     voice=msg.get('voice') or msg.get('audio')
-    if (voice or photo) and ue.engaged(c,row['uid']):
-        import protected_assistant as pa
-        emit(c,row['uid'],'پیام رسانه‌ای','bale');pa.message(c,row['uid'],'راهنما')
-        return
-    if voice and not photo:
-        uid=row['uid']
-        emit(c,uid,'🎙️ پیام صوتی','bale')
-        try:
-            job=voice_core.voice_job(voice,msg.get('caption'))
-        except ValueError:
-            emit(c,uid,'شناسه فایل ویس از بله دریافت نشد؛ دوباره ویس بفرستید.','bot')
+    if not (photo or voice or text):return
+    uid=row['uid']
+    progress=bs.start(c,uid,cid,bs.key(up,msg,cid),'photo' if photo else 'voice' if voice else 'text')
+    if progress is None:return
+    if not c.execute('UPDATE simba_bale_status SET processed=true WHERE progress=%s AND NOT processed AND NOT abandoned AND final_event IS NULL',(progress,)).rowcount:return
+    with bs.scope(uid,progress):
+        if (voice or photo) and ue.engaged(c,uid):
+            import protected_assistant as pa
+            emit(c,uid,'پیام رسانه‌ای','bale');pa.message(c,uid,'راهنما')
             return
-        team_route=False
-        # The local ASR engine runs independently on the local server.
-        # Return a bounded, sender-scoped job to tick after its transaction commits.
-        progress=emit(c,uid,'⏳ در حال تبدیل صوت…','bot',ephemeral=True)
-        job['team_route']=team_route
-        return (uid,cid,job,progress)
-    if photo:
-        uid=row['uid']
-        import image_ocr
-        emit(c,uid,'🖼️ عکس دریافت شد','bale')
-        try:job=image_ocr.photo_job(photo)
-        except image_ocr.OCRError as e:
-            emit(c,uid,image_ocr.ERRORS.get(str(e),'تصویر قابل پردازش نیست.'),'bot');return
-        progress=emit(c,uid,'⏳ در حال استخراج متن تصویر…','bot',ephemeral=True)
-        return (uid,cid,job,progress)
-    elif text:message(c,row['uid'],text,'bale')
+        if voice and not photo:
+            uid=row['uid']
+            emit(c,uid,'🎙️ پیام صوتی','bale')
+            try:
+                job=voice_core.voice_job(voice,msg.get('caption'))
+            except ValueError:
+                emit(c,uid,'شناسه فایل ویس از بله دریافت نشد؛ دوباره ویس بفرستید.','bot')
+                return
+            team_route=False
+            # The local ASR engine runs independently on the local server.
+            # Return a bounded, sender-scoped job to tick after its transaction commits.
+            job['team_route']=team_route
+            return (uid,cid,job,progress)
+        if photo:
+            uid=row['uid']
+            import image_ocr
+            emit(c,uid,'🖼️ عکس دریافت شد','bale')
+            try:job=image_ocr.photo_job(photo)
+            except image_ocr.OCRError as e:
+                emit(c,uid,image_ocr.ERRORS.get(str(e),'تصویر قابل پردازش نیست.'),'bot');return
+            return (uid,cid,job,progress)
+        elif text:message(c,row['uid'],text,'bale')
+def _prepare_bale_status(c,up):
+    # Persist the status before potentially slow routing/ASR. No processing,
+    # mutation, or acceptance offset occurs in this first transaction.
+    if isinstance(up.get('callback_query'),dict):return
+    msg=up.get('message') or {};chat=msg.get('chat') or {};cid=str(chat.get('id'))
+    if chat.get('type')!='private' or cid!=str((msg.get('from') or {}).get('id')):return
+    text=(msg.get('text') or '').strip()[:1500]
+    if text.startswith('/start '):return
+    photo=msg.get('photo') or []; voice=msg.get('voice') or msg.get('audio')
+    if not (text or photo or voice):return
+    row=c.execute('SELECT uid FROM links JOIN users ON uid=id WHERE chat=%s AND active=1',(cid,)).fetchone()
+    if row:bs.start(c,row['uid'],cid,bs.key(up,msg,cid),'photo' if photo else 'voice' if voice else 'text')
+
 def tick(connect):
     with connect() as c:
         c.execute('SELECT pg_advisory_xact_lock(735126)')
@@ -377,16 +399,20 @@ def tick(connect):
     token=bot['token']
     try:
         updates=api(token,'getUpdates',offset=bot['update_offset'],timeout=1,limit=50)
-        if updates:
-            local_jobs=[]
+        for up in sorted(updates or [],key=lambda x:x['update_id']):
             with connect() as c:
                 c.execute('SELECT pg_advisory_xact_lock(735126)')
-                for up in sorted(updates,key=lambda x:x['update_id']):
-                    if up['update_id']<bot['update_offset']:continue
-                    work=incoming(c,up,token)
-                    if work is not None:local_jobs.append(work)
-                    c.execute('UPDATE bale SET update_offset=%s',(up['update_id']+1,))
-            for work in local_jobs:enqueue_local_bale_voice(connect,work)
+                cursor=c.execute('SELECT update_offset FROM bale WHERE id=1').fetchone()['update_offset']
+                if up['update_id']<cursor:continue
+                _prepare_bale_status(c,up)
+            # Status transaction committed and delivery listener notified.
+            with connect() as c:
+                c.execute('SELECT pg_advisory_xact_lock(735126)')
+                cursor=c.execute('SELECT update_offset FROM bale WHERE id=1').fetchone()['update_offset']
+                if up['update_id']<cursor:continue
+                work=incoming(c,up,token)
+                c.execute('UPDATE bale SET update_offset=%s',(up['update_id']+1,))
+            if work is not None:enqueue_local_bale_voice(connect,work)
     except Exception as e:logging.warning('Polling: %s',type(e).__name__)
 # One bounded worker; no database lock during download or recognition.
 import queue
@@ -400,28 +426,28 @@ def _finish_local_bale_voice(connect,work,envelope=None,error=None):
     uid,cid,job,progress=work
     with connect() as c:
         c.execute('SELECT pg_advisory_xact_lock(735126)')
-        if progress is not None:
-            c.execute("UPDATE events SET dismissed=TRUE WHERE id=%s AND uid=%s AND ephemeral",(progress,uid))
-            c.execute("NOTIFY simba_delivery")
+        if not bs.open_request(c,progress,uid,cid):return
         if not _same_bale_sender(c,uid,cid) or ue.engaged(c,uid):return
-        if error:
-            emit(c,uid,'🤖 پاسخ دستیار\n'+error,'bot');return
-        tx=envelope.get('text','')
-        if job.get('kind')=='photo':
+        with bs.scope(uid,progress):
+            if error:
+                emit(c,uid,'🤖 پاسخ دستیار\n'+error,'bot');return
+            tx=envelope.get('text','')
+            if job.get('kind')=='photo':
+                if envelope.get('status')!='ok' or not isinstance(tx,str) or not tx.strip():
+                    emit(c,uid,'متن خوانایی در تصویر شناسایی نشد؛ عکس واضح‌تر بفرستید.','bot');return
+                for i in range(0,len(tx),2500):emit(c,uid,'🖼️ متن استخراج‌شده از تصویر (OCR):\n'+tx[i:i+2500],'bot',terminal=False)
+                emit(c,uid,'استخراج تصویر فقط متن را تشخیص می‌دهد و ممکن است اشتباه کند. متن را بررسی کنید و درخواست خود را جداگانه بفرستید؛ هیچ تغییری خودکار انجام نشد.','bot')
+                return
             if envelope.get('status')!='ok' or not isinstance(tx,str) or not tx.strip():
-                emit(c,uid,'متن خوانایی در تصویر شناسایی نشد؛ عکس واضح‌تر بفرستید.','bot');return
-            for i in range(0,len(tx),2500):emit(c,uid,'🖼️ متن استخراج‌شده از تصویر (OCR):\n'+tx[i:i+2500],'bot')
-            emit(c,uid,'استخراج تصویر فقط متن را تشخیص می‌دهد و ممکن است اشتباه کند. متن را بررسی کنید و درخواست خود را جداگانه بفرستید؛ هیچ تغییری خودکار انجام نشد.','bot')
-            return
-        if envelope.get('status')!='ok' or not isinstance(tx,str) or not tx.strip():
-            emit(c,uid,'🤖 پاسخ دستیار\n'+('گفتار واضحی تشخیص داده نشد.' if envelope.get('status')=='no_speech' else 'تبدیل صوت کامل نشد؛ دوباره امتحان کنید.'),'bot');return
-        for i in range(0,len(tx),2700):emit(c,uid,'🎙️ متن ویس شما:\n'+tx[i:i+2700],'bot')
-        confident=voice_core.transcript_confident(envelope)
-        if not confident:
-            emit(c,uid,'🤖 پاسخ دستیار\nبخشی از ویس نامطمئن تشخیص داده شد؛ لطفاً متن را اصلاح کنید یا دوباره بفرستید.','bot');return
-        if identity_answer(c,uid,tx) or assistant.local_intent(tx) or assistant.norm(tx) in _local_bale_read:
-            message(c,uid,tx,'bale',local=True,record=False);return
-        message(c,uid,tx,'bale',local=False,record=False)
+                emit(c,uid,'🤖 پاسخ دستیار\n'+('گفتار واضحی تشخیص داده نشد.' if envelope.get('status')=='no_speech' else 'تبدیل صوت کامل نشد؛ دوباره امتحان کنید.'),'bot');return
+            bs.phase(c,progress,bs.REVIEW)
+            for i in range(0,len(tx),2700):emit(c,uid,'🎙️ متن ویس شما:\n'+tx[i:i+2700],'bot',terminal=False)
+            confident=voice_core.transcript_confident(envelope)
+            if not confident:
+                emit(c,uid,'🤖 پاسخ دستیار\nبخشی از ویس نامطمئن تشخیص داده شد؛ لطفاً متن را اصلاح کنید یا دوباره بفرستید.','bot');return
+            if identity_answer(c,uid,tx) or assistant.local_intent(tx) or assistant.norm(tx) in _local_bale_read:
+                message(c,uid,tx,'bale',local=True,record=False);return
+            message(c,uid,tx,'bale',local=False,record=False)
 
 def enqueue_local_bale_voice(connect,work):
     uid=work[0]
@@ -474,19 +500,32 @@ def local_bale_voice_worker(connect):
         except Exception as e:logging.warning('Local Bale worker: %s',type(e).__name__)
         finally:_local_bale_queue.task_done()
 def outbound(connect):
+    bs.recover_media(connect)
     with connect() as c:
         bot=c.execute('SELECT token FROM bale').fetchone()
         if not bot:return
         token=bot['token']
         cleanup=c.execute("SELECT e.id,e.remote_id,e.remote_chat FROM events e JOIN links l ON e.uid=l.uid AND l.chat::text=e.remote_chat JOIN users u ON e.uid=u.id AND u.active=1 WHERE e.ephemeral AND e.dismissed AND e.remote_id IS NOT NULL AND e.retry<=%s AND e.ts>%s ORDER BY e.id LIMIT 15",(now(),now()-172800)).fetchall()
-        rows=c.execute("SELECT e.*,l.chat,u.name AS sender_name,u.role AS sender_role FROM events e JOIN links l ON e.uid=l.uid JOIN users u ON e.uid=u.id WHERE u.active=1 AND l.chat IS NOT NULL AND e.status='queued' AND NOT e.dismissed AND retry<=%s ORDER BY e.id LIMIT 15",(now(),)).fetchall()
+        rows=c.execute("SELECT e.*,l.chat,u.name AS sender_name,u.role AS sender_role FROM events e JOIN links l ON e.uid=l.uid JOIN users u ON e.uid=u.id WHERE u.active=1 AND l.chat IS NOT NULL AND e.status='queued' AND NOT e.dismissed AND e.retry<=%s AND NOT EXISTS(SELECT 1 FROM simba_bale_status_reply b JOIN events p ON p.id=b.progress WHERE b.event=e.id AND p.status='queued' AND p.retry>%s) ORDER BY e.id LIMIT 15",(now(),now())).fetchall()
+        edits=c.execute("SELECT progress FROM simba_bale_status s JOIN events e ON e.id=s.progress WHERE NOT s.abandoned AND NOT e.dismissed AND e.status='sent' AND e.remote_id IS NOT NULL AND s.desired IS DISTINCT FROM s.sent_text AND s.edit_retry<=%s ORDER BY progress LIMIT 15",(now(),)).fetchall()
     for r in cleanup:
-        try:
-            api(token,'deleteMessage',chat_id=int(r['remote_chat']),message_id=int(r['remote_id']))
-            with connect() as c:c.execute('UPDATE events SET remote_id=NULL WHERE id=%s AND ephemeral AND dismissed',(r['id'],))
-        except Exception as e:
-            logging.warning('Progress cleanup: %s',type(e).__name__)
-            with connect() as c:c.execute('UPDATE events SET retry=%s WHERE id=%s AND ephemeral AND dismissed',(now()+60,r['id']))
+        with connect() as c:
+            # Reauthorize current owner/link and lock the exact progress row.
+            owner=c.execute("SELECT uid FROM events WHERE id=%s",(r['id'],)).fetchone()
+            if not owner:continue
+            account=c.execute("SELECT active FROM users WHERE id=%s FOR SHARE",(owner['uid'],)).fetchone()
+            if not account or account['active']!=1:continue
+            fresh=c.execute("SELECT remote_id,remote_chat,uid FROM events WHERE id=%s AND ephemeral AND dismissed AND remote_id IS NOT NULL AND retry<=%s FOR UPDATE",(r['id'],now())).fetchone()
+            if not fresh or not bs.same(c,fresh['uid'],fresh['remote_chat']):continue
+            try:
+                if api(token,'deleteMessage',chat_id=int(fresh['remote_chat']),message_id=int(fresh['remote_id'])) is not True:raise ValueError('delete rejected')
+                c.execute('UPDATE events SET remote_id=NULL WHERE id=%s AND ephemeral AND dismissed',(r['id'],))
+            except Exception as e:
+                logging.warning('Progress cleanup: %s',type(e).__name__)
+                c.execute('UPDATE events SET retry=%s WHERE id=%s AND ephemeral AND dismissed',(now()+60,r['id']))
+    for r in edits:
+        with connect() as c:
+            bs.edit(c,bs.state(c,r['progress']),token,api,now())
     for r in rows:
         # Membership/role revocation and outgoing transmission serialize on
         # this account's row. Never send a prefetched stale event.
@@ -495,6 +534,18 @@ def outbound(connect):
             if not fresh:
                 c.execute("UPDATE events SET status='local' WHERE id=%s AND uid=%s AND status='queued'",(r['id'],r['uid']))
                 continue
+            locked=c.execute("SELECT status,dismissed,retry FROM events WHERE id=%s AND uid=%s FOR UPDATE",(r['id'],r['uid'])).fetchone()
+            if not locked or locked['status']!='queued' or locked['dismissed'] or locked['retry']>now():continue
+            tracked=bs.state(c,r['id'])
+            if tracked:
+                if tracked['chat']!=str(r['chat']) or not bs.authorized(c,tracked):
+                    c.execute("UPDATE events SET status='local' WHERE id=%s",(r['id'],));continue
+                if tracked['progress']!=r['id']:
+                    if tracked['progress_status']=='queued':continue
+                    if tracked['progress_status']=='local':
+                        c.execute("UPDATE events SET status='local' WHERE id=%s",(r['id'],));continue
+                    bs.edit(c,tracked,token,api,now())
+            uncertain=False
             try:
                 current=c.execute("SELECT name FROM users WHERE id=%s",(r['uid'],)).fetchone()
                 name=' '.join(current['name'].split())
@@ -505,15 +556,29 @@ def outbound(connect):
                     markup=assistant.menu_keyboard()
                 if markup is not None:payload['reply_markup']=markup
                 result=api(token,'sendMessage',**payload)
-                if fresh['ephemeral'] and isinstance(result,dict):
-                    mid=result.get('message_id')
-                    if isinstance(mid,(str,int)) and str(mid).isdigit():
-                        c.execute('UPDATE events SET remote_id=%s,remote_chat=%s WHERE id=%s AND ephemeral',(int(mid),str(r['chat']),r['id']))
+                mid=result.get('message_id') if isinstance(result,dict) else None
+                if tracked and (type(mid) not in (int,str) or not str(mid).isdigit() or int(mid)<=0):
+                    # Server response missing the accepted message ID: outcome
+                    # uncertain. Never retry a potentially accepted send blindly.
+                    raise RuntimeError('missing accepted message id')
+                if fresh['ephemeral'] and type(mid) in (str,int) and str(mid).isdigit():
+                    c.execute('UPDATE events SET remote_id=%s,remote_chat=%s WHERE id=%s AND ephemeral',(int(mid),str(r['chat']),r['id']))
                 status='sent'
             except Exception as e:
                 logging.warning('Delivery: %s',type(e).__name__)
-                status='queued' if fresh['tries']<5 else 'failed'
+                if tracked:
+                    rejected=type(e) is ValueError or isinstance(e,urllib.error.HTTPError) and e.code==429
+                    terminal_http=isinstance(e,urllib.error.HTTPError) and e.code in (400,401,403,404)
+                    uncertain=not (rejected or terminal_http)
+                    limit=1 if tracked['progress']==r['id'] else 5
+                    status='queued' if rejected and fresh['tries']<limit else 'failed'
+                else:status='queued' if fresh['tries']<5 else 'failed'
             c.execute('UPDATE events SET status=%s,tries=tries+1,retry=%s WHERE id=%s',(status,0 if status=='sent' and fresh['ephemeral'] else now()+15*2**fresh['tries'],r['id']))
+            if tracked:
+                if status=='sent':bs.sent(c,tracked,r['id'],mid)
+                elif status=='failed':
+                    bs.failure(c,tracked,r['id'],uncertain)
+                    c.execute("NOTIFY simba_delivery")
 
 bale_ready=threading.Event()
 def listen(connect):

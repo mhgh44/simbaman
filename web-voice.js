@@ -119,6 +119,51 @@
   }catch(e){release();if(!closed){const advice=await micTrouble(e);if(!closed){box.classList.add('mic-failed');show(advice);retry.disabled=false;}}}finally{requesting=false}}
   retry.onclick=()=>{startCapture()};startCapture();
  }
+ // Task-only capture: one microphone, current draft, no additional dialog.
+ const quickSessions=new WeakMap();
+ function syncQuick(form){
+  if(!form)return;const x=quickSessions.get(form),mode=x?.mode||'idle',b=form.querySelector('[data-act=quickvoice]'),st=form.querySelector('.quick-voice-status'),file=form.querySelector('.quick-voice-file input');
+  if(b){if(!b._quickMic)b._quickMic=b.innerHTML;const shape=mode==='recording'?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>':b._quickMic;if(b.innerHTML!==shape)b.innerHTML=shape;b.disabled=mode==='permission'||mode==='working';b.setAttribute('aria-pressed',String(mode==='recording'));b.setAttribute('aria-label',mode==='recording'?'پایان ضبط و تبدیل به متن':mode==='working'?'در حال تبدیل صوت به متن':mode==='permission'?'در انتظار اجازه میکروفون':'شروع ضبط ویس');b.title=b.getAttribute('aria-label')}
+  if(st){st.hidden=!x?.message;st.textContent=x?.message||'';st.classList.toggle('is-error',!!x?.error)}
+  if(file)file.disabled=mode!=='idle';
+ }
+ function quickCapture(form,onDone,file){
+  let x=quickSessions.get(form);if(x&&x.mode!=='idle'){if(x.mode==='recording'&&!file)x.stop();return}
+  const owner=form.closest('dialog');if(!owner?.open)return;
+  let closed=false,stream=null,rec=null,chunks=[],size=0,timer=0,controller=new AbortController(),observer=null,failed=false,start=0;
+  x={mode:'permission',message:'در انتظار اجازه میکروفون…',error:false,stop};quickSessions.set(form,x);
+  const live=()=>!closed&&form.isConnected&&owner.open&&quickSessions.get(form)===x;
+  function show(mode,message,error=false){if(!live())return;Object.assign(x,{mode,message,error});syncQuick(form)}
+  function release(){clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());stream=null}
+  function cleanup(){if(closed)return;closed=true;controller.abort();observer?.disconnect();owner.removeEventListener('close',cleanup);if(rec?.state==='recording')try{rec.stop()}catch{}release();if(quickSessions.get(form)===x)quickSessions.delete(form)}
+  function finish(msg='',err=false){release();observer?.disconnect();owner.removeEventListener('close',cleanup);if(!live())return;show('idle',msg,err)}
+  function stop(){if(rec?.state==='recording'){show('working','در حال تبدیل صوت به متن…');try{rec.stop()}catch{failed=true;finish('توقف ضبط ناموفق بود. دوباره تلاش کنید.',true)}release()}}
+  async function deliver(blob){
+   if(!live()||failed)return;
+   if(!blob?.size)return finish('صوتی ثبت نشد. دوباره تلاش کنید.',true);
+   if(blob.size>MAX)return finish('حجم صوت بیش از ظرفیت ۲۰ مگابایت است.',true);
+   show('working','در حال تبدیل صوت به متن…');
+   try{
+    const audio=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]);reader.onerror=no;reader.readAsDataURL(blob)});
+    if(!live())return;
+    const r=await fetch('/quick-transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio}),signal:controller.signal});
+    const result=await r.json().catch(()=>({}));if(!live())return;
+    if(!r.ok||!String(result.text||'').trim())throw Error(result.error||(r.status===413?'حجم فایل بیش از ظرفیت انتقال است.':'تبدیل صوت به متن انجام نشد.'));
+    const note=await onDone(result);finish(note||'',!!note);
+   }catch(e){if(live())finish(e.message||'تبدیل ناموفق بود؛ دوباره تلاش کنید.',true)}
+  }
+  observer=new MutationObserver(()=>{if(!live())cleanup()});observer.observe(owner,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});owner.addEventListener('close',cleanup,{once:true});syncQuick(form);
+  if(file){deliver(file);return}
+  (async()=>{try{
+   stream=await acquireMic(()=>!live(),()=>show('permission','تلاش دوباره برای اتصال میکروفون…'));if(!live()){release();return}
+   const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(m=>MediaRecorder.isTypeSupported?.(m));
+   rec=new MediaRecorder(stream,mime?{mimeType:mime,audioBitsPerSecond:64000}:{audioBitsPerSecond:64000});
+   rec.ondataavailable=e=>{if(!live()||failed||!e.data.size)return;size+=e.data.size;if(size>MAX){failed=true;stop();finish('حجم صوت بیش از ظرفیت ۲۰ مگابایت است.',true);return}chunks.push(e.data)};
+   rec.onstop=()=>{release();if(live()&&!failed)deliver(new Blob(chunks,{type:rec.mimeType||'audio/webm'}));chunks=[]};
+   rec.onerror=()=>{failed=true;stop();finish('ضبط ناموفق بود. دوباره تلاش کنید.',true)};
+   rec.start(250);start=Date.now();show('recording','در حال ضبط • برای پایان دوباره بزنید');timer=setInterval(()=>show('recording','در حال ضبط • '+Math.floor((Date.now()-start)/1000).toLocaleString('fa-IR')+' ثانیه'),1000);
+  }catch(e){release();if(live()){const advice=await micTrouble(e);if(live())finish(advice,true)}}})();
+ }
  const fmt=t=>{const n=Math.max(0,Math.floor(Number(t)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};
  function player(x){const id=Number(x.voice_id);if(!Number.isSafeInteger(id)||id<1)return '';const duration=Math.max(0,Number(x.voice_duration)||0);const wave=Array.isArray(x.voice_waveform)?x.voice_waveform.slice(0,48).filter(Number.isFinite):[];
   const bars=wave.length?'<div class="voice-bars" aria-hidden="true">'+wave.map(v=>'<i style="--bar:'+Math.round(4+Math.max(0,Math.min(100,v))*.23)+'px"></i>').join('')+'</div>':'<div class="voice-trackline" aria-hidden="true"></div>';
@@ -126,5 +171,5 @@
  }
  function wire(container){for(const p of container.querySelectorAll('.voice-player')){if(p._voiceWired)continue;p._voiceWired=true;const a=p.querySelector('audio'),b=p.querySelector('button'),seek=p.querySelector('input'),time=p.querySelector('.voice-time'),bars=[...p.querySelectorAll('.voice-bars i')];const duration=()=>Number(p.dataset.duration)|| (Number.isFinite(a.duration)?a.duration:0);const update=()=>{const d=duration(),f=d?Math.min(1,a.currentTime/d):0;seek.value=Math.round(f*1000);p.style.setProperty('--played',(f*100)+'%');bars.forEach((v,i)=>v.classList.toggle('played',i<Math.ceil(f*bars.length)));time.textContent=fmt(a.currentTime)+' / '+(d?fmt(d):'--:--');p.classList.toggle('playing',!a.paused&&!a.ended);b.setAttribute('aria-label',a.paused?'پخش پیام صوتی':'توقف پخش')};
   b.onclick=()=>{if(a.paused){container.querySelectorAll('audio').forEach(other=>{if(other!==a)other.pause()});a.play().catch(()=>{time.textContent='پخش ناموفق بود'})}else a.pause()};seek.oninput=()=>{const d=duration();if(d){try{a.currentTime=Number(seek.value)/1000*d}catch{}}update()};for(const event of ['timeupdate','playing','pause','ended','loadedmetadata','durationchange'])a.addEventListener(event,update);a.addEventListener('error',()=>{time.textContent='پخش ناموفق بود'});update();}}
- window.SimbaWebVoice={open,recordInline,player,wire,active:()=>!!current,cancel:()=>current?.discard()};
+ window.SimbaWebVoice={open,recordInline,quickCapture,syncQuick,player,wire,active:()=>!!current,cancel:()=>current?.discard()};
 })();

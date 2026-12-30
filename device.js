@@ -117,7 +117,7 @@ function choose8(b,s){
  const input=box.firstElementChild,list=box.lastElementChild
  function paint(){
  const rows=options.filter(o=>!o.disabled&&o.textContent.includes(input.value.trim()))
- list.innerHTML=rows.map(o=>`<button type="button" role="option" aria-selected="${o.selected}" data-index="${o.index}">${s.dataset.f==='uid'&&o.value?'<b>'+esc(o.textContent.trim()[0])+'</b>':''}<span>${esc(o.textContent)}</span>${o.selected?icon('check'):''}</button>`).join('')||'<small>موردی پیدا نشد</small>'
+ list.innerHTML=rows.map(o=>`<button type="button" role="option" aria-selected="${o.selected}" data-index="${o.index}">${s.dataset.f==='uid'&&o.value?avatar(o.textContent.trim(),o.value):''}<span>${esc(o.textContent)}</span>${o.selected?icon('check'):''}</button>`).join('')||'<small>موردی پیدا نشد</small>'
  }
  input.oninput=paint;paint()
  box.onclick=e=>{
@@ -140,7 +140,7 @@ function props8(p){
  b.type='button';b.disabled=s.disabled;b.className='choose8';b.setAttribute('aria-haspopup','dialog')
  const v=s.selectedOptions[0]?.textContent||'انتخاب'
  b.setAttribute('aria-label',s.getAttribute('aria-label')+'، '+v)
- b.innerHTML=(s.dataset.f==='uid'&&s.value?'<b>'+esc(v.trim()[0])+'</b>':'')+'<span>'+esc(v)+'</span><i></i>'
+ b.innerHTML=(s.dataset.f==='uid'&&s.value?avatar(v.trim(),s.value):'')+'<span>'+esc(v)+'</span><i></i>'
  s.hidden=true;s.after(b);b.onclick=()=>choose8(b,s)
  }
 }

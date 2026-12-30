@@ -42,13 +42,13 @@ const choiceNames={owner:'مسئول',project:'پروژه',person:'مسئول',t
 const choiceOwnLabel=l=>l&&([...l.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).filter(Boolean).join(' ')||[...l.children].find(n=>n.matches('span,strong,b,small')&&!n.querySelector('select,input,button'))?.textContent?.trim())
 const choiceLabel=s=>s.getAttribute('aria-label')||choiceNames[s.id]||choiceNames[s.name]||choiceNames[s.dataset.f]||choiceOwnLabel(s.closest('label'))||'انتخاب'
 function choiceMatch8(text,q){if(!q.trim())return true;if(window.SimbaSearch)return window.SimbaSearch.matches(text,q);const norm=x=>String(x).replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[\u200c\s]+/g,' ').toLowerCase().trim();return norm(text).includes(norm(q))}
-function choiceButton8(b,s){const label=choiceLabel(s),v=s.selectedOptions[0]?.textContent?.trim()||'انتخاب';b.setAttribute('aria-label',label+'، '+v);b.innerHTML=(['uid','taskuid'].includes(s.dataset.f||s.name)&&s.value?'<b>'+esc(v[0])+'</b>':'')+'<span>'+esc(v)+'</span><i></i>';b.disabled=s.disabled}
+function choiceButton8(b,s){const label=choiceLabel(s),v=s.selectedOptions[0]?.textContent?.trim()||'انتخاب';b.setAttribute('aria-label',label+'، '+v);b.innerHTML=(choiceAvatar(s,v,s.value))+'<span>'+esc(v)+'</span><i></i>';b.disabled=s.disabled}
 function searchChoice8(b,s){
  const box=$('#pop');if(!box||s.disabled||!s.isConnected)return;if(box.open)box.close();
  const label=choiceLabel(s),options=Array.from(s.options);box.classList.add('list8');box.setAttribute('aria-label',label);
  box.innerHTML='<input type="search" aria-label="جست‌وجوی '+esc(label)+'" placeholder="جست‌وجوی '+esc(label)+'…" autocomplete="off"><div role="listbox" aria-label="'+esc(label)+'"></div>';
  const input=box.firstElementChild,list=box.lastElementChild;
- function paint(){const visible=options.filter(o=>!o.disabled&&choiceMatch8(o.textContent,input.value));list.innerHTML=visible.map(o=>'<button type="button" role="option" aria-selected="'+o.selected+'" data-index="'+o.index+'">'+(['uid','taskuid'].includes(s.dataset.f||s.name)&&o.value?'<b>'+esc(o.textContent.trim()[0])+'</b>':'')+'<span>'+esc(o.textContent)+'</span>'+(o.selected?icon('check'):'')+'</button>').join('')||'<small>موردی پیدا نشد</small>'}
+ function paint(){const visible=options.filter(o=>!o.disabled&&choiceMatch8(o.textContent,input.value));list.innerHTML=visible.map(o=>'<button type="button" role="option" aria-selected="'+o.selected+'" data-index="'+o.index+'">'+(choiceAvatar(s,o.textContent,o.value))+'<span>'+esc(o.textContent)+'</span>'+(o.selected?icon('check'):'')+'</button>').join('')||'<small>موردی پیدا نشد</small>'}
  input.oninput=paint;paint();
  box.onclick=e=>{const item=e.target.closest('[data-index]');if(!item){if(e.target===box)box.close();return}const index=+item.dataset.index;box.close();if(!s.isConnected||s.disabled||s.selectedIndex===index)return;s.selectedIndex=index;choiceButton8(b,s);s.dispatchEvent(new Event('input',{bubbles:true}));if(s.isConnected)s.dispatchEvent(new Event('change',{bubbles:true}))};
  box.onkeydown=e=>{const a=[...list.querySelectorAll('button')],i=a.indexOf(e.target);if(e.key==='Enter'&&i<0){e.preventDefault();a[0]?.click()}if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();(a[i+(e.key==='ArrowDown'?1:-1)]||input).focus()}};
@@ -56,8 +56,11 @@ function searchChoice8(b,s){
  align8(b,box);input.focus({preventScroll:true})
 }
 function enhanceChoice8(scope,selector){if(!scope)return;for(const s of scope.querySelectorAll(selector)){if(s.multiple||!s.options.length||s.required&&!s.value)continue;let b=s.nextElementSibling;if(!b?.classList.contains('choose8')){b=document.createElement('button');b.type='button';b.className='choose8 line-btn';b.setAttribute('aria-haspopup','dialog');if(s.id)b.id='choice8-'+s.id;s.hidden=true;s.after(b);b.onclick=()=>searchChoice8(b,s);s.addEventListener('change',()=>choiceButton8(b,s))}choiceButton8(b,s)}}
+const choiceAvatar=(s,n,id)=>['uid','taskuid','person','owner'].includes(s.dataset.f||s.name||s.id)&&id&&Number.isSafeInteger(+id)&&+id>0?avatar(n.trim(),id):''
 const hue=s=>[...String(s)].reduce((a,c)=>(a*31+c.charCodeAt(0))%360,7)
-const avatar=(n,id)=>{const p=id==null?null:(me?.id==id?me:people.find(x=>x.id==id)),v=p?.avatar;return `<span class="avatar" style="--h:${hue(n)}" title="${esc(n)}">${v&&/^[a-f0-9]{24}$/.test(v)&&Number.isSafeInteger(+id)?`${esc(n?.trim()[0]||"؟")}<img class="avatar-photo" src="/avatar?id=${+id}&v=${v}" alt="">`:esc(n?.trim()[0]||'؟')}</span>` }
+const avatar=(n,id)=>{const p=id==null?null:(String(me?.id)===String(id)?me:me?.role==='guest'?null:people.find(x=>String(x.id)===String(id))),v=p?.avatar;n=String(n??'');return `<span class="avatar" style="--h:${hue(n)}" title="${esc(n)}">${v&&/^[a-f0-9]{24}$/.test(v)&&Number.isSafeInteger(+id)?`${esc(n?.trim()[0]||"؟")}<img class="avatar-photo" src="/avatar?id=${+id}&v=${v}" alt="">`:esc(n?.trim()[0]||'؟')}</span>` }
+
+window.SimbaUserAvatar={render:avatar,node(name,id){const t=document.createElement('template');t.innerHTML=avatar(name,id);return t.content.firstElementChild}};
 
 /* تاریخ */
 const isoDay=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tehran'}).format(d)
@@ -450,7 +453,7 @@ function render(force){
  const relRef=page==='project'&&project(S.hubId)?{kind:'project',id:String(S.hubId)}:
   page==='docs'&&S.doc&&find(db,'docs',S.doc)?{kind:'document',id:String(S.doc)}:
   page==='sheets'&&S.sheet&&find(db,'sheets',S.sheet)?{kind:'sheet',id:String(S.sheet)}:null;
- if(relRef&&window.SimbaRelations){const rh=document.createElement('div');rh.className='rl-context-bar';const place=page==='sheets'?v.querySelector('.ux-sheet-menu .ux-page-menu-options'):page==='docs'?v.querySelector('.dk-doc-top .line,.dk-doc-top'):page==='project'?v.querySelector('.project-hub>.head>.line'):null;place?place.prepend(rh):v.prepend(rh);window.SimbaRelations.mount(rh,{ref:relRef,user:me,api})}
+ if(relRef&&window.SimbaRelations){const rh=document.createElement('div');rh.className='rl-context-bar';const place=page==='sheets'?v.querySelector('.ux-sheet-menu .ux-page-menu-options'):page==='docs'?(v.querySelector('.dk-doc-actions')||v.querySelector('.dk-doc-top')):page==='project'?v.querySelector('.project-hub>.head>.line'):null;place?place.prepend(rh):v.prepend(rh);window.SimbaRelations.mount(rh,{ref:relRef,user:me,api})}
  if(page==='alerts'&&window.SimbaNotifications){const b=document.createElement('button');b.type='button';b.className='rl-mount';b.textContent='تنظیمات و تاریخچه اعلان‌ها';b.onclick=()=>window.SimbaNotifications.open();const nav=v.querySelector('.narrow .head .line');if(nav){b.className='line-btn';b.textContent='تاریخچه و تنظیمات';nav.prepend(b)}else v.prepend(b)}
  if(page==='projects'){const fold=v.querySelector('.project-analytics-fold'),draw=()=>window.SimbaProjectCharts?.draw(v,window.SimbaProjectCharts.data(db.tasks,people),STATES);if(fold){fold.addEventListener('toggle',()=>{if(fold.open)draw();else window.SimbaProjectCharts?.destroy()});if(fold.open)draw()}else draw()}
  if(page==='tasks'&&S.view==='board'&&write)window.SimbaKanban?.init(v,boardOrder==='manual',({id,state,prev,next,manual})=>{
@@ -591,7 +594,7 @@ function dkFolderHTML(n){
 function dkDocHTML(n){
  const editable=dkCanEdit(n),archived=n.status!=='active',title=n.title||'سند بدون عنوان'
  if(!editable)S.edit=false
- return `<article class="doc native-document dk-document"><div class="dk-doc-top"><div class="row">${dkBreadcrumb(n)}<div class="line dk-doc-actions">${btn('dkpanel:comments','نظرات','chat','line-btn')}${manage?btn('dkpanel:versions','نسخه‌ها','clock','line-btn'):''}${ibtn('dkdocactions','عملیات سند','more')}</div></div><div class="row doc-native-head">${S.edit&&editable?`<input class="title" id="native-doc-title" disabled aria-describedby="ux-native-doc-status" aria-label="عنوان سند" maxlength="300" value="${esc(title)}">`:`<h1 dir="auto">${esc(title)}</h1>`}<span class="line">${editable?btn('docedit',S.edit?'پایان ویرایش':'ویرایش',S.edit?'check':'pencil','primary'):''}${archived&&n.can_archive&&n.own_status!=='active'?btn('dkrestore:'+n.id,'بازیابی','undo','line-btn'):''}</span></div><div id="dk-presence" class="dk-presence" aria-live="polite">${dkPresenceHTML()}</div>${archived?`<p class="dk-notice">${n.status==='trash'?'این سند در زباله‌دان است.':'این سند بایگانی شده است.'} فقط خواندنی.</p>`:''}</div><div id="native-doc-holder" class="native-doc-holder" aria-live="off"><p class="muted">در حال بارگذاری سند…</p></div><div id="ux-native-doc-status" class="native-doc-status" role="status" aria-live="polite">${S.edit&&editable?'در حال آماده‌سازی ویرایشگر…':''}</div>${linked('doc',n.id)}</article>`
+ return `<article class="doc native-document dk-document"><div class="dk-doc-top"><div class="row">${dkBreadcrumb(n)}<div class="line dk-doc-actions">${btn('dkpanel:comments','نظرات','chat','line-btn dk-desktop-comment')}${manage?btn('dkpanel:versions','نسخه‌ها','clock','line-btn dk-desktop-version'):''}${ibtn('dkdocactions','عملیات سند','more')}</div></div><div class="row doc-native-head">${S.edit&&editable?`<input class="title" id="native-doc-title" disabled aria-describedby="ux-native-doc-status" aria-label="عنوان سند" maxlength="300" value="${esc(title)}">`:`<h1 dir="auto">${esc(title)}</h1>`}<span class="line">${editable?btn('docedit',S.edit?'پایان ویرایش':'ویرایش',S.edit?'check':'pencil','primary'):''}${archived&&n.can_archive&&n.own_status!=='active'?btn('dkrestore:'+n.id,'بازیابی','undo','line-btn'):''}</span></div><div id="dk-presence" class="dk-presence" aria-live="polite">${dkPresenceHTML()}</div>${archived?`<p class="dk-notice">${n.status==='trash'?'این سند در زباله‌دان است.':'این سند بایگانی شده است.'} فقط خواندنی.</p>`:''}</div><div id="native-doc-holder" class="native-doc-holder" aria-live="off"><p class="muted">در حال بارگذاری سند…</p></div><div id="ux-native-doc-status" class="native-doc-status" role="status" aria-live="polite">${S.edit&&editable?'در حال آماده‌سازی ویرایشگر…':''}</div>${linked('doc',n.id)}</article>`
 }
 function dkView(){
  const state=dkTree();let n=dkCurrent(),folder=dkFolder()
@@ -603,7 +606,7 @@ function dkView(){
  const documentNode=n?.kind==='document'?n:null
  if(DK.panelState?.doc&&DK.panelState.doc!==S.doc){DK.panel='';DK.panelState=null}
  const main=documentNode?dkDocHTML(documentNode):folder?.kind==='folder'?dkFolderHTML(folder):`<article class="dk-welcome"><h1>فضای دانش سیمبا</h1><p class="muted">${state?.loading?'در حال بارگذاری اسناد…':'سندها و پوشه‌ها را سازمان‌دهی کنید یا از یک الگو شروع کنید.'}</p><div class="line">${write?btn('docnew','سند جدید','plus','primary')+btn('dknewfolder','پوشه جدید','folder','line-btn'):''}${btn('dktemplates','الگوها','table','line-btn')}${write?btn('dkimportnew','ورود سند JSON','upload','line-btn'):''}</div></article>`
- return `<div class="dk-workspace ${DK.panel&&documentNode?'dk-panel-open':''} ${DK.mobileTree||!documentNode?'dk-tree-open':''}"><div class="dk-mobile-bar">${btn('dktree-toggle','فهرست اسناد','list','line-btn')}<small>${esc(documentNode?.title||folder?.title||'فضای دانش')}</small>${documentNode?ibtn('dkpanel:comments','نظرات','chat'):''}</div><aside class="dk-tree" id="dk-tree-holder" aria-label="درخت اسناد">${dkTreeHTML()}</aside><div class="dk-main">${main}</div><aside id="dk-panel-holder" class="dk-panel" aria-label="جزئیات سند" ${DK.panel&&documentNode?'':'hidden'}>${DK.panel&&documentNode?dkPanelHTML():''}</aside></div>`
+ return `<div class="dk-workspace ${DK.panel&&documentNode?'dk-panel-open':''} ${DK.mobileTree||!documentNode?'dk-tree-open':''} ${documentNode?'dk-document-open':''}"><div class="dk-mobile-bar">${btn('dktree-toggle','فهرست اسناد','list','line-btn','aria-controls="dk-tree-holder" aria-expanded="'+String(DK.mobileTree||!documentNode)+'"')}${documentNode?'':`<small>${esc(folder?.title||'فضای دانش')}</small>`}${documentNode?ibtn('dkpanel:comments','نظرات','chat'):''}</div><aside class="dk-tree" id="dk-tree-holder" aria-label="درخت اسناد">${dkTreeHTML()}</aside><div class="dk-main">${main}</div><aside id="dk-panel-holder" class="dk-panel" aria-label="جزئیات سند" ${DK.panel&&documentNode?'':'hidden'}>${DK.panel&&documentNode?dkPanelHTML():''}</aside></div>`
 }
 
 function refreshDocChrome(){
@@ -613,7 +616,7 @@ function refreshDocChrome(){
  tree.innerHTML=dkTreeHTML();enhanceChoice8(tree,'#doc-project-filter,#dk-category')
  const list=$('.dk-tree-list',tree);if(list)list.scrollTop=scroll
  if(focused){const x=$('#dk-search',tree);x?.focus({preventScroll:true});try{x?.setSelectionRange(...pos)}catch{}}else if(focusId){tree.querySelector('#'+CSS.escape(focusId))?.focus({preventScroll:true})}else if(act){tree.querySelector('[data-act="'+CSS.escape(act)+'"]')?.focus({preventScroll:true})}
- const current=dkCurrent();root.classList.toggle('dk-tree-open',DK.mobileTree||!current);root.classList.toggle('dk-panel-open',!!DK.panel&&!!current)
+ const current=dkCurrent();root.classList.toggle('dk-tree-open',DK.mobileTree||!current);root.querySelector('[data-act=dktree-toggle]')?.setAttribute('aria-expanded',String(DK.mobileTree||!current));root.classList.toggle('dk-panel-open',!!DK.panel&&!!current)
  panel.hidden=!DK.panel||!current
  if(!panel.hidden)dkPanelRefresh(false);else panel.innerHTML=''
  const presence=$('#dk-presence');if(presence)presence.innerHTML=dkPresenceHTML()
@@ -815,7 +818,7 @@ function dkBytes(n){n=Number(n);if(!Number.isFinite(n))return '—';const i=n>0?
 function dkStorageHTML(data){return `<div class="dk-storage-list">${[['حجم منطقی سند',dkBytes(data.logical_bytes)],['حجم ذخیره‌شده',dkBytes(data.stored_bytes)],['پیوست‌های خام',dkBytes(data.attachment_raw_bytes)],['پیوست‌های یکتا',dkBytes(data.unique_attachment_bytes)],['تاریخچه نسخه‌ها',dkBytes(data.history_bytes)],['پیوست‌های فقط تاریخچه',data.history_only_attachment_count==null?'—':num(data.history_only_attachment_count)],['اسناد ساخته‌شده توسط شما',data.user_created_documents==null?'—':num(data.user_created_documents)],['حجم منطقی شما',dkBytes(data.user_logical_bytes)],['سقف فضا',dkBytes(data.limit_bytes)]].map(([label,value])=>`<div><span>${label}</span><b dir="auto">${esc(value)}</b></div>`).join('')}</div>`}
 function dkDocumentActions(){
  const n=dkCurrent();if(!n)return
- pop('عملیات سند',`<div class="dk-menu">${btn('dkmenu:'+n.id,'مدیریت نام، دسته و پوشه','folder','line-btn')}${btn('dkexport','خروجی سند','download','line-btn')}${dkCanEdit(n)?btn('dkimportreplace','ورود و جایگزینی JSON','upload','line-btn')+btn('dksavetemplate','ذخیره به‌عنوان الگو','table','line-btn'):''}${btn('dkpanel:storage','جزئیات حجم سند','disk','line-btn')}${btn('dkcopylink','کپی پیوند سند','','line-btn')}</div>`)
+ pop('عملیات سند',`<div class="dk-menu">${manage?btn('dkpanel:versions','تاریخچه نسخه‌ها','clock','line-btn dk-mobile-version'):''}${btn('dkmenu:'+n.id,'مدیریت نام، دسته و پوشه','folder','line-btn')}${btn('dkexport','خروجی سند','download','line-btn')}${dkCanEdit(n)?btn('dkimportreplace','ورود و جایگزینی JSON','upload','line-btn')+btn('dksavetemplate','ذخیره به‌عنوان الگو','table','line-btn'):''}${btn('dkpanel:storage','جزئیات حجم سند','disk','line-btn')}${btn('dkcopylink','کپی پیوند سند','','line-btn')}</div>`)
 }
 function dkExportForm(){if(!dkCurrent())return;pop('دریافت سند',form('dkexport',picks('kind','قالب',[['json','JSON (قابل بازیابی)'],['md','Markdown'],['html','HTML'],['pdf','PDF']],'json')+picks('source','منبع',[['current','نسخه فعلی'],['blocks','نسخه بلوکی ذخیره‌شده']],'blocks'),'دریافت فایل'))}
 function dkExport(d){const doc=S.doc;if(!dkCurrent()||!['json','md','html','pdf'].includes(d.kind)||!['current','blocks'].includes(d.source))throw Error('قالب خروجی معتبر نیست.');const a=document.createElement('a');a.href='/doc-export?id='+encodeURIComponent(doc)+'&kind='+encodeURIComponent(d.kind)+'&source='+encodeURIComponent(d.source);a.download=(dkCurrent().title||'سند')+'.'+d.kind;a.hidden=true;document.body.append(a);a.click();a.remove();modal.close()}
@@ -1248,16 +1251,29 @@ function newTask(state=0,due=''){
 
  modal.classList.add('quick-task');showParsed();$('#quick [name=tasktitle]')?.focus({preventScroll:true})
 }
+function quickVoice(file){
+ if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد.');
+ const form=$('#quick'),t=form?.querySelector('textarea[name=text]');if(!form||!t)return;
+ window.SimbaWebVoice.quickCapture(form,result=>{
+  if(!form.isConnected||!modal.open||$('#quick')!==form)return;
+  const text=String(result.text||'').trim();if(!text)return;
+  const previous=t.value;
+  const combined=[previous.trimEnd(),text].filter(Boolean).join(' ');
+  if(combined.length>t.maxLength){return 'متن ویس طولانی است؛ برای حفظ پیش‌نویس ابتدا بخشی از متن را کوتاه کنید.'}
+  t.value=combined;showParsed();const raw=form.querySelector('.quick-raw');if(raw)raw.open=true;
+  const e=form.querySelector('.quick-confidence');if(e)e.textContent=typeof result.confidence==='number'&&result.confidence<.75?'متن را با دقت بررسی کنید؛ بخشی از گفتار نامطمئن بود.':'متن ویس تبدیل شد. پیش‌نمایش را بررسی کنید.';t.focus();
+ },file)
+}
 function quickDraft(){const parsed=parseQuick($('[name=text]',modal)?.value||'');return {uid:me.id,level:0,state:0,project:'',due:'',remind:'',...S.ctx,...parsed,warnings:parsed.warnings||[],...S.quickOverrides}}
 function showParsed(){
  const e=$('.parsed',modal);if(!e)return;const o=quickDraft(),extraOpen=!!e.querySelector('details.quick-extra[open]')
  const field=(label,ic,control,full=false)=>`<label class="quick-field ${full?'quick-full':''}"><span class="quick-label">${icon(ic)}${label}</span>${control}</label>`
- e.innerHTML=`<div class="quick-title-row quick-full"><label class="quick-field"><span class="quick-label">عنوان کار</span><input name="tasktitle" required maxlength="300" value="${esc(o.title)}" placeholder="عنوان کار…"></label>${ibtn('quickvoice','ضبط یا انتخاب ویس','mic','line-btn')}</div>`
+ e.innerHTML=`<div class="quick-title-row quick-full"><label class="quick-field"><span class="quick-label">عنوان کار</span><input name="tasktitle" required maxlength="300" value="${esc(o.title)}" placeholder="عنوان کار…"></label>${ibtn('quickvoice','شروع ضبط ویس','mic','line-btn')}<span class="quick-voice-status" role="status" aria-live="polite" hidden></span></div>`
  +field('مسئول','users',`<select name="taskuid">${opts([['','بدون مسئول'],...active().map(p=>[p.id,p.name])],o.uid??'')}</select>`)
  +field('پروژه','folder',`<select name="taskproject">${opts(projectList(),o.project)}</select>`)
  +field('مهلت','calendar',`<input type="hidden" name="taskdue" value="${esc(o.due||'')}">${btn('quickdue',o.due?longDay(o.due):'بدون مهلت','calendar','line-btn')}`)
  +field('اولویت','up',`<select name="tasklevel">${opts(LEVELS.map((x,i)=>[i,x]),o.level)}</select>`)
- +`<details class="quick-extra quick-full" ${extraOpen||o.remind||o.state!==0?'open':''}><summary>گزینه‌های بیشتر${o.remind?' · یادآوری '+digits(o.remind):o.state!==0?' · '+STATES[o.state]:''}</summary><div class="quick-extra-fields">${field('وضعیت','check',`<select name="taskstate">${opts(STATES.map((x,i)=>[i,x]),o.state)}</select>`)}${field('ساعت یادآوری (اختیاری)','clock',clockField('taskremind',o.remind))}</div></details>`+o.warnings.map(x=>`<small class="quick-full quick-confidence">${esc(x)}</small>`).join('');enhanceChoice8(e,'select[name=taskuid],select[name=taskproject]');applyAssignmentPicker(e.querySelector('select[name=taskuid]'),o.project,true)
+ +`<details class="quick-extra quick-full" ${extraOpen||o.remind||o.state!==0?'open':''}><summary>گزینه‌های بیشتر${o.remind?' · یادآوری '+digits(o.remind):o.state!==0?' · '+STATES[o.state]:''}</summary><div class="quick-extra-fields">${field('وضعیت','check',`<select name="taskstate">${opts(STATES.map((x,i)=>[i,x]),o.state)}</select>`)}${field('ساعت یادآوری (اختیاری)','clock',clockField('taskremind',o.remind))}<label class="quick-voice-file quick-full"><span>انتخاب فایل صوتی (اختیاری)</span><input type="file" accept="audio/*,.ogg,.webm,.m4a,.mp3,.wav,.flac,.amr" aria-label="انتخاب فایل صوتی"></label></div></details>`+o.warnings.map(x=>`<small class="quick-full quick-confidence">${esc(x)}</small>`).join('');enhanceChoice8(e,'select[name=taskuid],select[name=taskproject]');applyAssignmentPicker(e.querySelector('select[name=taskuid]'),o.project,true);window.SimbaWebVoice?.syncQuick($('#quick'));const file=e.querySelector('.quick-voice-file input');if(file)file.onchange=()=>{const f=file.files[0];file.value='';if(f)quickVoice(f)}
 }
 
 function palette(){
@@ -1393,7 +1409,7 @@ const A={
 
  account(){S.tab='profile';go('prefs')},
  quickdue(){const o=quickDraft();pickDate(this,o.due||today(),v=>{S.quickOverrides.due=v||'';showParsed()})},
- quickvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد.');window.SimbaWebVoice.open(async result=>{const t=$('#quick textarea[name=text]');if(!t)return;delete S.quickOverrides.title;t.value=result.text;showParsed();const raw=$('#quick .quick-raw');if(raw)raw.open=true;const e=$('#quick .quick-confidence');if(e)e.textContent=typeof result.confidence==='number'&&result.confidence<.75?'متن را با دقت بررسی کنید؛ بخشی از گفتار نامطمئن بود.':'متن ویس تبدیل شد. پیش‌نمایش را بررسی کنید.';t.focus()},{quick:true})},
+ quickvoice(){quickVoice()}, 
  'chat-quick'(){chatQuick(!S.chatQuick)},
  'chat-older'(){return loadOlderChat()},
  'decor-toggle'(){window.SimbaDecor3D?.toggle();render(true)},

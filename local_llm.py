@@ -13,9 +13,11 @@ def ensure(c):
       body text NOT NULL, state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','running','done','failed','cancelled')),
       created bigint NOT NULL, started bigint, finished bigint, lease text, attempts integer NOT NULL DEFAULT 0)""")
     c.execute("CREATE INDEX IF NOT EXISTS local_llm_pending_idx ON simba_local_llm_queue(state,id)")
+    import bale_status
+    bale_status.ensure(c)
     local_memory.ensure(c)
     ai_tools.ensure(c)
-def enqueue(c,uid,text,side):
+def enqueue(c,uid,text,side,progress=None):
     import user_enforce as ue
     if ue.engaged(c,uid):return 'دستیار آزاد برای محدوده دسترسی فعلی فعال نیست.'
     if side not in ('web','bale') or not c.execute("SELECT id FROM users WHERE id=%s AND active=1 FOR UPDATE",(uid,)).fetchone():
@@ -24,10 +26,15 @@ def enqueue(c,uid,text,side):
     if c.execute("SELECT count(*) AS n FROM simba_local_llm_queue WHERE uid=%s AND state IN ('pending','running')",(uid,)).fetchone()['n']>=3:
         return "سه درخواست شما در صف است؛ لطفاً منتظر پاسخ بمانید."
     busy=c.execute("SELECT 1 FROM simba_local_llm_queue WHERE state IN ('pending','running') LIMIT 1").fetchone()
-    c.execute("INSERT INTO simba_local_llm_queue(uid,channel,body,created) VALUES(%s,%s,%s,%s)",(uid,side,text,int(time.time())))
+    c.execute("INSERT INTO simba_local_llm_queue(uid,channel,body,created,bale_progress) VALUES(%s,%s,%s,%s,%s)",(uid,side,text,int(time.time()),progress if side=='bale' else None))
+    if progress is not None and side=='bale':return None
     return "در صف بررسی…" if busy else "⏳ در حال بررسی…"
 def cancel(c,uid):
-    c.execute("UPDATE simba_local_llm_queue SET state='cancelled',body='',finished=%s,lease=NULL WHERE uid=%s AND state IN ('pending','running')",(int(time.time()),uid))
+    import sync,bale_status as bs
+    rows=c.execute("UPDATE simba_local_llm_queue SET state='cancelled',body='',finished=%s,lease=NULL WHERE uid=%s AND state IN ('pending','running') RETURNING bale_progress",(int(time.time()),uid)).fetchall()
+    for r in rows:
+        p=r['bale_progress']; st=bs.state(c,p) if p else None
+        if st and bs.authorized(c,st):sync.emit(c,uid,'درخواست قبلی لغو شد.','bot',progress=p)
 def claim(connect):
     with connect() as c:
         now=int(time.time())
@@ -151,14 +158,17 @@ def deliver(connect,job,result,error=False,knowledge=None):
         r=c.execute("SELECT * FROM simba_local_llm_queue WHERE id=%s AND state='running' AND lease=%s FOR UPDATE",(job['id'],job['lease'])).fetchone()
         if not r:return
         import user_enforce as ue
-        if not user or not user['active'] or ue.engaged(c,r['uid']) or r['created']<=local_memory.access_cutoff(c,r['uid']):
+        import bale_status as bs
+        tracked=bs.state(c,r['bale_progress']) if r.get('bale_progress') else None
+        if not user or not user['active'] or ue.engaged(c,r['uid']) or r['created']<=local_memory.access_cutoff(c,r['uid']) or tracked and not bs.authorized(c,tracked):
             state='cancelled'
         else:
             state='failed' if error else 'done'
             try:
                 with c.transaction():
                     msg=DOWN if error else answer(c,r['uid'],r['body'],result,knowledge,'llm-queue-'+str(r['id']),r['channel'])
-                    if msg:sync.emit(c,r['uid'],msg,'bot')
+                    if msg:sync.emit(c,r['uid'],msg,'bot',progress=r.get('bale_progress'))
+                    elif r.get('bale_progress'):sync.emit(c,r['uid'],FALLBACK,'bot',progress=r['bale_progress'])
                     # Keep own user text, never results from tools, data retrieval,
                     # confirmations or model replies that could contain stale records.
                     # General safe dialogue response can be included only if the
@@ -168,7 +178,7 @@ def deliver(connect,job,result,error=False,knowledge=None):
                         local_memory.remember(c,r['uid'],r['id'],r['created'],r['body'],safe)
             except Exception:
                 logging.warning("local model answer rejected")
-                sync.emit(c,r['uid'],FALLBACK,'bot')
+                sync.emit(c,r['uid'],FALLBACK,'bot',progress=r.get('bale_progress'))
                 state='failed'
         c.execute("UPDATE simba_local_llm_queue SET state=%s,finished=%s,body='',lease=NULL WHERE id=%s",(state,int(time.time()),r['id']))
 def run_once(connect,predictor=predict,synthesizer=synthesize):
