@@ -52,13 +52,13 @@ const routeLine='M86 214Q106 208 191 210 C295 211 263 191 232 188 S148 177 220 1
 function landscape(progress){
  const dark=night(), stars=dark?Array.from({length:42},(_,i)=>`<circle cx="${(i*179)%620}" cy="${(i*i*73)%120}" r="${i%4*.34+.32}" fill="#fdf2d3"/>`).join(''):''
  const mountains=world().map(([color,...v])=>`<path fill="${color}" stroke="${color}" stroke-width=".6" d="M${v.map(p=>p.slice(0,2).join(',')).join('L')}Z"/>`).join('')
- return `<div class="summit98-stage" aria-hidden="true"><svg class="sky" viewBox="0 0 640 230" preserveAspectRatio="none">
+ return `<div class="summit98-stage" aria-hidden="true"><svg class="sky" viewBox="0 0 640 230" preserveAspectRatio="xMinYMid meet">
  ${stars}<circle cx="142" cy="93" r="63" opacity=".16" fill="#ffefcb"/><circle cx="142" cy="93" r="52" opacity=".25" fill="#fff5c9"/><circle cx="142" cy="93" r="43" fill="${dark?'#f4efff':'#ffce87'}"/>
  <g fill="#fff" opacity="${dark?.08:.72}"><path d="M-20 95Q-4 60 17 74C18 51 49 47 57 74Q76 70 84 85L134 95Z"/><path d="M336 95L398 85Q402 62 423 69C444 25 484 44 490 76Q516 71 525 89L605 95Z"/><path d="M115 73L154 68Q161 55 174 60Q182 40 202 63L249 73Z"/></g>
  <path fill="${dark?'#5e609b':'#d7c9f8'}" d="M0 113L64 88L124 117L162 90L229 118L288 80L391 117L482 86L566 126L660 87V230H0Z"/>
  <g fill="none" stroke="${dark?'#e6e3ff':'#66578f'}" stroke-width="1.7"><path d="M236 44q6 -1 9 4q2 -5 7 -6M261 35q4 0 6 3q2 -4 5 -4M222 32q4 -1 5 2q2 -4 5 -4"/></g>
- </svg><svg class="staticPeaks" viewBox="0 0 640 230" preserveAspectRatio="none">${mountains}</svg>
- <svg class="pathline" viewBox="0 0 640 230" preserveAspectRatio="none">
+ </svg><svg class="staticPeaks" viewBox="0 0 640 230" preserveAspectRatio="xMinYMid meet">${mountains}</svg>
+ <svg class="pathline" viewBox="0 0 640 230" preserveAspectRatio="xMinYMid meet">
  <path stroke="#41307e" opacity=".4" stroke-width="5.5" d="${routeLine}"/><path stroke="#fff4e4" stroke-dasharray="3 5.5" stroke-width="2.25" data-art-trail="" d="${routeLine}"/>
  <path stroke="#ffca64" stroke-width="4" data-art-gold="" pathLength="100" stroke-dasharray="${progress} 100" d="${routeLine}"/>
  <g data-art-marker=""><circle r="13" fill="#ffce6f" opacity=".33"/><circle r="8" fill="#ffb745" stroke="#fff" stroke-width="3"/><path d="M-3 0L-1 2L3 -2" stroke="#573011" stroke-width="1.75"/></g>
