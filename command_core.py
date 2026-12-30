@@ -37,20 +37,14 @@ def validate(command,args):
     return True
 def execute(c,uid,command,args):
     if not c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(uid,)).fetchone():return 'مجوز دسترسی ندارید.'
-    if ue.engaged(c,uid) and command not in ('task.list','project.summary'):
+    if ue.engaged(c,uid) and command not in ('task.list','project.summary','system.capabilities'):
         return 'این فرمان برای محدوده دسترسی فعلی قابل اجرا نیست.'
     if COMMANDS[command][2]:
         ops=args['operations'] if command=='batch.propose' else [dict(command=command,arguments=args)]
         return flow.plan_batch(c,uid,ops)
     if command=='system.capabilities':
-        person=flow.person(c,uid)
-        if not person:return 'مجوز دسترسی ندارید.'
-        role=person['role']
-        modules=['امروز و کارهای شخصی','تقویم و یادآوری‌ها','صندوق اعلان','دستیار هوشمند']
-        if role!='guest':modules[1:1]=['پروژه‌ها و گزارش پیشرفت','کاربرگ‌ها و رکوردها','اسناد و دانش تیم','تیم و تنظیمات حساب']
-        if role in ('owner','admin'):modules+=['مدیریت اعضا و تنظیمات مدیریتی']
-        note='امکان تغییر براساس نقش و مجوز شماست؛ دستیار پیش از تغییر داده تأیید می‌گیرد.'
-        return 'بخش‌های سیمبا برای حساب شما:\n'+'\n'.join('• '+x for x in modules)+'\n'+note
+        import product_capabilities as pc
+        return pc.answer(c,uid,('list',''))
     if command=='chat.reply':
         person=flow.person(c,uid)
         name=' '.join((person['name'] if person and isinstance(person['name'],str) else 'کاربر').split())[:120]

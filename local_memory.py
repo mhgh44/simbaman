@@ -7,7 +7,7 @@ import re,time,importlib
 import bridge,sync,doc_knowledge,task_core,workbook,project_hub
 
 FIND='اطلاعات مرتبط و مجاز پیدا نشد. عنوان یا عبارت دقیق‌تری بنویسید.'
-KINDS={'all','tasks','docs','sheets','projects'}
+KINDS={'all','tasks','docs','sheets','projects','product'}
 TRANSLATE_FROM='يك‌۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'
 TRANSLATE_TO='یک 01234567890123456789'
 # Only stored scalar, non-derived columns; no relation target/attachment/raw JSON.
@@ -104,6 +104,9 @@ def add(out,kind,id,title,body=''):
 def retrieve(c,uid,query,kind='all'):
     u=actor(c,uid)
     if not u or not isinstance(kind,str) or kind not in KINDS or not isinstance(query,str):return []
+    if kind=='product':
+        import product_capabilities as pc
+        return pc.evidence(c,uid,query)
     q=norm(query)
     if len(q)>120 or (q and len(q)<2):return []
     if not q and kind=='all':return []
@@ -182,6 +185,8 @@ def retrieve(c,uid,query,kind='all'):
     return unique[:8]
 def infer_search(text):
     """Deterministic fallback for explicit read/search/list Persian phrasing."""
+    import product_capabilities as pc
+    if pc.classify(text):return {'kind':'product','query':text}
     t=norm(text)
     if re.search(r'ثبت|ایجاد|بساز|حذف|ویرایش|تغییر|ارجاع|اختصاص|واگذار|تکمیل|اتمام|شروع|یادآور|یادم بنداز|یادم بینداز',t):return None
     kinds=[('docs',r'اسناد|سند(?:ها|های|هایی|ی)?'),('sheets',r'کاربرگ(?: ها|های|هایی|ی)?|شیت(?: ها|های|هایی|ی)?'),('projects',r'پروژه(?: ها|های|هایی|ای)?'),('tasks',r'وظیفه(?: ها|های|هایی|ای)?|کار(?: ها|های|هایی)?')]
@@ -204,6 +209,9 @@ def infer_search(text):
     return args if search_args(t,args) else None
 def search_args(text,args):
     if not isinstance(args,dict) or set(args)!={'kind','query'} or not isinstance(args['kind'],str) or args['kind'] not in KINDS or not isinstance(args['query'],str):return None
+    if args['kind']=='product':
+        import product_capabilities as pc
+        return ('product',text) if pc.classify(text) and isinstance(text,str) and len(text)<=500 else None
     q=norm(args['query']);t=norm(text)
     if len(q)>120:return None
     # Never permit broad list unless user literally asks a listing/read question.
@@ -214,7 +222,7 @@ def search_args(text,args):
     return args['kind'],q
 def render(evidence):
     if not evidence:return FIND
-    labels={'tasks':'کار','docs':'سند','projects':'پروژه','sheets':'کاربرگ'}
+    labels={'tasks':'کار','docs':'سند','projects':'پروژه','sheets':'کاربرگ','product':'راهنمای نسخه'}
     lines=['نتایج مرتبط از اطلاعات مجاز سیمبا (گزیدهٔ منبع):']
     for e in evidence:
         line='• '+labels[e['kind']]+' | «'+e['title']+'»'

@@ -1,0 +1,1916 @@
+{
+  "schema_version": 1,
+  "product": "SIMBA / سیمبا",
+  "release": 90,
+  "verified_through": 89,
+  "assistant_model": "Qwen3.5-2B / V2",
+  "catalog_note": "این پرونده فقط دانش محصول و فهرست ابزارهای ثبت‌شده است؛ هیچ داده عملیاتی واقعی یا اختیار اجرا ندارد. نقش‌های قابل مشاهده سقف هستند و دسترسی مؤثر در سرور دوباره بررسی می‌شود.",
+  "release_changes": [
+    {
+      "release": 88,
+      "features": [
+        "home",
+        "tasks",
+        "calendar_notes",
+        "meetings",
+        "notifications"
+      ],
+      "summary": "پیشخوان جدید و کارهای عقب‌افتاده، چرخه سه وضعیت، یادداشت شخصی تقویم، سازمان و افراد بیرونی جلسات، اعلان شخصی و مجاز."
+    },
+    {
+      "release": 89,
+      "features": [
+        "calendar",
+        "notifications"
+      ],
+      "summary": "تقویم موبایل خواناتر با نوار هفته، روز انتخابی و نمای برنامه؛ اعلان به‌روزرسانی نسخه پس از انتشار و بررسی واقعی Git/HTTPS، تابع ترجیحات و مجوز دریافت‌کننده."
+    },
+    {
+      "release": 90,
+      "features": [
+        "assistant"
+      ],
+      "summary": "منبع دانش نسخه‌دار و راهنمای خواندنی متصل به دستیار، بدون تغییر وزن مدل."
+    }
+  ],
+  "features": [
+    {
+      "id": "home",
+      "title": "پیشخوان",
+      "category": "کار روزانه",
+      "keywords": [
+        "پیشخوان",
+        "امروز",
+        "داشبورد روزانه"
+      ],
+      "description": "نمای خلاصه روز، کارهای عقب‌افتاده انجام‌نشده در بخش اول، کارها براساس موعد و وضعیت، جلسه‌ها، یادآوری‌ها و یادداشت شخصی روز انتخابی.",
+      "use": "از پیشخوان روز و محدوده مجاز شخصی/تیمی را انتخاب کنید؛ روی مورد برای جزئیات بزنید.",
+      "examples": [
+        "پیشخوان چه چیزهایی دارد؟",
+        "کارهای عقب‌افتاده را کجا ببینم؟"
+      ],
+      "pages": [
+        "home"
+      ],
+      "routes": [
+        "/state",
+        "/calendar-data",
+        "/feed"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "task.search",
+          "report.overdue"
+        ],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "دستیار می‌تواند کارهای مجاز را بخواند؛ خودِ پیشخوان و انتخاب روز یا کلیک روی کارت را اجرا نمی‌کند.",
+        "guarded_help": true
+      }
+    },
+    {
+      "id": "tasks",
+      "title": "کارها و وضعیت‌ها",
+      "category": "کار روزانه",
+      "keywords": [
+        "کارها",
+        "وظیفه",
+        "کارتابل",
+        "کارهای من",
+        "وضعیت کار",
+        "دایره کار",
+        "کانبان",
+        "گانت",
+        "تایم لاین",
+        "زیرکار",
+        "گردش کار",
+        "چک لیست",
+        "کار"
+      ],
+      "description": "فهرست و نماهای کار، موعد و مسئول، اولویت، زیرکار، چک‌لیست، وابستگی، نظر و زمان. دایره وضعیت به‌ترتیب برای انجام، در حال انجام، تکمیل‌شده و بازگشت می‌چرخد؛ قواعد گردش کار و وابستگی سمت سرور مانع تغییر نامجاز می‌شوند.",
+      "use": "کار را باز کنید؛ فیلترهای وضعیت، مسئول، تاریخ و جستجو را ترکیب کنید. تغییر وضعیت در دایره یا جزئیات با مجوز انجام می‌شود.",
+      "examples": [
+        "دایره وضعیت کار چطور کار می‌کند؟",
+        "کارهای عقب‌افتاده من را نشان بده",
+        "وظیفه «نمونه آزمایشی» ثبت کن"
+      ],
+      "pages": [
+        "tasks",
+        "home",
+        "project"
+      ],
+      "routes": [
+        "/api/v1/tasks/",
+        "/task-core",
+        "/task-core-action",
+        "/task-discussion"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "task.search",
+          "task.detail"
+        ],
+        "proposal_tools": [
+          "task.create",
+          "task.patch",
+          "task.status",
+          "task.delete",
+          "task.comment"
+        ],
+        "direct_execute": false,
+        "limitations": "تغییر وضعیت، ایجاد، ارجاع، حذف یا نظر از راه پیشنهاد و تأیید کاربر؛ زمان‌سنج، چیدمان و فیلتر UI از ابزار دستیار اجرا نمی‌شوند.",
+        "guarded_help": true
+      }
+    },
+    {
+      "id": "projects",
+      "title": "پروژه‌ها و عضویت",
+      "category": "مدیریت تیم",
+      "keywords": [
+        "پروژه",
+        "پروژه ها",
+        "پروژه خصوصی",
+        "پروژه عمومی",
+        "عضویت پروژه",
+        "هاب پروژه"
+      ],
+      "description": "فضای پروژه برای کارها، اسناد و کاربرگ‌ها با عضویت و محدوده دسترسی؛ پروژه عمومی و خصوصی. ایجاد و افزودن اعضا به مجوز بستگی دارد.",
+      "use": "از پروژه، جزئیات و بخش مرتبط را باز کنید. پروژه خصوصی فقط در محدوده مجاز دیده می‌شود.",
+      "examples": [
+        "پروژه‌ها کجا هستند؟",
+        "فهرست پروژه‌های مجاز"
+      ],
+      "pages": [
+        "projects",
+        "project"
+      ],
+      "routes": [
+        "/project",
+        "/state"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "project.list",
+          "member.list"
+        ],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "خواندن فهرست مجاز؛ ساخت یا مدیریت پروژه و اعضای آن از طریق دستیار ابزار اختصاصی ندارد.",
+        "guarded_help": true
+      }
+    },
+    {
+      "id": "calendar",
+      "title": "تقویم و زمان",
+      "category": "کار روزانه",
+      "keywords": [
+        "تقویم",
+        "ساعت",
+        "تاریخ",
+        "شمسی",
+        "میلادی",
+        "روز کاری"
+      ],
+      "description": "تقویم شمسی یا میلادی، روز، هفته، ماه و برنامه؛ تهران و محدوده شخصی/تیمی/پروژه‌ای براساس دسترسی. ابزار عمومی تاریخ و ساعت برای محاسبه زمان جداگانه وجود دارد. در موبایل، روز انتخابی و امروز متمایز، نوار هفته با برنامه روز منتخب و دسته‌بندی رنگی رویدادها همراه شمارش دقیق است.",
+      "use": "تقویم را باز کنید، تاریخ و محدوده را انتخاب کنید.",
+      "examples": [
+        "تقویم چه نماهایی دارد؟",
+        "امروز چندمه؟"
+      ],
+      "pages": [
+        "calendar"
+      ],
+      "routes": [
+        "/calendar-data",
+        "/calendar-action"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "پرسش عمومی تاریخ و ساعت از ابزار قطعی پاسخ می‌گیرد؛ مشاهده داده تقویم یا تغییر جلسه هنوز ابزار اختصاصی دستیار ندارد.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "meetings",
+      "title": "جلسات و افراد بیرونی",
+      "category": "تقویم",
+      "keywords": [
+        "جلسه",
+        "جلسات",
+        "مهمان بیرونی",
+        "شرکت کننده بیرونی",
+        "سازمان جلسه",
+        "افراد بیرونی",
+        "شرکت کنندگان"
+      ],
+      "description": "ثبت جلسه با زمان شروع و پایان، شرکت‌کنندگان داخلی، نام و سازمان افراد بیرونی، محل و توضیح. افراد بیرونی فقط اطلاعات جلسه هستند؛ حساب سیمبا یا دریافت‌کننده اعلان داخلی نمی‌شوند.",
+      "use": "در تقویم، جلسه جدید را انتخاب و افراد داخلی و بیرونی را جداگانه وارد کنید.",
+      "examples": [
+        "چطور شرکت‌کننده بیرونی اضافه کنم؟",
+        "آیا دستیار می‌تواند جلسه ثبت کند؟"
+      ],
+      "pages": [
+        "calendar",
+        "home"
+      ],
+      "routes": [
+        "/calendar-meeting",
+        "/calendar-action"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "دستیار فقط راهنمای کار با UI می‌دهد. خواندن برنامه جلسه، افزودن فرد بیرونی یا ثبت/ویرایش جلسه از طریق دستیار در رجیستری موجود نیست.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "calendar_notes",
+      "title": "یادداشت شخصی تقویم",
+      "category": "تقویم",
+      "keywords": [
+        "یادداشت تقویم",
+        "یادداشت شخصی",
+        "یادداشت روزانه",
+        "یادداشت"
+      ],
+      "description": "یادداشت شخصی روز با عنوان، متن و ساعت اختیاری؛ فقط ایجادکننده می‌تواند آن را ببیند و تغییر مجاز بدهد. ثبت، تغییر و حذف آن اعلان برای دیگران نمی‌فرستد.",
+      "use": "در تقویم از گزینه یادداشت جدید استفاده کنید؛ از پیشخوان نیز روی یادداشت روز بزنید.",
+      "examples": [
+        "یادداشت شخصی تقویم چیست؟",
+        "چطور یادداشت تقویم ثبت کنم؟"
+      ],
+      "pages": [
+        "calendar",
+        "home"
+      ],
+      "routes": [
+        "/calendar-note",
+        "/calendar-action"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "دستیار فعلاً توضیح می‌دهد؛ خواندن متن یادداشت و ثبت/ویرایش/حذف آن ابزار دستیار ندارد.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "reminders",
+      "title": "یادآوری‌ها",
+      "category": "کار روزانه",
+      "keywords": [
+        "یادآوری",
+        "یادم بنداز",
+        "یادآور"
+      ],
+      "description": "یادآوری شخصی یا پروژه‌ای با زمان و تکرار مجاز، در پیشخوان، تقویم و صندوق.",
+      "use": "از یادآوری جدید یا دستیار برای پیشنهاد یادآوری زمان‌دار استفاده کنید.",
+      "examples": [
+        "یادآوری‌ها کجا هستند؟",
+        "یادم بنداز فردا ساعت ۹ جلسه"
+      ],
+      "pages": [
+        "home",
+        "calendar",
+        "alerts"
+      ],
+      "routes": [
+        "/feed",
+        "/notification-reminders"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "reminder.list"
+        ],
+        "proposal_tools": [
+          "reminder.create",
+          "reminder.cancel"
+        ],
+        "direct_execute": false,
+        "limitations": "ثبت/لغو به‌صورت پیشنهاد، با تأیید و زمان دقیق.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "notifications",
+      "title": "صندوق و اعلان‌های شخصی",
+      "category": "ارتباطات",
+      "keywords": [
+        "صندوق",
+        "اعلان",
+        "نوتیفیکیشن",
+        "اطلاع رسانی",
+        "بله",
+        "تنظیمات اعلان",
+        "اعلان نسخه",
+        "به روزرسانی سیمبا",
+        "انتشار نسخه"
+      ],
+      "description": "اعلان فعالیت‌های شخصی و مجاز مثل ارجاع کار، تغییر وضعیت، یادآوری، جلسات داخلی و تغییر حساب؛ اعلان داخلی و بله تابع تنظیمات کاربر و مجوز تحویل است. اعلان خلاصه نسخه جدید فقط پس از انتشار و تأیید سلامت و Push؛ تحویل براساس ترجیح کانال، ساعت سکوت، اتصال تأییدشده و مجوز کاربر.",
+      "use": "صندوق را باز کنید؛ اعلان خوانده‌نشده، یادآوری و تنظیمات کانال را بررسی کنید.",
+      "examples": [
+        "اعلان‌ها چطور ارسال می‌شوند؟",
+        "اعلان شخصی چیست؟"
+      ],
+      "pages": [
+        "alerts",
+        "prefs",
+        "chat"
+      ],
+      "routes": [
+        "/notification-history",
+        "/notification-settings",
+        "/feed"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "موتور اعلان خودکار فعال است، اما مشاهده/تغییر تنظیمات و تاریخچه اعلان از راه دستیار ابزار اختصاصی ندارد. تحویل واقعی ممکن است به ارائه‌دهنده بستگی داشته باشد. رسید پذیرش بله به معنای خوانده‌شدن پیام نیست.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "docs",
+      "title": "اسناد و دانش تیم",
+      "category": "اطلاعات",
+      "keywords": [
+        "سند",
+        "اسناد",
+        "مستند",
+        "مستندات",
+        "بلوک سند",
+        "ویرایشگر",
+        "تاریخچه سند"
+      ],
+      "description": "درخت سند، جستجوی متن، محتوای نسخه‌دار و بلوک‌های دارای شناسه؛ دسترسی براساس پروژه و سند.",
+      "use": "از اسناد و درخت صفحات، سند را باز کنید. دستیار امکان جستجو و پیشنهاد تغییر متن مشخص را دارد.",
+      "examples": [
+        "اسناد چه امکاناتی دارد؟",
+        "جستجوی سند نمونه"
+      ],
+      "pages": [
+        "docs",
+        "project"
+      ],
+      "routes": [
+        "/doc-tree",
+        "/doc-search",
+        "/native-doc",
+        "/editor-state"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "doc.search",
+          "doc.section"
+        ],
+        "proposal_tools": [
+          "doc.draft",
+          "doc.edit_block"
+        ],
+        "direct_execute": false,
+        "limitations": "پیش‌نویس سند و جایگزینی متن یک بلوک پس از تأیید؛ مدیریت همه قابلیت‌های ویرایشگر یا فایل‌ها از دستیار فراهم نیست.",
+        "guarded_help": true
+      }
+    },
+    {
+      "id": "workbooks",
+      "title": "کاربرگ‌ها و رکوردها",
+      "category": "اطلاعات",
+      "keywords": [
+        "کاربرگ",
+        "شیت",
+        "جدول",
+        "رکورد",
+        "ستون",
+        "سلول",
+        "ردیف",
+        "فیلتر کاربرگ"
+      ],
+      "description": "کاربرگ با ستون و رکورد دارای شناسه، نمای جدول و فیلتر، ارتباط با پروژه و سند؛ خواندن رکورد/ستون محدود به مجوز.",
+      "use": "کاربرگ را انتخاب کنید و از ابزارهای ستون، رکورد و فیلتر استفاده کنید.",
+      "examples": [
+        "کاربرگ‌ها چه هستند؟",
+        "فهرست کاربرگ‌های مجاز"
+      ],
+      "pages": [
+        "sheets",
+        "project"
+      ],
+      "routes": [
+        "/workbook",
+        "/workbook-action",
+        "/workbook-record",
+        "/workbook-export"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "sheet.list",
+          "sheet.schema",
+          "record.search",
+          "record.detail"
+        ],
+        "proposal_tools": [
+          "record.create",
+          "cell.update",
+          "column.create"
+        ],
+        "direct_execute": false,
+        "limitations": "تغییر سلول/ساخت رکورد و ستون ساده فقط پیشنهاد با تأیید؛ فرمول یا فایل پرخطر و حذف/خروجی مستقیم از دستیار پوشش داده نشده است.",
+        "guarded_help": true
+      }
+    },
+    {
+      "id": "relations",
+      "title": "ارتباطات و ارجاع متقابل",
+      "category": "اطلاعات",
+      "keywords": [
+        "روابط",
+        "رابطه",
+        "ارتباطات",
+        "گراف ارتباط",
+        "بک لینک",
+        "پیوند"
+      ],
+      "description": "ارتباط میان موجودیت‌های دارای شناسه پایدار، مشاهده رابطه و ارجاع متقابل با مجوز هر دو طرف؛ نمای مرتبط و گراف.",
+      "use": "در جزئیات موجودیت، بخش مرتبط را باز کنید، نوع رابطه و مقصد مجاز را انتخاب کنید.",
+      "examples": [
+        "روابط چه کاربردی دارد؟",
+        "چطور بین سند و کار رابطه بسازم؟"
+      ],
+      "pages": [
+        "tasks",
+        "docs",
+        "sheets",
+        "project"
+      ],
+      "routes": [
+        "/relations",
+        "/relation-action"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "relation.search"
+        ],
+        "proposal_tools": [
+          "relation.create"
+        ],
+        "direct_execute": false,
+        "limitations": "جستجو برای مقصد و پیشنهاد ساخت رابطه؛ حذف رابطه یا کنترل نمودار از دستیار ابزار اختصاصی ندارد.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "reports",
+      "title": "گزارش‌ها و تحلیل",
+      "category": "مدیریت",
+      "keywords": [
+        "گزارش",
+        "گزارش ساز",
+        "داشبورد تحلیلی",
+        "بار کاری",
+        "شاخص",
+        "بی آی",
+        "تحلیل"
+      ],
+      "description": "گزارش و داشبورد براساس منابع مجاز و شاخص‌های واقعی؛ ابزارهای گزارش دستیار شامل کار معوق، تأخیر پروژه، حجم کار و پوشش نیازمندی/باگ است.",
+      "use": "در گزارش‌ها منبع، فیلتر و نمایش را انتخاب کنید. نتیجه تابع داده و دسترسی است.",
+      "examples": [
+        "گزارش‌ها چه امکاناتی دارد؟",
+        "گزارش حجم کار اعضا"
+      ],
+      "pages": [
+        "reports",
+        "project"
+      ],
+      "routes": [
+        "/rpt",
+        "/rpt-schedule"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "report.overdue",
+          "report.project_delay",
+          "report.workload",
+          "report.requirement_gaps",
+          "report.bug_links"
+        ],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "تولید گزارش‌های ثبت‌شده ممکن است؛ ساخت داشبورد، ویجت، خروجی و زمان‌بندی گزارش از دستیار ابزار اختصاصی ندارد.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "automation",
+      "title": "اتوماسیون داخلی",
+      "category": "مدیریت",
+      "keywords": [
+        "اتوماسیون",
+        "قانون ساز",
+        "گردش خودکار",
+        "تریگر",
+        "شرط",
+        "عملیات خودکار"
+      ],
+      "description": "قواعد داخلی سیمبا با رخداد/شرط/اقدام و پیش‌نمایش، سابقه و کنترل دسترسی؛ همه عملیات خودکار به سیاست موتور و فعال بودن قانون وابسته‌اند.",
+      "use": "از تنظیمات پروژه و بخش اتوماسیون، قانون و قالب موجود را بررسی کنید.",
+      "examples": [
+        "اتوماسیون سیمبا چیست؟",
+        "آیا قانون خودکار در پروژه هست؟"
+      ],
+      "pages": [
+        "project"
+      ],
+      "routes": [
+        "/automation"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "دستیار فعلاً فقط راهنماست؛ ساخت/فعال‌سازی/اجرای قانون از رجیستری دستیار در دسترس نیست. هیچ وعده اجرای خودکار بدون بررسی قانون و مجوز ارائه نمی‌شود.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "team",
+      "title": "تیم و اعضا",
+      "category": "مدیریت",
+      "keywords": [
+        "تیم",
+        "اعضا",
+        "کاربران",
+        "کاربر جدید",
+        "گروه کاری",
+        "عضویت"
+      ],
+      "description": "فهرست اعضا و اطلاعات مجاز، ارجاع کار براساس سیاست، عضویت و گروه‌ها. مدیریت حساب توسط افراد مجاز انجام می‌شود.",
+      "use": "از تیم وارد مدیریت عضو یا پروژه شوید.",
+      "examples": [
+        "تیم چه امکاناتی دارد؟",
+        "لیست اعضا"
+      ],
+      "pages": [
+        "team",
+        "project"
+      ],
+      "routes": [
+        "/team",
+        "/assignment-targets",
+        "/assignment-policy"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [
+          "member.list"
+        ],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "فقط خواندن فهرست مجاز؛ ساخت/غیرفعال‌سازی عضو و تغییر گروه/نقش ابزار مستقیم دستیار ندارد.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "access",
+      "title": "مجوزها و حساب‌ها",
+      "category": "مدیریت",
+      "keywords": [
+        "کنترل دسترسی",
+        "مجوز",
+        "مجوزها",
+        "نقش",
+        "دسترسی",
+        "مدیریت مجوز",
+        "نشست ها"
+      ],
+      "description": "نقش مالک، مدیر، مدیر پروژه، عضو، بیننده و مهمان؛ سقف نقش، قواعد محدودکننده و بررسی دسترسی مؤثر. تنظیم قواعد حساس، نشست‌ها و گزارش فعالیت بسته به مجوز.",
+      "use": "مالک از تنظیمات مدیریتی برای سیاست‌های دسترسی استفاده می‌کند. کنترل در سرور انجام می‌شود.",
+      "examples": [
+        "مدیریت مجوزها کجاست؟",
+        "آیا دستیار مجوز را تغییر می‌دهد؟"
+      ],
+      "pages": [
+        "team",
+        "prefs"
+      ],
+      "routes": [
+        "/access-admin",
+        "/access-effective",
+        "/user-activity",
+        "/user-sessions"
+      ],
+      "visible_roles": [
+        "owner"
+      ],
+      "ui_write_roles": [
+        "owner"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "دستیار مجاز به تغییر نقش، مجوز، نشست دیگران یا عبور از سیاست نیست. توضیح برای مالک؛ هیچ ابزار اجرا/تأیید مدل وجود ندارد.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "profile",
+      "title": "تنظیمات حساب و ظاهر",
+      "category": "حساب",
+      "keywords": [
+        "تنظیمات",
+        "فونت",
+        "فونت بدنه",
+        "فونت عنوان",
+        "فونت دکمه",
+        "تم",
+        "حساب کاربری",
+        "نشست",
+        "عکس پروفایل"
+      ],
+      "description": "تنظیمات شخصی ظاهر، فونت بدنه، عنوان و کنترل‌ها با پیش‌نمایش، تم، عکس و اطلاعات حساب، و نشست‌های خود.",
+      "use": "از تنظیمات حساب، ظاهر یا پروفایل را تغییر دهید.",
+      "examples": [
+        "فونت‌ها چطور تنظیم می‌شوند؟",
+        "عکس پروفایل را کجا عوض کنم؟"
+      ],
+      "pages": [
+        "prefs"
+      ],
+      "routes": [
+        "/prefs",
+        "/avatar",
+        "/user-sessions"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "ابزار دستیار برای تغییر پروفایل، فونت یا نشست وجود ندارد.",
+        "guarded_help": false
+      }
+    },
+    {
+      "id": "assistant",
+      "title": "دستیار هوشمند و بله",
+      "category": "ارتباطات",
+      "keywords": [
+        "دستیار",
+        "هوش مصنوعی",
+        "مدل زبانی",
+        "کیو ون",
+        "qwen",
+        "رگ",
+        "rag",
+        "بله",
+        "ویس",
+        "صوت",
+        "حافظه"
+      ],
+      "description": "دستیار محلی Qwen V2، پیام متنی و صوت، تشخیص زمان و جستجوی اطلاعات مجاز. دانش محصول از فایل نسخه‌دار جدا از داده تیم خوانده می‌شود. پیش‌نویس تغییرات با بررسی مجوز و تأیید صریح کاربر.",
+      "use": "در دستیار یا بله درخواست مشخص و مجاز بدهید؛ اگر مبهم است عنوان یا شناسه دقیق را مشخص کنید. تغییر فقط پس از پیش‌نمایش و تأیید.",
+      "examples": [
+        "دستیار چه کاری می‌تواند انجام دهد؟",
+        "رگ چطور کار می‌کند؟",
+        "نسخه مدل دستیار چیست؟"
+      ],
+      "pages": [
+        "chat",
+        "alerts"
+      ],
+      "routes": [
+        "/message",
+        "/web-voice",
+        "/quick-transcribe",
+        "/assistant-proposals"
+      ],
+      "visible_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member",
+        "viewer",
+        "guest"
+      ],
+      "ui_write_roles": [
+        "owner",
+        "admin",
+        "manager",
+        "member"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "مدل خودش مجوز یا تأیید نمی‌دهد و کد دلخواه اجرا نمی‌کند. قابلیت‌های بدون ابزار فقط قابل توضیح هستند؛ محدودیت دسترسی و خطای مدل همچنان برقرار است.",
+        "guarded_help": true
+      }
+    },
+    {
+      "id": "storage",
+      "title": "فضای ذخیره‌سازی",
+      "category": "مدیریت",
+      "keywords": [
+        "فضای ذخیره سازی",
+        "فضای ذخیره‌سازی",
+        "حجم دیسک",
+        "فضای سرور"
+      ],
+      "description": "نمای مدیریت مصرف فضای سامانه برای مالک؛ امکان مشاهده جزئیات مدیریتی بسته به مجوز.",
+      "use": "مالک از تنظیمات یا منوی فضای ذخیره‌سازی وضعیت را بررسی می‌کند.",
+      "examples": [
+        "فضای ذخیره‌سازی کجاست؟"
+      ],
+      "pages": [
+        "disk"
+      ],
+      "routes": [
+        "/disk-summary",
+        "/disk-files"
+      ],
+      "visible_roles": [
+        "owner"
+      ],
+      "ui_write_roles": [
+        "owner"
+      ],
+      "assistant": {
+        "explain": true,
+        "read_tools": [],
+        "proposal_tools": [],
+        "direct_execute": false,
+        "limitations": "دستیار ابزار حذف فایل، تغییر فضای سرور یا دستور سیستم ندارد.",
+        "guarded_help": false
+      }
+    }
+  ],
+  "tool_inventory": [
+    {
+      "command": "task.search",
+      "read_only": true,
+      "required": [
+        "q"
+      ],
+      "optional": [
+        "filter"
+      ],
+      "description": "جست‌وجوی عنوان/شرح کارهای مجاز، شناسه دقیق را انتخاب کن.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "string",
+            "enum": [
+              "all",
+              "today",
+              "next",
+              "late",
+              "hot",
+              "doing"
+            ]
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "task.detail",
+      "read_only": true,
+      "required": [
+        "id"
+      ],
+      "optional": [],
+      "description": "جزئیات کار با شناسه پایدار.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "project.list",
+      "read_only": true,
+      "required": [],
+      "optional": [],
+      "description": "پروژه‌های مجاز.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "member.list",
+      "read_only": true,
+      "required": [],
+      "optional": [
+        "project"
+      ],
+      "description": "مسئولان فعال مجاز در پروژه انتخابی.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "sheet.list",
+      "read_only": true,
+      "required": [],
+      "optional": [],
+      "description": "کاربرگ‌های مجاز.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "sheet.schema",
+      "read_only": true,
+      "required": [
+        "sheet"
+      ],
+      "optional": [],
+      "description": "فهرست ستون‌های مجاز با شناسه پایدار.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "sheet": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheet"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "record.search",
+      "read_only": true,
+      "required": [
+        "q"
+      ],
+      "optional": [
+        "sheet",
+        "offset",
+        "limit"
+      ],
+      "description": "جست‌وجوی متن رکوردهای مجاز.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "record.detail",
+      "read_only": true,
+      "required": [
+        "sheet",
+        "row"
+      ],
+      "optional": [],
+      "description": "مقادیر لفظی ستون‌های مجاز.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "sheet": {
+            "type": "string"
+          },
+          "row": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheet",
+          "row"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "doc.search",
+      "read_only": true,
+      "required": [
+        "q"
+      ],
+      "optional": [
+        "offset",
+        "limit"
+      ],
+      "description": "جست‌وجوی متن واقعی سند.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "doc.section",
+      "read_only": true,
+      "required": [
+        "id",
+        "block"
+      ],
+      "optional": [],
+      "description": "متن بخش مشخص با شناسه پایدار بلوک.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "block": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "block"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "relation.search",
+      "read_only": true,
+      "required": [
+        "q"
+      ],
+      "optional": [
+        "kind",
+        "offset",
+        "limit"
+      ],
+      "description": "موجودیت‌های مجاز برای ایجاد رابطه.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "reminder.list",
+      "read_only": true,
+      "required": [],
+      "optional": [],
+      "description": "یادآوری‌های شخصی فعال.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "report.overdue",
+      "read_only": true,
+      "required": [],
+      "optional": [],
+      "description": "کارهای عقب‌افتاده مجاز و تاریخ مرجع.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "report.project_delay",
+      "read_only": true,
+      "required": [],
+      "optional": [],
+      "description": "شمارش کار عقب‌افتاده بر اساس پروژه مجاز.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "report.workload",
+      "read_only": true,
+      "required": [],
+      "optional": [],
+      "description": "تعداد کار باز قابل مشاهده به تفکیک مسئول.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "report.requirement_gaps",
+      "read_only": true,
+      "required": [],
+      "optional": [],
+      "description": "نیازمندی‌های قابل مشاهده فاقد ارتباط قابل مشاهده با سند/تست.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "report.bug_links",
+      "read_only": true,
+      "required": [],
+      "optional": [],
+      "description": "باگ‌های قابل مشاهده و رابطه رفع باگ؛ عدم استنتاج وضعیت حل.",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "task.create",
+      "read_only": false,
+      "required": [
+        "title"
+      ],
+      "optional": [
+        "project",
+        "assignee",
+        "due",
+        "priority",
+        "body",
+        "parent"
+      ],
+      "description": "ایجاد کار؛ parent شناسه کار یا {new:شماره عملیات قبلی}.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "due": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "new": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "new"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "task.patch",
+      "read_only": false,
+      "required": [
+        "id",
+        "changes"
+      ],
+      "optional": [],
+      "description": "ویرایش کار دقیق؛ changes از title/assignee/project/due/priority/state/body/tags.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "assignee": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "project": {
+                "type": "string"
+              },
+              "due": {
+                "type": "string"
+              },
+              "priority": {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "state": {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "body": {
+                "type": "string"
+              },
+              "tags": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "changes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "task.status",
+      "read_only": false,
+      "required": [
+        "id",
+        "status"
+      ],
+      "optional": [],
+      "description": "تغییر وضعیت سفارشی با شناسه واقعی گردش کار.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "task.delete",
+      "read_only": false,
+      "required": [
+        "id"
+      ],
+      "optional": [],
+      "description": "حذف صریح کار، مشروط به نقش/وابستگی.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "task.comment",
+      "read_only": false,
+      "required": [
+        "id",
+        "text"
+      ],
+      "optional": [
+        "mentions"
+      ],
+      "description": "نظر روی کار موجود یا تازه پیشنهادی.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "new": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "new"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "reminder.create",
+      "read_only": false,
+      "required": [
+        "title",
+        "when"
+      ],
+      "optional": [
+        "project",
+        "period"
+      ],
+      "description": "یادآوری شخصی، زمان ISO دارای offset.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "period": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              7
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "when"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "reminder.cancel",
+      "read_only": false,
+      "required": [
+        "id"
+      ],
+      "optional": [],
+      "description": "لغو یادآوری شخصی دقیق.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "record.create",
+      "read_only": false,
+      "required": [
+        "sheet",
+        "values"
+      ],
+      "optional": [],
+      "description": "ایجاد رکورد با سلول‌های دارای شناسه ستون.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "sheet": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "sheet",
+          "values"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "cell.update",
+      "read_only": false,
+      "required": [
+        "sheet",
+        "row",
+        "field",
+        "value"
+      ],
+      "optional": [],
+      "description": "ویرایش یک سلول، مقدار قدیم و نسخه سمت سرور خوانده می‌شود.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "sheet": {
+            "type": "string"
+          },
+          "row": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": [
+          "sheet",
+          "row",
+          "field",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "column.create",
+      "read_only": false,
+      "required": [
+        "sheet",
+        "label",
+        "type"
+      ],
+      "optional": [
+        "settings"
+      ],
+      "description": "ایجاد ستون جدید ساده؛ فرمول/پیوست پرخطر پذیرفته نیست.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "sheet": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "sheet",
+          "label",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "relation.create",
+      "read_only": false,
+      "required": [
+        "source",
+        "target",
+        "type"
+      ],
+      "optional": [
+        "description"
+      ],
+      "description": "۲ انتهای دقیق REL، یا مرجع کار جدید وابسته.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "block",
+                      "document",
+                      "project",
+                      "record",
+                      "sheet",
+                      "task",
+                      "user"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "task"
+                  },
+                  "new": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "new"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "block",
+                      "document",
+                      "project",
+                      "record",
+                      "sheet",
+                      "task",
+                      "user"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "task"
+                  },
+                  "new": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "new"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "type": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "doc.draft",
+      "read_only": false,
+      "required": [
+        "title",
+        "text"
+      ],
+      "optional": [
+        "project"
+      ],
+      "description": "ساخت پیش‌نویس سند متنی با تأیید کاربر.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "command": "doc.edit_block",
+      "read_only": false,
+      "required": [
+        "id",
+        "block",
+        "text"
+      ],
+      "optional": [],
+      "description": "جایگزینی متن یک پاراگراف موجود؛ حفظ سایر بلوک‌ها و نسخه.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "block": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "block",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "legacy_read": [
+    "system.capabilities",
+    "task.list",
+    "project.summary",
+    "reminder.list",
+    "workbook.list",
+    "date_time.calendar"
+  ],
+  "legacy_proposal": [
+    "task.create",
+    "task.start",
+    "task.done",
+    "reminder.create",
+    "batch.propose"
+  ],
+  "roadmap_gaps": [
+    "ابزار خواندن/پیشنهاد جلسه و یادداشت تقویم هنوز ثبت نشده است.",
+    "ابزار مدیریت اعلان‌ها، داشبورد، اتوماسیون، نقش و پروفایل هنوز ثبت نشده است.",
+    "دانش محصول به معنای تضمین توانایی انجام عملیات در UI نیست.",
+    "به‌روزرسانی manifest و تطبیق رجیستری جزء gate هر انتشار است."
+  ]
+}

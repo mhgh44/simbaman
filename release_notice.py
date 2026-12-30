@@ -61,6 +61,22 @@ def publish_verified(c,version,commit,notes):
 def cmd(*args):
     return subprocess.check_output(args,timeout=45)
 
+def changed_source_files(repo,commit):
+    """The actual source-only commit, not a hardcoded release's file list."""
+    lines=cmd('git','-C',repo,'diff-tree','--no-commit-id','--name-status','-r','--no-renames',commit).decode('utf-8').splitlines()
+    files=[]
+    for line in lines:
+        fields=line.split('\t')
+        if len(fields)!=2 or fields[0] not in ('A','M'):raise ValueError('unsupported release path operation')
+        f=fields[1];relative=Path(f)
+        if relative.is_absolute() or '..' in relative.parts or not re.fullmatch(r'[A-Za-z0-9_./-]{1,200}',f) or relative.suffix not in ('.py','.js','.css','.html','.json','.md','.txt','.cjs','.webmanifest'):
+            raise ValueError('unsupported non-source release path')
+        if any(part.startswith('.') for part in relative.parts):raise ValueError('hidden release path')
+        if f in files:raise ValueError('duplicate release path')
+        files.append(f)
+    if not 1<=len(files)<=300:raise ValueError('release source file count invalid')
+    return files
+
 def verify_deployment(version,commit,repo):
     version_parts(version)
     if os.geteuid()!=0 or Path(__file__).resolve().parent!=ROOT:raise ValueError('production root deployment operator only')
@@ -73,8 +89,17 @@ def verify_deployment(version,commit,repo):
         raise ValueError('explicit HTTPS release host required')
     # Public repository uses a reviewed single hostname placeholder; compare every
     # deployed changed file after that exact transformation and nothing else.
-    for f in ('index.html','release_notice.py','ntf_engine.py','notification-ui.js','user_enforce.py','calendar-ui.js','calendar-ui.css','sw.js'):
-        expected=(ROOT/f).read_bytes().replace(host.encode('ascii'),b'simba.example.invalid')
+    major,_=version_parts(version)
+    if major>=90:
+        import product_capabilities as pc
+        if pc.manifest()['release']!=major:raise ValueError('capability manifest release mismatch')
+        files=changed_source_files(repo,commit)
+        if 'index.html' not in files or 'product_capabilities.json' not in files:raise ValueError('release marker and updated capability manifest required')
+    else:files=('index.html','release_notice.py','ntf_engine.py','notification-ui.js','user_enforce.py','calendar-ui.js','calendar-ui.css','sw.js')
+    for f in files:
+        path=ROOT/f
+        if not path.is_file() or path.is_symlink() or ROOT.resolve() not in path.resolve().parents:raise ValueError('release file unavailable or outside root')
+        expected=path.read_bytes().replace(host.encode('ascii'),b'simba.example.invalid')
         if cmd('git','-C',repo,'show',commit+':'+f)!=expected:raise ValueError('deployed source mismatch: '+f)
     for service in ('simba.service','simba-qwen-local.service'):
         if cmd('systemctl','is-active',service).strip()!=b'active':raise ValueError('service unhealthy')

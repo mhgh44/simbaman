@@ -88,6 +88,9 @@ def own_tasks(c,uid,allowed):
 def answer(c,uid,text,result,knowledge=None,request_id=None,channel="assistant"):
     user=flow.person(c,uid)
     if not user:return None
+    import product_capabilities as pc
+    help_answer=pc.respond(c,uid,text)
+    if help_answer is not None:return help_answer
     if not isinstance(result,dict) or set(result)!={'command','arguments'} or not isinstance(result['command'],str):return FALLBACK
     cmd,args=result['command'],result['arguments']
     deterministic=ai_chat.fallback(text)

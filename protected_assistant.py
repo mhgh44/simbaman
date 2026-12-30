@@ -121,7 +121,11 @@ def parse(value):
             if 1<=len(q)<=180:return (kind,q)
     return ('help','')
 def answer(c,uid,value):
-    u=ua.actor(c,uid);kind,arg=parse(value)
+    u=ua.actor(c,uid)
+    import product_capabilities as pc
+    capability=pc.respond(c,uid,value)
+    if capability is not None:return capability,[]
+    kind,arg=parse(value)
     try:
         if kind=='tasks':return task_items(c,u,mode=arg)
         if kind=='projects':return projects(c,u)

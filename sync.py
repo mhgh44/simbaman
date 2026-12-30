@@ -178,6 +178,10 @@ def message(c,uid,text,side,local=False,record=True):
             emit(c,uid,"کد یا شماره عملیات معتبر نیست.","bot");return
     identity=identity_answer(c,uid,text)
     if identity:emit(c,uid,identity,'bot');return
+    if side in ('web','bale'):
+        import product_capabilities as pc
+        help_answer=pc.respond(c,uid,text)
+        if help_answer is not None:emit(c,uid,help_answer,'bot');return
     security_control=(cmd=='انصراف' or bool(re.fullmatch(r'(?:تایید|تأیید|انصراف) [0-9]{6}',cmd)))
     if side=='bale' and cmd in ('منو','نمایش منو','شروع مجدد','/start','شروع'):
         emit(c,uid,'منوی سیمبا • دستورات سریع در کیبورد پایین هستند.','bot')
