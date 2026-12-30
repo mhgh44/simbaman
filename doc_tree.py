@@ -55,6 +55,11 @@ def ensure(c):
         uid BIGINT NOT NULL, node TEXT NOT NULL, favorite BOOLEAN NOT NULL DEFAULT FALSE,
         last_opened BIGINT, PRIMARY KEY(uid,node))""")
     c.execute("CREATE INDEX IF NOT EXISTS simba_doc_recent ON simba_doc_personal(uid,last_opened DESC)")
+    c.execute("""CREATE TABLE IF NOT EXISTS simba_doc_appearance(
+        node TEXT PRIMARY KEY, cover TEXT NOT NULL DEFAULT '' CHECK(cover IN ('','lake','mist','dusk')),
+        glyph TEXT NOT NULL DEFAULT 'doc' CHECK(glyph IN ('doc','book','bulb','rocket','flag','pencil')),
+        changed_by BIGINT NOT NULL, changed_at BIGINT NOT NULL)""")
+
     c.execute("""CREATE TABLE IF NOT EXISTS simba_doc_templates(
         id TEXT PRIMARY KEY, owner BIGINT NOT NULL, project TEXT NOT NULL DEFAULT '',
         scope TEXT NOT NULL DEFAULT 'private' CHECK(scope IN ('private','project')),
@@ -123,9 +128,12 @@ def get(c,u,project=None):
         nodes={i:n for i,n in nodes.items() if ue.document(c,u,i,kind='folder' if n['kind']=='folder' else 'doc')}
         projects={i:p for i,p in projects.items() if ue.project(c,u,i)}
     personal={x['node']:x for x in c.execute("SELECT node,favorite,last_opened FROM simba_doc_personal WHERE uid=%s AND node=ANY(%s)",(uid,list(nodes)))}
+    appearance={x['node']:x for x in c.execute("SELECT node,cover,glyph FROM simba_doc_appearance WHERE node=ANY(%s)",(list(nodes),))}
     result=[];categories={}
     for n in sorted(nodes.values(),key=lambda x:(x['project'],x['parent'] or '',x['position'],x['id'])):
         a=personal.get(n['id'],{})
+        if n['kind']=='document':
+            meta=appearance.get(n['id'],{});n.update(cover=meta.get('cover',''),glyph=meta.get('glyph','doc'))
         n.update(favorite=a.get('favorite',False),last_opened=a.get('last_opened'),
             editable=not protected and u['role'] in WRITE_ROLES and n['status']=='active',can_archive=not protected and u['role'] in DELETE_ROLES)
         result.append(n)
@@ -399,6 +407,16 @@ def action(c,u,d):
         _persist(c,n,uid);return dict(id=id_,status=n['own_status'])
     require(u['role'] in WRITE_ROLES,403,'مجوز ویرایش ندارید.')
     require(n['status']=='active',409,'ابتدا از بایگانی یا سطل بازیابی کنید.')
+    if op=='appearance':
+        require(n['kind']=='document',400,'فقط اسناد دارای جلد و نشان هستند.')
+        require(not ue.engaged(c,u),403,'مجوز ویرایش ندارید.')
+        cover=d.get('cover');glyph=d.get('glyph')
+        require(isinstance(cover,str) and cover in ('','lake','mist','dusk'),400,'جلد نامعتبر است.')
+        require(isinstance(glyph,str) and glyph in ('doc','book','bulb','rocket','flag','pencil'),400,'نشان نامعتبر است.')
+        c.execute("""INSERT INTO simba_doc_appearance(node,cover,glyph,changed_by,changed_at)
+          VALUES(%s,%s,%s,%s,%s) ON CONFLICT(node) DO UPDATE SET cover=excluded.cover,glyph=excluded.glyph,
+          changed_by=excluded.changed_by,changed_at=excluded.changed_at""",(id_,cover,glyph,uid,int(time.time())))
+        return dict(id=id_,cover=cover,glyph=glyph)
     if op in ('move','reorder'):
         parent=_parent(nodes,n['project'],d.get('parent') if op=='move' else n['parent'],id_)
         ancestry=0;cur=nodes.get(parent)

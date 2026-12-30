@@ -140,3 +140,76 @@
  #view .dk-workspace.dk-tree-open.dk-panel-open>.dk-tree{grid-column:2;grid-row:1}
  #view .dk-workspace.dk-tree-open.dk-panel-open>.dk-panel{grid-column:1;grid-row:2}
 }
+/* V110 — quiet Notion-inspired document canvas; existing RTL workspace remains. */
+#view .dk-workspace{gap:16px;align-items:start}
+#view .dk-tree{border-radius:11px;background:color-mix(in srgb,var(--paper) 94%,var(--ink));box-shadow:none}
+#view .dk-tree-toolbar{padding:10px;gap:8px}
+#view .dk-tree-toolbar .row strong{font-size:.92rem}
+#view .dk-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;overflow:visible}
+#view .dk-tabs button{min-width:0;white-space:normal;text-align:start;justify-content:flex-start;padding:7px;min-height:32px}
+#view .dk-tabs button[aria-selected=true]{font-weight:650}
+#view .dk-tree-list{padding:6px}
+#view .dk-tree-row{border-radius:6px;margin-block:1px}
+#view .dk-tree-item{min-height:32px;font-size:.86rem}
+#view .dk-tree-item>.dk-tree-glyph{display:inline-flex!important;flex:none;width:19px;align-items:center;justify-content:center}
+#view .dk-star{color:var(--accent);line-height:1;display:inline-flex;flex:none}
+#view .dk-star svg{width:15px;height:15px}
+#view .dk-notion{overflow:visible;border:0;background:var(--paper);padding:0!important;min-height:calc(100dvh - 100px)}
+#view .dk-notion .dk-doc-top{position:sticky;top:0;z-index:4;background:var(--paper);padding:8px 12px 0;margin:0}
+#view .dk-notion .doc-native-head{align-items:center;border-bottom:1px solid var(--line);padding:0 0 8px;gap:7px}
+#view .dk-top-crumb{min-width:0;flex:1}
+#view .dk-notion .dk-doc-actions>.primary{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:7px}
+#view .dk-notion .dk-doc-actions>.line-btn{border:0;background:none}
+#view .dk-notion .dk-pin-action[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+#view .dk-notion .dk-doc-actions>.line-btn:hover,#view .dk-notion .dk-face-control:hover{background:var(--tint)}
+#view .dk-cover-art{height:clamp(150px,16vw,255px);background-size:cover;background-position:center;border-radius:4px 4px 0 0}
+#view .dk-cover-art[data-cover=lake]{background-image:url('/assets/docs-cover110-lake.svg')}
+#view .dk-cover-art[data-cover=mist]{background-image:url('/assets/docs-cover110-mist.svg')}
+#view .dk-cover-art[data-cover=dusk]{background-image:url('/assets/docs-cover110-dusk.svg')}
+#view .dk-reading-canvas{width:min(calc(100% - 84px),1120px);margin:38px auto 70px;position:relative;text-align:start}
+#view #dk-appearance-cover:has(.dk-cover-art)+.dk-reading-canvas{margin-block-start:-35px}
+#view .dk-page-face{display:flex;align-items:center;gap:8px;margin-block-end:3px}
+#view .dk-face-button{display:grid;place-items:center;min-width:66px;min-height:66px;font-size:43px;line-height:1;padding:5px;border:0;border-radius:13px;background:var(--paper);box-shadow:none}
+#view .dk-face-control{font-size:.78rem;color:var(--sub);border:0;background:none;padding:5px 8px;min-height:31px;border-radius:6px;gap:5px}
+#view .dk-reading-title h1,#view .dk-reading-title .title{font-size:clamp(1.7rem,2.7vw,2.38rem);font-weight:820;line-height:1.55;margin:5px 0 15px;overflow-wrap:anywhere;white-space:normal}
+#view .dk-reading-title .title{padding:0;border:0;background:none;min-height:48px}
+#view .dk-page-properties{display:flex;flex-wrap:wrap;gap:9px;align-items:center;padding:0 0 14px;border-bottom:1px solid var(--line);margin-block-end:12px}
+#view .dk-page-properties .dk-small-project{font-size:.82rem}
+#view .dk-notion .native-doc-holder{border:0;padding:0;min-width:0}
+#view .dk-notion .native-doc-holder .ce-block__content,#view .dk-notion .native-doc-holder .ce-toolbar__content{max-width:100%}
+#view .dk-notion .native-doc-status{font-size:.74rem;min-height:18px}
+#view .dk-notion .native-history-tools{border-bottom:1px solid var(--line);font-size:.8rem;margin-block-end:8px;gap:4px}
+#view .dk-notion .native-history-tools button{border:0;padding:5px 8px;min-height:32px;border-radius:6px}
+#view .dk-notion .native-history-tools button:hover:not(:disabled){background:var(--tint)}
+#view .dk-notion .dk-comments-section{margin-block-start:28px;padding-block-start:16px}
+#view .dk-panel .dk-linked-tasks{display:flex;flex-direction:column;gap:6px}
+#view .dk-notion .native-editor-surface .ce-block{position:relative}
+#view .dk-notion .native-editor-surface .ce-block.dk-moving{opacity:.55}
+#view .dk-notion .native-editor-surface .ce-block.dk-drop-target{outline:2px solid var(--accent);outline-offset:2px;border-radius:5px}
+#view .dk-notion .dk-block-grip{position:absolute;inset-inline-start:-29px;top:3px;width:25px;min-width:25px;height:29px;min-height:29px;padding:2px;border:0;background:var(--paper);color:var(--sub);opacity:0;cursor:grab;z-index:1}
+#view .dk-notion .ce-block:hover>.dk-block-grip,#view .dk-notion .ce-block:focus-within>.dk-block-grip,#view .dk-notion .dk-block-grip:focus-visible{opacity:1}
+@media(min-width:761px){#view .dk-workspace.dk-tree-open{grid-template-columns:minmax(0,1fr) minmax(210px,250px)}}
+@media(max-width:760px){
+ #view .dk-notion .dk-doc-top{padding:6px 6px 0}
+ #view .dk-notion .dk-doc-actions{gap:2px}
+ #view .dk-notion .dk-doc-actions>.line-btn{width:38px;min-width:38px;height:42px}
+ #view .dk-notion .dk-top-crumb{overflow:hidden;text-overflow:ellipsis}
+ #view .dk-reading-canvas{width:calc(100% - 36px);margin:24px auto 48px}
+ #view .dk-face-button{min-width:58px;min-height:58px;font-size:36px}
+ #view .dk-cover-art{height:145px}
+ #view .dk-notion .dk-block-grip{display:none}
+}
+#view .dk-glyph{display:inline-flex;align-items:center;justify-content:center;flex:none;color:#648bb6}
+#view .dk-glyph-book{color:#359b90}#view .dk-glyph-bulb,#view .dk-glyph-pencil{color:#cb963e}#view .dk-glyph-rocket,#view .dk-glyph-flag{color:#d47242}
+#view .dk-face-button .dk-glyph svg{width:48px;height:48px;stroke:currentColor;fill:none}
+#view .dk-tree-glyph .dk-glyph svg{width:17px;height:17px;stroke:currentColor;fill:none}
+#view .dk-tree-shortcuts{display:flex;flex-wrap:wrap;gap:4px}
+#view .dk-tree-shortcuts button{font-size:.77rem;min-height:31px}
+#view .dk-history-top{display:inline-flex;align-items:center;gap:2px;flex:none}
+#view .dk-history-top:empty{display:none}
+#view .dk-history-top button{display:grid;place-items:center;min-width:32px;width:32px;height:34px;min-height:34px;padding:4px;border:0;border-radius:6px;background:transparent;color:var(--ink)}
+#view .dk-history-top button svg{width:18px;height:18px;stroke:currentColor;fill:none}
+#view .dk-history-top button:hover:not(:disabled){background:var(--tint)}
+#view .dk-history-top button:disabled{opacity:.42;cursor:not-allowed}
+#view .dk-history-top button:focus-visible{outline:2px solid var(--accent)}
+@media(max-width:760px){#view .dk-history-top button{width:36px;min-width:36px;min-height:42px;height:42px}#view .dk-doc-top:has(#dk-history-top) .dk-top-crumb{min-width:0;max-width:100%;overflow:hidden}}
