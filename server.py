@@ -13,7 +13,7 @@ import workbook
 import project_hub,calendar_module
 import task_runtime,task_routes,task_core,task_planning,task_filter
 import relation_engine,relation_routes,relation_lifecycle
-import user_access,user_routes,user_enforce,protected_assistant
+import user_access,user_routes,user_enforce,protected_assistant,impersonation,uuid
 import automation_engine,automation_routes
 import rpt_dashboards,rpt_routes,rpt_delivery
 import automation_webhooks
@@ -56,6 +56,7 @@ with connect() as db:
     relation_engine.ensure(db)
     relation_engine.migrate_native(db)
     user_access.ensure(db)
+    impersonation.ensure(db)
     protected_assistant.ensure(db)
     pwa_device.ensure(db)
     ntf_engine.ensure(db)
@@ -76,6 +77,11 @@ def public(u,full):
     return out
 class App(BaseHTTPRequestHandler):
     def send(self,data=None,status=200,kind='application/json',cookie=None,extra_headers=None):
+        if getattr(self,'delegate_audit',None):
+            a=self.delegate_audit;self.delegate_audit=None
+            try:impersonation.record(connect,a['req'],'result_error' if isinstance(data,dict) and (data.get('error') or data.get('ok') is False) else 'result',a['actor'],a['target'],a['id'],self.command,a['path'],a['op'],status)
+            except Exception:
+                data={'error':'delegated audit unavailable'};status=503;kind='application/json'
         raw=data if isinstance(data,bytes) else json.dumps(data).encode()
         self.send_response(status)
         self.send_header('Content-Type',kind)
@@ -100,7 +106,9 @@ class App(BaseHTTPRequestHandler):
             host=self.headers.get('Host')
             check(host in ('127.0.0.1:'+str(PORT),'localhost:'+str(PORT)),403)
             path=urlsplit(self.path).path
-            if path.startswith('/automation-webhook/'):return automation_webhooks.route_http(self,connect,path)
+            if path.startswith('/automation-webhook/'):
+                if 'simba_delegate' in SimpleCookie(self.headers.get('Cookie','')):return self.send(None,403)
+                return automation_webhooks.route_http(self,connect,path)
             if path in ('/register','/authorize','/token','/mcp','/connection-status','/disconnect','/ai-key','/quick-assist','/quick-assist-result','/correlation-lab','/correlation-lab-member','/correlation-lab-mode') or path.startswith('/.well-known/'):
                 return self.send(None,404)
             data={}
@@ -143,17 +151,32 @@ class App(BaseHTTPRequestHandler):
     def route(self,db,d):
         now=int(time.time())
         path=urlsplit(self.path).path
-        if self.command=='GET' and (path in ('/','/calendar-ui.js','/calendar-ui.css','/app.js','/task-filter.js','/task-filter.css','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/automation-ui.js','/automation-ui.css','/reports.js','/reports.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/ai-proposal-ui.js','/ai-proposal-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/file-preview.js','/file-preview.css','/assets/preview-pdf-6.5.438.mjs','/assets/preview-pdf-worker-6.5.438.mjs','/assets/preview-mammoth-1.13.1.js','/assets/preview-marked-18.4.5.js','/assets/preview-purify-3.5.2.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/','/impersonation-ui.js','/impersonation-ui.css','/calendar-ui.js','/calendar-ui.css','/app.js','/task-filter.js','/task-filter.css','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/automation-ui.js','/automation-ui.css','/reports.js','/reports.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/ai-proposal-ui.js','/ai-proposal-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/file-preview.js','/file-preview.css','/assets/preview-pdf-6.5.438.mjs','/assets/preview-pdf-worker-6.5.438.mjs','/assets/preview-mammoth-1.13.1.js','/assets/preview-marked-18.4.5.js','/assets/preview-purify-3.5.2.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
         jar=SimpleCookie(self.headers.get('Cookie',''))
         token=sha(jar['simba'].value if 'simba' in jar else '')
+        delegated_raw=jar['simba_delegate'].value if 'simba_delegate' in jar else ''
+        context=self.headers.get(impersonation.CONTEXT,'')
+        def delegate_cookie(value=''):
+            return 'simba_delegate='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+str(impersonation.TTL if value else 0)+('; Secure' if self.external else '')
         if self.command=='POST' and path=='/logout':
+            normal=db.execute('SELECT users.* FROM users JOIN sessions ON uid=id WHERE token=%s AND sessions.expires>%s AND active=1',(token,now)).fetchone()
+            if normal and delegated_raw:
+                current=impersonation.lookup(db,token,delegated_raw)
+                if current and current['ended'] is None and current['expires']>now and context!=str(current['id']):
+                    impersonation.record(connect,uuid.uuid4(),'stale_context_denied',normal['id'],current['target'],current['id'],self.command,path,status=409)
+                    return self.send({'error':'account context changed'},409,extra_headers={'X-Simba-Context-Mismatch':'1'})
+                impersonation.stop(db,normal,current,uuid.uuid4(),'logout')
+            elif normal and context not in ('','normal'):
+                impersonation.record(connect,uuid.uuid4(),'stale_context_denied',normal['id'],method=self.command,path=path,status=409)
+                return self.send({'error':'account context changed'},409,extra_headers={'X-Simba-Context-Mismatch':'1'})
             db.execute('DELETE FROM sessions WHERE token=%s',(token,))
             db.commit()
-            return self.send({},cookie='')
+            return self.send({},cookie='',extra_headers={'Set-Cookie':delegate_cookie()})
         if self.command=='POST' and path in ('/login','/accept'):
+            if delegated_raw and db.execute('SELECT 1 FROM sessions WHERE token=%s AND expires>%s',(token,now)).fetchone():return self.send({'error':'delegation active'},409,extra_headers={'X-Simba-Context-Mismatch':'1'})
             p=d['password']
             check(isinstance(p,str) and 12<=len(p)<=128)
             if path=='/accept':
@@ -175,9 +198,43 @@ class App(BaseHTTPRequestHandler):
             user_access.session_seen(db,u,sha(key),self.headers.get('User-Agent',''),login=True)
             user_access.audit(db,u['id'],'session.login','session','self')
             db.commit()
-            return self.send({'username':u['username']},cookie=key)
+            return self.send({'username':u['username']},cookie=key,extra_headers={'Set-Cookie':delegate_cookie()} if delegated_raw else None)
         u=db.execute('SELECT users.* FROM users JOIN sessions ON uid=id WHERE token=%s AND sessions.expires>%s AND active=1 FOR SHARE OF users',(token,now)).fetchone()
+        if not u and delegated_raw:return self.send(None,401,extra_headers={'Set-Cookie':delegate_cookie()})
         check(u,401)
+        normal=u; req=uuid.uuid4(); row=impersonation.lookup(db,token,delegated_raw) if delegated_raw else None
+        effective=impersonation.effective(db,normal,row) if delegated_raw else None
+        def decline(code=403,target=None,action='denied'):
+            impersonation.record(connect,req,action,normal['id'],row['target'] if row else target,row['id'] if row else None,self.command,path,impersonation.operation(d),code)
+            return self.send({'error':'delegation denied' if code==403 else 'account context changed'},code,extra_headers={'X-Simba-Context-Mismatch':'1'} if code==409 else None)
+        if path=='/impersonation/status' and self.command=='GET':
+            if not delegated_raw and impersonation.primary(db,normal):impersonation.expire(db,token);db.commit()
+            if delegated_raw and not effective:
+                if row and row['ended'] is None:impersonation.stop(db,normal,row,req,'expired_or_revoked');db.commit()
+                return self.send({'active':False,'expired':True,'context':'invalid','can_start':False})
+            return self.send({'active':bool(effective),'context':str(row['id']) if effective else 'normal','can_start':not delegated_raw and impersonation.primary(db,normal),'target':{'id':effective['id'],'name':effective['name'],'role':effective['role']} if effective else None,'expires':row['expires'] if effective else None})
+        if path=='/impersonation/stop' and self.command=='POST':
+            if not delegated_raw or (effective and context!=str(row['id'])):return decline(409)
+            impersonation.stop(db,normal,row,req);db.commit();return self.send({'ok':True},extra_headers={'Set-Cookie':delegate_cookie()})
+        if path=='/impersonation/start' and self.command=='POST':
+            target=d.get('target');target=target if type(target) is int and 0<target<2**63 else None
+            if delegated_raw or context!='normal' or set(d)!={'target'} or target is None:return decline(403,target,'start_denied')
+            try:raw,sid,expires=impersonation.start(db,normal,token,target,req)
+            except PermissionError:return decline(403,target,'start_denied')
+            db.commit();return self.send({'ok':True,'context':sid,'expires':expires},extra_headers={'Set-Cookie':delegate_cookie(raw)})
+        if path=='/impersonation/audit' and self.command=='GET':
+            if delegated_raw or context!='normal' or not impersonation.primary(db,normal):return decline(403,action='audit_denied')
+            rows=db.execute('SELECT seq,request_id::text,delegation::text,actor,target,ts,action,method,path,operation,status FROM simba_delegate_audit ORDER BY seq DESC LIMIT 200').fetchall()
+            return self.send({'rows':rows})
+        if delegated_raw:
+            media=self.command=='GET' and (path.startswith('/font-assets/') or path=='/avatar')
+            if not effective or (context!=str(row['id']) and not media):return decline(409,action='context_denied')
+            if not impersonation.allowed(path,self.command,d):return decline(403)
+            op=impersonation.operation(d);impersonation.record(connect,req,'attempt',normal['id'],effective['id'],row['id'],self.command,path,op)
+            self.delegate_audit=dict(req=req,actor=normal['id'],target=effective['id'],id=row['id'],path=path,op=op)
+            u=effective
+        elif context not in ('','normal'):
+            return decline(409,action='stale_context_denied')
         if path.startswith('/font-assets/'):
             name=path.removeprefix('/font-assets/')
             check(self.command=='GET' and name in FONT_ASSETS,404)
@@ -185,7 +242,7 @@ class App(BaseHTTPRequestHandler):
             check(f.is_file(),404)
             return self.send(f.read_bytes(),200,'font/woff2' if name.endswith('.woff2') else 'font/woff')
         role=u['role']
-        user_access.session_seen(db,u,token,self.headers.get('User-Agent',''))
+        user_access.session_seen(db,normal,token,self.headers.get('User-Agent',''))
         if self.command!='GET':store.actor(db,u['id'])
         user_enforce.route_gate(db,u,path,self.command,self.path,d)
         if path in rpt_routes.ROUTES:return rpt_routes.handle(self,db,u,path,d)
@@ -672,6 +729,7 @@ class App(BaseHTTPRequestHandler):
                 db.execute('DELETE FROM grants WHERE uid=%s',(u['id'],))
                 db.execute('UPDATE users SET salt=%s,digest=%s,invite=NULL,expires=NULL WHERE id=%s',(salt,derive(d['password'],salt),u['id']))
                 db.execute('DELETE FROM sessions WHERE uid=%s AND token!=%s',(u['id'],token))
+                impersonation.revoke(db,u['id'],'password_changed')
             if profile_before['name']!=d['name'].strip() or d.get('password'):pn.account(db,u['id'])
             db.commit()
             return self.send({})
@@ -702,6 +760,7 @@ class App(BaseHTTPRequestHandler):
                     db.execute("UPDATE events SET status='local' WHERE uid=%s AND task IS NOT NULL AND status='queued'",(uid,))
                 if d['role']!=t['role'] or d['name'].strip()!=t['name']:pn.account(db,uid)
             elif op=='signout':
+                impersonation.revoke(db,uid,'signout')
                 db.execute('DELETE FROM sessions WHERE uid=%s',(uid,))
                 db.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
                 db.execute('DELETE FROM grants WHERE uid=%s',(uid,))

@@ -3,7 +3,7 @@ let installPrompt
 const queueKey=id=>'simba-queue-'+id
 const readLocal=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}}
 const dropLocal=k=>{try{localStorage.removeItem(k)}catch{}}
-const enabled=()=>!!me&&readLocal('simba-allow')===me.id
+const enabled=()=>!window.SimbaDelegation?.active()&&!!me&&readLocal('simba-allow')===me.id
 
 function remember(){
  if(!enabled())return
@@ -16,6 +16,7 @@ async function clearDevice(){
 }
 let syncingDrafts=false
 async function drafts(uid){
+ if(window.SimbaDelegation?.active())return false
  if(syncingDrafts)return false
  syncingDrafts=true
  try{
@@ -118,6 +119,7 @@ addEventListener('offline',()=>document.body.classList.add('lost'))
 addEventListener('online',()=>{document.body.classList.remove('lost');flush();if(me)drafts(me.id).then(changed=>{if(changed)poll().catch(()=>{})});poll().catch(()=>{})})
 
 async function changePush(turnOn){
+ if(window.SimbaDelegation?.active())throw Error('تنظیمات دستگاه در ورود نیابتی مجاز نیست.')
  if(!('serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window))throw Error('این مرورگر اعلان را پشتیبانی نمی‌کند. در آیفون ابتدا سیمبا را به صفحهٔ اصلی اضافه کنید.')
  if(turnOn&&await Notification.requestPermission()!=='granted')throw Error('مجوز اعلان را از تنظیمات مرورگر فعال کنید.')
  const reg=await navigator.serviceWorker.getRegistration()

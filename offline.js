@@ -2,6 +2,7 @@ const rows=document.getElementById('rows'),form=document.getElementById('draft')
 let saved
 function elem(tag,text){const e=document.createElement(tag);if(text)e.textContent=text;return e}
 async function paint(){
+ if(localStorage.getItem('simba-delegated')==='1'){rows.replaceChildren();form.hidden=true;saved=null;status.textContent='حالت آفلاین در ورود نیابتی مجاز نیست.';return}
  saved=await SimbaOffline.load();rows.replaceChildren()
  if(!saved||saved.until<Date.now()||JSON.parse(localStorage.getItem('simba-allow')||'null')!==saved.uid){form.hidden=true;if(saved?.until<Date.now()){status.textContent='زمان مشاهده تمام شده؛ تغییرات صف برای اتصال بعدی محفوظ است.'}return}
  status.textContent='آخرین دریافت '+new Date(saved.ts).toLocaleString('fa-IR')+' · '+saved.queue.length.toLocaleString('fa-IR')+' تغییر ارسال‌نشده'
@@ -15,6 +16,6 @@ async function paint(){
  }
  for(const q of saved.queue.filter(q=>q.action==='create')){const r=elem('div');r.className='panel';r.append(elem('p',q.patch.title+' · '+(q.status==='conflict'?'تعارض':'در انتظار ارسال')));let b=elem('button','حذف از صف');b.onclick=async()=>{if(confirm('پیش‌نویس حذف شود؟')){await SimbaOffline.remove(saved.uid,q.key);await paint()}};r.append(b);rows.append(r)}
 }
-form.onsubmit=async e=>{e.preventDefault();try{await SimbaOffline.enqueue(saved.uid,crypto.randomUUID(),0,'create',{title:form.elements.title.value.trim(),due:form.elements.due.value,state:0});form.reset();await paint()}catch(e){status.textContent='ثبت نشد؛ ظرفیت صف یا مجوز آفلاین را بررسی کنید.'}}
+form.onsubmit=async e=>{e.preventDefault();if(!saved||localStorage.getItem('simba-delegated')==='1')return;try{await SimbaOffline.enqueue(saved.uid,crypto.randomUUID(),0,'create',{title:form.elements.title.value.trim(),due:form.elements.due.value,state:0});form.reset();await paint()}catch(e){status.textContent='ثبت نشد؛ ظرفیت صف یا مجوز آفلاین را بررسی کنید.'}}
 paint().catch(()=>{status.textContent='ذخیره آفلاین در این مرورگر در دسترس نیست.'})
 addEventListener('online',()=>{status.textContent+=' · اتصال برقرار شد؛ برای ارسال تغییرات دکمه بازگشت را بزنید.'})

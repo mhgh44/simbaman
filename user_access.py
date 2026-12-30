@@ -116,6 +116,9 @@ def mark_access_revoked(c,uid):
     c.execute("UPDATE events SET status='local' WHERE uid=%s AND status='queued'",(uid,))
 def revoke_all(c,uid):
     mark_access_revoked(c,uid)
+    if c.execute("SELECT to_regclass('simba_delegate_session') AS present").fetchone()['present']:
+        import impersonation
+        impersonation.revoke(c,uid,'access_revoked')
     c.execute("DELETE FROM sessions WHERE uid=%s",(uid,))
     for table in ('simba_hooks','grants','phone_subs'):
         if c.execute("SELECT to_regclass(%s) AS present",(table,)).fetchone()['present']:
@@ -273,6 +276,9 @@ def session_action(c,u,current_hash,d):
         n=c.execute('DELETE FROM sessions s USING simba_access_session x WHERE s.token=x.token AND s.uid=%s AND x.id=%s AND s.token<>%s',(a['id'],key(d.get('id')),current_hash)).rowcount
         require(n==1,'نشست در دسترس نیست یا نشست فعلی است.')
     else:require(False)
+    if c.execute("SELECT to_regclass('simba_delegate_session') AS present").fetchone()['present']:
+        import impersonation
+        impersonation.revoke(c,a['id'],'session_revoked')
     audit(c,a['id'],'session.revoke','session','self',changes={'revoked':n})
     return {'revoked':n}
 def native_project_allowed(c,u,project):
