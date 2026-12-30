@@ -1199,9 +1199,9 @@ alerts(){
   const own=me.role==='owner'?btn('bot','ربات تیم'):''
   const controls=btn('assistant-guide','راهنما','doc','line-btn')+(feed.restricted?'':'<button class="line-btn ai-proposals-open" type="button">پیشنهادها</button>'+own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):'') )
   const compact=controls?'<details class="chat-top-menu"><summary aria-label="تنظیمات دستیار" title="تنظیمات دستیار">'+icon('more')+'</summary><div class="chat-top-panel">'+controls+'</div></details>':''
-  const empty=!feed.chat.length&&!chatPages.more,hero=`<div class="chat101-hero"><div class="chat101-orb-slot" aria-hidden="true"></div><div class="chat104-identity-text"><h1>دستیار سیمبا</h1><small>${feed.restricted?'حالت خواندنی · فقط داده‌های مجاز':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها'}</small></div></div>`
+  const empty=!feed.chat.length&&!chatPages.more,hero=`<div class="chat101-hero"><div class="chat101-orb-slot" aria-hidden="true"></div><div class="chat104-identity-text"><h1>دستیار سیمبا</h1><small>${feed.restricted?'حالت خواندنی · فقط داده‌های مجاز':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها'}</small><small class="chat109-state" role="status" hidden></small></div></div>`
   return `<div class="narrow chat-screen chat101 ${S.chatQuick?'chat-quick-open':''} ${empty?'chat101-empty':''}"><header class="mvp101-bar chat107-header"><div class="chat104-identity-slot">${empty?'':hero}</div><div class="mvp101-tools">${compact}</div></header><section class="chat101-stage" aria-label="دستیار سیمبا">${empty?hero:''}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${feed.restricted?'':ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')+'<button type="button" class="ic" data-act="imageocr" title="استخراج متن تصویر" aria-label="استخراج متن تصویر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg></button>'}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></section></div>`
- }, 
+ },
 team(){
  const f=S.teamFilters||{},counts=new Map()
  for(const t of db.tasks)if(t.state!==2&&t.uid)counts.set(t.uid,(counts.get(t.uid)||0)+1)
@@ -1241,8 +1241,26 @@ function prose(src){
 }
 
 /* گفت‌وگو: پیشنهادهای نیازمند تأیید به کارت تبدیل می‌شوند */
+let chat109Owner=null,chat109Send=0,chat109Voice='',chat109Prev='idle',chat109LastBot=0,chat109Pulse='',chat109Timer=0;
+function chat109Update(){
+ const uid=me?.id;
+ if(chat109Owner!==uid){chat109Owner=uid;chat109Send=0;chat109Voice='';chat109Prev='idle';chat109LastBot=0;chat109Pulse='';clearTimeout(chat109Timer)}
+ if(chat109Voice&&!document.querySelector('#view[data-page=chat] #message.voice-recording'))chat109Voice='';
+ const work=feed.restricted?'idle':feed.assistant_work||'idle';
+ const bot=Math.max(0,...(feed.chat||[]).filter(x=>x.side==='bot'&&!x.ntf_id).map(x=>Number(x.id)||0));
+ if(['pending','running'].includes(chat109Prev)&&work==='idle'&&bot>chat109LastBot){chat109Pulse='response';clearTimeout(chat109Timer);chat109Timer=setTimeout(()=>{chat109Pulse='';chat109Update()},2200)}
+ chat109LastBot=bot;
+ const mode=chat109Voice|| (chat109Send?'sending':work==='running'?'working':work==='pending'?'queued':chat109Pulse||'idle');
+ chat109Prev=work;
+ window.SimbaDecor3D?.chatState(mode);
+ const label=$('#view[data-page=chat] .chat109-state');
+ if(label){const values={recording:'در حال ضبط صدا',sending:'در حال ارسال',working:'در حال بررسی',queued:'در صف بررسی',response:'پاسخ دریافت شد',error:'ارسال ناموفق بود'};const text=values[mode]||'';if(label.textContent!==text)label.textContent=text;label.hidden=!text}
+}
+function chat109Flash(mode){chat109Pulse=mode;clearTimeout(chat109Timer);chat109Timer=setTimeout(()=>{chat109Pulse='';chat109Update()},2200);chat109Update()}
+window.addEventListener('simba:assistant-voice-state',e=>{if(page!=='chat'||!me)return;chat109Update();chat109Voice=['recording','sending'].includes(e.detail)?e.detail:'';if(e.detail==='error')chat109Flash('error');else chat109Update()});
 function live(force){
  const h=$('#history');if(!h)return
+ chat109Update();
  if(!h._olderBound){h._olderBound=true;h.addEventListener('scroll',()=>{if(h.scrollTop<25&&h.scrollHeight>h.clientHeight+30&&!chatPages.error)loadOlderChat()},{passive:true})}
  const layoutAnchor=h._s?chatAnchor(h):{stick:true};
  const panel=$('.chat-screen'),empty=!feed.chat.length&&!chatPages.more;
@@ -1298,7 +1316,11 @@ fitChatViewport()
 async function say(text){
  if(S.chatQuick)chatQuick(false)
  feed.chat.push({side:'web',text,ts:Date.now()/1000});live();const h=$('#history');if(h)h.scrollTop=h.scrollHeight
- await api('/message',{text});await poll();if(/^(تأیید|تایید) /.test(text)&&await pull())render()
+ const uid=me?.id;chat109Update();chat109Send++;chat109Update();
+ const lastBot=Math.max(0,...(feed.chat||[]).filter(x=>x.side==='bot'&&!x.ntf_id).map(x=>Number(x.id)||0));
+ try{await api('/message',{text});await poll();if(me?.id===uid&&!['pending','running'].includes(feed.assistant_work)&&(feed.chat||[]).some(x=>x.side==='bot'&&!x.ntf_id&&Number(x.id)>lastBot))chat109Flash('response');if(/^(تأیید|تایید) /.test(text)&&await pull())render()}
+ catch(e){if(me?.id===uid)chat109Flash('error');throw e}
+ finally{if(me?.id===uid){chat109Send=Math.max(0,chat109Send-1);chat109Update()}}
  for(const s of [2500,6000])setTimeout(()=>poll().catch(()=>{}),s)
 }
 

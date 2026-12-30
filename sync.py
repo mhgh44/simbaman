@@ -288,7 +288,9 @@ def handle(c,u,path,d,check):
         bot=c.execute('SELECT bot FROM bale').fetchone()
         history=chat_page(c,uid)
         import protected_assistant as pa
-        return dict(guard_epoch=pa.epoch(c,uid),menu=assistant.KEYS,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
+        # Only the effective user's current work state, never job contents or IDs.
+        work=c.execute("SELECT state FROM simba_local_llm_queue WHERE uid=%s AND state IN ('pending','running') ORDER BY state DESC LIMIT 1",(uid,)).fetchone()
+        return dict(assistant_work=work['state'] if work else 'idle',guard_epoch=pa.epoch(c,uid),menu=assistant.KEYS,ai=False,team_ai=False,bot=bot['bot'] if bot else '',linked=bool(linked(c,uid)),
           chat=history['messages'],chat_more=history['has_more'],
           notes=ntf_engine.visible_legacy_notes(c,uid,rows("SELECT e.id,e.text,e.ts,e.seen,e.viewed_at,e.status,e.task FROM events e WHERE e.uid=%s AND e.side='note' AND "+ua.EVENT_VISIBLE_SQL+" ORDER BY e.id DESC LIMIT 100")),
           pending=rows("SELECT id,text,ts,period,project,(task IS NULL AND extra_task IS NULL) AS personal FROM reminders WHERE uid=%s AND "+project_hub.VISIBLE_SQL+" AND "+ua.REMINDER_VISIBLE_SQL+" ORDER BY ts"))
