@@ -1232,3 +1232,51 @@ body :is(button,input,textarea,select,summary,label,[role=button],[role=menuitem
 .font-settings footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #font-change-status{color:var(--sub);font-size:.8rem}
 @media(max-width:620px){#prefs-panel .font-settings{padding:12px;gap:12px}.font-role{grid-template-columns:1fr;gap:6px;padding:8px 0}.font-preview{padding:12px}.font-settings footer .line{flex:1 1 100%;justify-content:flex-end;flex-wrap:wrap}}
+
+/* v86: compact, discoverable and accessible workspace actions */
+#view .ux-task-search{width:44px;min-width:44px;min-height:44px;flex:none;border:1px solid var(--line);border-radius:var(--ui-control-radius);background:var(--paper)}
+#view .ux-task-search svg{width:20px;height:20px}
+#view .ux-task-search:focus-visible{outline:2px solid var(--accent)}
+#view .ux-reminders-fold{margin-block:14px;border:1px solid var(--line);border-radius:var(--r2);padding:0 12px}
+#view .ux-reminders-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;min-height:44px;list-style:none;padding:8px 0}
+#view .ux-reminders-fold>summary::-webkit-details-marker{display:none}
+#view .ux-reminders-fold[open]>summary svg{transform:rotate(180deg)}
+#view .ux-reminders-fold .ux-reminders-list{border-top:1px solid var(--line);padding-block:4px}
+#peek #addcheck{display:flex;align-items:center;gap:8px}
+#peek #addcheck input{min-width:0;flex:1}
+#peek #addcheck button{min-height:40px;flex:none}
+#view .wb-tool .wb-slot{display:contents}
+#view .wb-tool .wb-mobile-controls:empty{display:none}
+#view .wb-tool .wb-slot>[hidden]{display:none}
+#view #calendar-holder .cl-nav :is([data-cal=prev],[data-cal=next]){min-width:44px;min-height:44px;padding:6px;flex:none}
+#calendar-holder .cl-event-legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:.78rem;color:var(--sub);margin-block:4px 10px}
+#calendar-holder .cl-event-legend span{display:inline-flex;align-items:center;gap:4px}
+#calendar-holder .cl-event-legend i{width:10px;height:10px;border-radius:3px;background:var(--event-kind)}
+#calendar-holder :is(.cl-event,.cl-event-legend span).task{--event-kind:#4679c1}
+#calendar-holder :is(.cl-event,.cl-event-legend span).meeting{--event-kind:#8a60b8}
+#calendar-holder :is(.cl-event,.cl-event-legend span).reminder{--event-kind:#b47b25}
+#calendar-holder .cl-event:is(.task,.meeting,.reminder){border-inline-start-color:var(--event-kind)!important}
+#calendar-holder .cl-event-text{display:flex;align-items:center;gap:4px;max-width:100%;min-width:0}
+#calendar-holder .cl-event-text>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#calendar-holder .cl-event-symbol{flex:none;color:var(--event-kind);font-weight:800;font-size:1em}
+#calendar-holder .cl-event.done .cl-event-text{opacity:1;text-decoration:none}
+#calendar-holder .cl-event.done .cl-event-text>span:last-child{text-decoration:line-through;color:var(--sub)}
+@media(max-width:820px){
+ #view .wb-tool{display:flex;flex-wrap:nowrap;position:relative;gap:6px;padding:6px;min-width:0}
+ #view .wb-tool .wb-search{flex:1 1 auto;min-width:0;max-width:none;min-height:44px}
+ #view .wb-tool-menu{position:static;flex:none}
+ #view .wb-tool-menu>summary{min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;padding:6px;gap:0}
+ #view .wb-tool .wb-primary{min-width:44px;min-height:44px;flex:none;margin:0;padding:6px;gap:0}
+ #view .wb-tool-menu>summary>span,#view .wb-tool .wb-primary>span,#view[data-page=team] .ux-team-manage>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ #view .wb-tool-menu-options{inset-inline:0;top:calc(100% + 6px);min-width:0;max-height:min(65dvh,420px);overflow:auto}
+ #view .wb-tool .wb-mobile-controls{display:grid;gap:6px;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:3px;min-width:0}
+ #view .wb-tool .wb-mobile-controls .wb-slot{display:block;min-width:0}
+ #view .wb-tool .wb-mobile-controls :is(.wb-viewbox,.project-content-filter,.wb-btn){width:100%;max-width:100%;min-width:0;justify-content:space-between}
+ #view .wb-tool .wb-mobile-controls .wb-viewbox select{flex:1;min-width:0}
+ #view .wb-tool .wb-mobile-controls .wb-btn,#view .wb-tool .wb-mobile-controls select,#view .wb-tool-menu-options>button{min-height:44px}
+ #peek:not(:empty),#peek.tv-peek-compact:not(:empty){inset:0;width:100%;height:100dvh;max-height:100dvh;border-radius:0;z-index:50;padding-block-end:calc(16px + env(safe-area-inset-bottom))}
+ #peek #addcheck button{min-height:44px}
+ #view[data-page=team] .ux-team-manage{width:44px;min-width:44px;min-height:44px;padding:6px;gap:0}
+ #view[data-page=team] .ux-team-manage svg{width:20px;height:20px}
+ #view[data-page=chat] .ux-chat-notice-summary{min-height:44px;display:flex;align-items:center;gap:6px;cursor:pointer}
+}

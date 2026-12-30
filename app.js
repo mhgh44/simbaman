@@ -143,13 +143,15 @@ function toast(text,undo,bad){
 function fail(e){const box=modal.open?$('.error',modal):$('.auth .error');if(box)box.textContent=e.message;else toast(e.message||String(e),null,true)}
 
 /* ========== ارتباط با سرور ========== */
+function knownSession(){try{return sessionStorage.getItem('simba-session-active')==='1'}catch{return false}}
+function markSession(active){try{if(active)sessionStorage.setItem('simba-session-active','1');else sessionStorage.removeItem('simba-session-active')}catch{}}
 async function api(url,data,method='POST'){
  let r
  try{r=await fetch(url,data===undefined?{}:{method,headers:{'Content-Type':'application/json','If-Match':String(rev)},body:JSON.stringify(data)})}
  catch{throw Object.assign(Error('ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید.'),{status:0})}
  if(r.ok)return r.json()
  const text={401:url==='/login'?'نام کاربری یا رمز صحیح نیست.':'نشست شما تمام شده است. دوباره وارد شوید.',403:'مجوز این کار را ندارید یا رمز قبلی اشتباه است.',400:url==='/state'&&projects.some(p=>p.restricted)?'ثبت نشد. در پروژهٔ خصوصی، مسئول باید عضو پروژه باشد و سند یا کاربرگ مرتبط هم در همان پروژه باشد.':'',409:url==='/project'?'پروژه‌ای با این نام وجود دارد.':url==='/team'?'این نام کاربری تکراری است یا عضو در یک پروژهٔ خصوصی کار دارد.':'اطلاعات هم‌زمان تغییر کرد. دوباره تلاش کنید.',410:'این لینک منقضی یا استفاده شده است.',413:'حجم اطلاعات بیش از حد مجاز است.',429:'یک دقیقهٔ دیگر دوباره تلاش کنید.',502:'ارتباط با بله برقرار نشد. توکن ربات را بررسی کنید.'}[r.status]||'ثبت نشد. مقدارهای واردشده را بررسی کنید.'
- if(r.status===401&&url!=='/login'){clearDevice();login(text)}
+ if(r.status===401&&url!=='/login'){const expired=!!me||knownSession();markSession(false);clearDevice();login(expired?text:'')}
  throw Object.assign(Error(text),{status:r.status})
 }
 const rebuild=()=>{db=structuredClone(base);for(const p of pending)p(db)}
@@ -160,7 +162,7 @@ async function pull(){
  if(lastUid!==d.me.id)deletedVersions.clear()
  lastUid=d.me.id
  entityVersions=new Map(d.value.tasks.map((t,i)=>[t.id,d.taskVersions?.[i]??d.versions?.[t.id]]))
- ;({me,people,rev}=d);base=d.value;const oldProjectIds=projects.map(x=>String(x.id)).sort().join(',');projects=d.projects||[];if(oldProjectIds!==projects.map(x=>String(x.id)).sort().join(',')){DK.cache.clear();DK.results=[]}rebuild()
+ ;({me,people,rev}=d);markSession(true);base=d.value;const oldProjectIds=projects.map(x=>String(x.id)).sort().join(',');projects=d.projects||[];if(oldProjectIds!==projects.map(x=>String(x.id)).sort().join(',')){DK.cache.clear();DK.results=[]}rebuild()
  for(const k of ['docProject','sheetProject'])if(S[k]&&S[k]!=='-'&&!project(S[k]))S[k]=''
  manage=['owner','admin'].includes(me.role);del=manage||me.role==='manager';write=del||me.role==='member'
  return fresh
@@ -331,6 +333,8 @@ function login(note=''){
  const invite=location.hash.startsWith('#join=');modal.close();me=null;S.peek=''
  root.innerHTML=`<div class="login"><div class="auth">${brand}<form id="auth" class="stack"><h1>${invite?'رمز حسابتان را بسازید':'ورود به فضای کار'}</h1>${note?`<p class="muted">${esc(note)}</p>`:''}${invite?'':field('نام کاربری','username','','required dir="ltr" autocomplete="username" autocapitalize="none"')}${field('رمز عبور','password','',`type="password" dir="ltr" minlength="12" maxlength="128" required autocomplete="${invite?'new-password':'current-password'}"`)}${invite?'<small>دست‌کم ۱۲ کاراکتر</small>':''}<p class="error" role="alert"></p><button class="primary">${invite?'ساخت رمز و ورود':'ورود'}</button></form></div></div>`
 }
+document.addEventListener('invalid',e=>{const el=e.target;if(!el.matches('#auth input'))return;el.setCustomValidity('');if(el.validity.valueMissing)el.setCustomValidity(el.name==='username'?'نام کاربری را وارد کنید.':'رمز عبور را وارد کنید.');else if(el.validity.tooShort)el.setCustomValidity('رمز عبور باید دست‌کم ۱۲ کاراکتر باشد.')},true)
+document.addEventListener('input',e=>{if(e.target.matches('#auth input'))e.target.setCustomValidity('')},true)
 const nav=k=>btn('go:'+k,PAGES[k][0],PAGES[k][1],'','data-nav="'+k+'" aria-label="'+esc(PAGES[k][0])+'" title="'+esc(PAGES[k][0])+'"')
 const UX_NAV_SECTIONS=[
  ['روز و برنامه‌ریزی',['home','tasks','projects','calendar']],
@@ -393,7 +397,7 @@ function keepFocus(box,draw){
 let uxGroups=null,uxOwner=null
 function uxStatus(p){return !p.active?'off':!p.pending?'on':p.expires>Date.now()/1000?'wait':'past'}
 document.addEventListener('change',e=>{const k=e.target.dataset.userFilter;if(page==='team'&&['role','status','sort','group','project'].includes(k)){S.teamFilters={...S.teamFilters,[k]:e.target.value};S.peopleOpen=true;render(true);document.querySelector('[data-user-filter="'+k+'"]')?.focus({preventScroll:true})}})
-document.addEventListener('toggle',e=>{if(e.target.dataset?.uxState==='people')S.peopleOpen=e.target.open},true)
+document.addEventListener('toggle',e=>{if(e.target.dataset?.uxState==='people')S.peopleOpen=e.target.open;if(e.target.matches?.('[data-reminders-fold]'))S.remindersOpen=e.target.open},true)
 async function uxDocSaved(id){
  try{
   await pull();remember();const tree=await loadDocTree(true,false);
@@ -889,7 +893,7 @@ tasks(){
  const toolCount=count+(taskViewFilter.active?1:0)
  const viewLabel=(window.SimbaTaskViews?.viewOptions||[['board','کانبان'],['list','فهرست']]).find(x=>x[0]===S.view)?.[1]||'کانبان';
  const viewMenu='<details class="ux-view-menu"><summary aria-label="تغییر نوع نمایش">'+icon('list')+'<span>'+esc(viewLabel)+'</span>'+icon('down')+'</summary><div class="ux-view-options" role="group" aria-label="نوع نمایش">'+(window.SimbaTaskViews?.viewOptions||[['board','کانبان'],['list','فهرست']]).map(([k,t])=>btn('view:'+k,t,'','line-btn','aria-pressed="'+(k===S.view)+'"')).join('')+'</div></details>';
- const acts=viewMenu+btn('uxbasefilters','فیلترها'+(toolCount||S.q.trim()?' · '+num(toolCount+(S.q.trim()?1:0)):''),'filter','line-btn ux-base-filters','aria-controls="uxBasicFilters" aria-expanded="'+!!S.uxBaseFilters+'"')+(write?btn('new','کار جدید','plus','primary hidem'):'')
+ const acts=ibtn('uxsearchtasks','جست‌وجو در کارها','search','ux-task-search')+viewMenu+btn('uxbasefilters','فیلترها'+(toolCount||S.q.trim()?' · '+num(toolCount+(S.q.trim()?1:0)):''),'filter','line-btn ux-base-filters','aria-controls="uxBasicFilters" aria-expanded="'+!!S.uxBaseFilters+'"')+(write?btn('new','کار جدید','plus','primary hidem'):'')
  return head(S.project==='-'?'بدون پروژه':esc(project(S.project)?.title||'کارها'),num(a.length)+' کار',acts)+bar+'<div class="ux-week" id="uxDates" '+(S.uxBaseFilters&&S.uxDates?'':'hidden')+'>'+week('pick',picked)+'</div>'+
  '<div class="ux-advanced" id="uxTools" '+(S.uxBaseFilters&&extended?'':'hidden')+'><div id="task-filter-holder"></div>' +(write?'<div class="line task-professional-tools">'+btn('tasktemplates','قالب وظیفه','doc','line-btn')+(project(S.project)&&canTaskWorkflow(project(S.project))?btn('taskworkflow:'+S.project,'گردش کار','settings','line-btn'):'')+'</div>':'')+ '</div>' +uxTaskFilterSummary()+'<section id="task-views-holder">'+body+'</section>'
 
@@ -937,7 +941,10 @@ alerts(){
  const p=feed.pending,n=feed.notes.filter(x=>S.note==='all'||!x.seen),unread=feed.notes.some(x=>!x.seen)
  const st={queued:'در صف بله',sent:'در بله هم ارسال شد',failed:'ارسال به بله ناموفق بود',sending:'در حال ارسال به بله'}
  const item=x=>`<div data-ux-note class="note ${x.seen?'':'new'}"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)}${st[x.status]?' · '+st[x.status]:''}</small></div><div class="line">${x.task&&task(x.task)?btn('opennote:'+x.id+':'+x.task,'باز کردن','','line-btn'):''}${btn('snooze:'+x.id,'یک ساعت بعد')}${x.status==='failed'&&!x.task&&feed.linked?btn('retry:'+x.id,'ارسال دوباره'):''}${x.seen?'':ibtn('seen:'+x.id,'خواندم','check')}</div></div>`
- return `<div class="narrow">${head('صندوق','',btn('reminder','یادآوری جدید','plus','primary'))}${p.length?`<section class="group"><h2>یادآوری‌های پیش رو <small>${num(p.length)}</small></h2>${p.map(x=>`<div class="note"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${{1:'هر روز',7:'هر هفته'}[x.period]||'یک‌بار'}</small></div>${x.personal?btn('cancel:'+x.id,'لغو'):''}</div>`).join('')}</section>`:''}<div class="bar">${seg('نمایش',[['note:all','همه',S.note==='all'],['note:new','خوانده‌نشده',S.note==='new']])}<span class="push">${unread?btn('read','همه را خواندم','check'):''}</span></div>${[['امروز',n.filter(x=>tehranDay(x.ts)===today())],['پیش‌تر',n.filter(x=>tehranDay(x.ts)!==today())]].filter(([,items])=>items.length).map(([caption,items])=>`<section class="uxInbox"><h2>${caption} <small>${num(items.length)}</small></h2>${items.map(item).join('')}</section>`).join('')||'<div class="empty ux-empty"><span class="ux-empty-symbol" aria-hidden="true">'+icon('bell')+'</span><h2>چیز تازه‌ای ندارید</h2><p>'+(S.note==='new'?'همه را خوانده‌اید.':'ارجاع‌ها و یادآوری‌ها اینجا می‌آیند.')+'</p>'+btn('reminder','یادآوری جدید','plus','line-btn')+'</div>'}</div>`
+ const pendingPanel=p.length?`<details class="ux-reminders-fold group" data-reminders-fold ${S.remindersOpen?'open':''}><summary><h2>یادآوری‌های پیش رو <small>${num(p.length)}</small></h2>${icon('down')}</summary><div class="ux-reminders-list">${p.map(x=>`<div class="note"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${{1:'هر روز',7:'هر هفته'}[x.period]||'یک‌بار'}</small></div>${x.personal?btn('cancel:'+x.id,'لغو'):''}</div>`).join('')}</div></details>`:''
+ const groups=[['خوانده‌نشده',n.filter(x=>!x.seen)],['امروز',n.filter(x=>x.seen&&tehranDay(x.ts)===today())],['پیش‌تر',n.filter(x=>x.seen&&tehranDay(x.ts)!==today())]]
+ const content=groups.filter(([,items])=>items.length).map(([caption,items])=>`<section class="uxInbox"><h2>${caption} <small>${num(items.length)}</small></h2>${items.map(item).join('')}</section>`).join('')||'<div class="empty ux-empty"><span class="ux-empty-symbol" aria-hidden="true">'+icon('bell')+'</span><h2>چیز تازه‌ای ندارید</h2><p>'+(S.note==='new'?'همه را خوانده‌اید.':'ارجاع‌ها و یادآوری‌ها اینجا می‌آیند.')+'</p>'+btn('reminder','یادآوری جدید','plus','line-btn')+'</div>'
+ return `<div class="narrow">${head('صندوق','',btn('reminder','یادآوری جدید','plus','primary'))}<div class="bar">${seg('نمایش',[['note:all','همه',S.note==='all'],['note:new','خوانده‌نشده',S.note==='new']])}<span class="push">${unread?btn('read','همه را خواندم','check'):''}</span></div>${content}${pendingPanel}</div>`
 },
  chat(){
   const own=me.role==='owner'?btn('bot','ربات تیم'):''
@@ -956,7 +963,7 @@ team(){
 
  const st=p=>!p.active?'غیرفعال':!p.pending?'فعال':p.expires>Date.now()/1000?'منتظر پذیرش دعوت':'دعوت منقضی شده'
  return head('تیم',num(active().length)+' حساب فعال/دعوت‌شده',manage?'<details class="ux-page-menu"><summary aria-label="عملیات تیم">'+icon('more')+'</summary><div class="ux-page-menu-options">'+(me.role==='owner'?btn('usractivity','گزارش فعالیت','','line-btn')+btn('usraccessadmin','نقش‌ها و گروه‌ها','','line-btn'):'')+btn('usrassignment','مجوز ارجاع','','line-btn')+'</div></details>'+btn('person','دعوت عضو','plus','primary'):'')+`<div class="bar uxPeople">${search('جست‌وجوی عضو')}<details class="uxFold" ${S.peopleOpen?'open':''} data-ux-state="people"><summary>فیلتر و مرتب‌سازی${Object.values(f).filter(Boolean).length?' · '+num(Object.values(f).filter(Boolean).length):''} <small>${num(a.length)} عضو</small></summary><div class="line">${filters}${btn('uxreset','پاک کردن فیلترها')}</div></details></div>${a.length?'':empty('عضوی با این مشخصات پیدا نشد.')}<table class="people"><thead><tr><th>عضو</th><th>نقش</th><th>کارهای باز</th>${manage?'<th>وضعیت</th><th>آخرین ورود</th><th></th>':''}</tr></thead><tbody>${a.map(p=>{const w=db.tasks.filter(t=>t.uid===p.id&&t.state!==2),can=manage&&p.id!==me.id&&p.role!=='owner'&&!(me.role==='admin'&&p.role==='admin')
- return `<tr><td><span class="line">${avatar(p.name,p.id)}${btn('uxmember:'+p.id,esc(p.name),'','uxMemberName')}${p.username?`<small dir="ltr">${esc(p.username)}</small>`:''}</span></td><td>${ROLES[p.role]}</td><td><span class="line">${num(w.length)} کار</span>${w.some(late)?'<small class="ux-team-late">'+num(w.filter(late).length)+' عقب‌افتاده</small>':''}</td>${manage?`<td>${st(p)}</td><td><small>${p.last?stamp(p.last):'—'}</small></td><td>${can?'<div class="line">'+btn('person:'+p.id,'مدیریت','','line-btn')+(!p.active?btn('usrtransfer:'+p.id,'انتقال کارها','','line-btn'):'')+'</div>':''}</td>`:''}</tr>`}).join('')}</tbody></table>${roles9()}`
+ return `<tr><td><span class="line">${avatar(p.name,p.id)}${btn('uxmember:'+p.id,esc(p.name),'','uxMemberName')}${p.username?`<small dir="ltr">${esc(p.username)}</small>`:''}</span></td><td>${ROLES[p.role]}</td><td><span class="line">${num(w.length)} کار</span>${w.some(late)?'<small class="ux-team-late">'+num(w.filter(late).length)+' عقب‌افتاده</small>':''}</td>${manage?`<td>${st(p)}</td><td><small>${p.last?stamp(p.last):'—'}</small></td><td>${can?'<div class="line">'+btn('person:'+p.id,'مدیریت','more','line-btn ux-team-manage','aria-label="'+esc('مدیریت '+p.name)+'" title="'+esc('مدیریت '+p.name)+'"')+(!p.active?btn('usrtransfer:'+p.id,'انتقال کارها','','line-btn'):'')+'</div>':''}</td>`:''}</tr>`}).join('')}</tbody></table>${roles9()}`
 },
 prefs(){
  const colors=[['iris','بنفش','#5b3fa8'],['teal','فیروزه‌ای','#00727f'],['amber','زعفرانی','#a14a00'],['sea','یشمی','#0f5c53'],['blue','لاجوردی','#2b4c9b'],['rose','ارغوانی','#9b2c5e']]
@@ -994,7 +1001,7 @@ function live(force){
  h.innerHTML=older+(feed.chat.map((x,i)=>{
   const m=x.side==='bot'&&/^(🤖 پاسخ دستیار\n📋 پیش‌نمایش عملیات|ایجاد برای خودم|اتمام •|شروع •|پیشنهاد یادآوری •)/.test(x.text)&&x.text.match(/تا ۱۰ دقیقه بفرستید «تأیید (\d{6})» یا «انصراف»\.$/),open=m&&Date.now()/1000-x.ts<600&&!feed.chat.slice(i+1).some(y=>y.side!=='bot'&&/^(انصراف|تأیید|تایید)/.test(y.text))
   const isNotice=x.side==='bot'&&!x.voice_id&&!m&&(x.ntf_id!=null||feed.notes.some(note=>note.id!=null&&String(note.id)===String(x.id)));const text=m?x.text.replace(/\nتا ۱۰ دقیقه بفرستید «تأیید [0-9]{6}» یا «انصراف»\.$/,''):x.text
-  return `<div class="msg ${x.side==='bot'?'':'mine'} ${open?'offer':''}" ${x.id?'data-msg-id="'+esc(String(x.id))+'"':''}>${isNotice?`<details><summary>اعلان سیمبا · ${esc(x.text.replace(/^🔔\s*/,'').slice(0,32))}</summary><span dir="auto">${esc(x.text)}</span></details>`:x.voice_id?window.SimbaWebVoice.player(x):`<span dir="auto">${esc(text)}</span>`}${open?`<span class="line">${btn('say:تأیید '+m[1],'تأیید و ثبت','check','primary')}${btn('say:انصراف '+m[1],'انصراف','','line-btn')}</span>`:''}<small>${{bot:'سیمبا',web:'شما',bale:'شما در بله'}[x.side]||''} · ${stamp(x.ts)}</small></div>`
+  return `<div class="msg ${x.side==='bot'?'':'mine'} ${open?'offer':''}" ${x.id?'data-msg-id="'+esc(String(x.id))+'"':''}>${isNotice?`<details><summary class="ux-chat-notice-summary">اعلان سیمبا · ${esc(x.text.replace(/^🔔\s*/,'').slice(0,32))}</summary><span dir="auto">${esc(x.text)}</span></details>`:x.voice_id?window.SimbaWebVoice.player(x):`<span dir="auto">${esc(text)}</span>`}${open?`<span class="line">${btn('say:تأیید '+m[1],'تأیید و ثبت','check','primary')}${btn('say:انصراف '+m[1],'انصراف','','line-btn')}</span>`:''}<small>${{bot:'سیمبا',web:'شما',bale:'شما در بله'}[x.side]||''} · ${stamp(x.ts)}</small></div>`
  }).join('')||empty('بنویسید «کارهای من» یا یکی از پیشنهادهای پایین را بزنید.'))
  window.SimbaWebVoice?.wire(h);
  for(const a of $$('audio[data-voice-id]',h)){const prev=playing.get(a.dataset.voiceId);if(!prev||!prev.time&&!prev.playing)continue;const restore=()=>{try{a.currentTime=prev.time;if(prev.playing)a.play().catch(()=>{})}catch{}};if(a.readyState)restore();else{a.addEventListener('loadedmetadata',restore,{once:true});a.load()}}
@@ -1115,6 +1122,9 @@ function gridKeys(e,td){
 
 /* ========== پنل وظیفه ========== */
 let opener=''
+const uxPeekMobile=matchMedia('(max-width:820px)')
+function syncPeekModal(){const p=$('#peek'),show=!!S.peek&&uxPeekMobile.matches;if(!p)return;for(const el of [$('.app'),$('.dock')])if(el)el.inert=show;if(show){p.setAttribute('role','dialog');p.setAttribute('aria-modal','true')}else{p.removeAttribute('role');p.removeAttribute('aria-modal')}}
+uxPeekMobile.addEventListener('change',syncPeekModal)
 const taskStatusCache=new Map();
 async function taskStatusHeader(t,host){
  if(!host||me.role==='guest')return;
@@ -1135,11 +1145,11 @@ async function taskStatusHeader(t,host){
  sel.addEventListener('change',async()=>{const next=sel.value;sel.disabled=true;try{const result=await api('/task-core-action',{op:'status_set',id:t.id,status:next,rev:d.rev});await pull();render(true);toast(result.warnings?.length?'وضعیت با هشدار ذخیره شد.':'وضعیت ذخیره شد.')}catch(err){sel.value=item.workflow_status;sel.disabled=!write;toast(err.message||'تغییر وضعیت مجاز نیست.',null,true);await pull().catch(()=>{});render(true)}})
 }
 function canTaskWorkflow(p){return !!p&&(me.role==='owner'||me.role==='admin'||me.role==='manager'&&+p.created_by===+me.id)&&!p.archived}
-function openPeek(id){const t=task(id);if(!t)return toast('این کار دیگر وجود ندارد.');opener=document.activeElement?.dataset?.act||'';S.peek=id;drawPeek(true);$('#peek').focus({preventScroll:true})}
-function closePeek(){const p=$('#peek');if(!p||!S.peek)return;if(p.contains(document.activeElement))document.activeElement.blur();S.peek='';window.SimbaTaskDetail?.unmount();p.innerHTML='';if(!opener)$('#ux-main')?.focus({preventScroll:true});if(opener){const selector=`[data-act="${CSS.escape(opener)}"]`,target=$(`#view ${selector}`)||$(`.side ${selector},.dock ${selector}`).find(x=>x.getClientRects().length);(target||$("#ux-main"))?.focus({preventScroll:true})}}
+function openPeek(id){const t=task(id);if(!t)return toast('این کار دیگر وجود ندارد.');opener=document.activeElement?.dataset?.act||'';S.peek=id;drawPeek(true);syncPeekModal();$('#peek').focus({preventScroll:true})}
+function closePeek(){const p=$('#peek');if(!p||!S.peek)return;if(p.contains(document.activeElement))document.activeElement.blur();S.peek='';window.SimbaTaskDetail?.unmount();p.innerHTML='';syncPeekModal();if(!opener)$('#ux-main')?.focus({preventScroll:true});if(opener){const selector=`[data-act="${CSS.escape(opener)}"]`,target=$$('#view button'+selector+',#view a'+selector+',#view '+selector+'[tabindex]').find(x=>x.getClientRects().length&&x.tabIndex>=0)||$$(`.side ${selector},.dock ${selector}`).find(x=>x.getClientRects().length);(target||$("#ux-main"))?.focus({preventScroll:true})}}
 function drawPeek(force){
  const p=$('#peek');if(!p)return
- const t=S.peek&&task(S.peek),planHost=p.querySelector('[data-tsk-planning]'),planOpen=planHost?.dataset.taskId===String(S.peek)&&!!planHost.querySelector('details')?.open;if(!t){S.peek='';window.SimbaTaskDetail?.unmount();p.innerHTML='';return}
+ const t=S.peek&&task(S.peek),planHost=p.querySelector('[data-tsk-planning]'),planOpen=planHost?.dataset.taskId===String(S.peek)&&!!planHost.querySelector('details')?.open;if(!t){S.peek='';window.SimbaTaskDetail?.unmount();p.innerHTML='';syncPeekModal();return}
  if(!force&&typing(p))return
  const ppl=active().map(x=>[x.id,x.name]),validOwner=!!t.uid&&ppl.some(x=>x[0]===t.uid),canRemind=validOwner&&!!t.due&&t.state!==2;if(t.uid&&!ppl.some(x=>x[0]===t.uid))ppl.push([t.uid,ownerOf(t)])
  const link=(k,l,a,i)=>`<div class="prop"><span>${l}</span><span class="line" style="flex-wrap:nowrap"><select data-f="${k}" aria-label="${l}">${opts([['','بدون '+l],...a.map(x=>[x.id,x.title])],t[k])}</select>${t[k]?ibtn('goto:'+k+':'+t[k],'باز کردن '+l,i):''}</span></div>`,checks=steps(t)
@@ -1158,7 +1168,7 @@ function drawPeek(force){
  ${me.role==='guest'?'':`<div class="prop"><span>پروژه</span><select data-f="project" aria-label="پروژه">${opts(projectList(),t.project)}</select></div>`}<div class="prop"><span>برچسب‌ها</span><input data-f="tags" maxlength="200" dir="auto" aria-label="برچسب‌ها" placeholder="با ویرگول جدا کنید" value="${esc(t.tags||'')}"></div>
  ${me.role==='guest'?'':link('doc','سند',db.docs,'doc')+link('sheet','کاربرگ',db.sheets,'table')}
  </details>
- <h3>چک‌لیست ${checks.length?`<small>${num(checks.filter(c=>c.d).length)} از ${num(checks.length)}</small>`:''}</h3>${checks.map((c,i)=>`<div class="todo ${c.d?'on':''}"><input type="checkbox" data-check="${i}" aria-label="${esc(c.t)}" ${c.d?'checked':''}><span dir="auto">${esc(c.t)}</span>${write?ibtn('uncheck:'+i,'حذف مورد','x'):''}</div>`).join('')}${write?'<form id="addcheck"><input name="t" maxlength="300" placeholder="مورد جدید و Enter" aria-label="مورد جدید چک‌لیست" style="width:100%" autocomplete="off"></form>':''}
+ <h3>چک‌لیست ${checks.length?`<small>${num(checks.filter(c=>c.d).length)} از ${num(checks.length)}</small>`:''}</h3>${checks.map((c,i)=>`<div class="todo ${c.d?'on':''}"><input type="checkbox" data-check="${i}" aria-label="${esc(c.t)}" ${c.d?'checked':''}><span dir="auto">${esc(c.t)}</span>${write?ibtn('uncheck:'+i,'حذف مورد','x'):''}</div>`).join('')}${write?'<form id="addcheck"><input name="t" maxlength="300" placeholder="مورد جدید چک‌لیست" aria-label="مورد جدید چک‌لیست" required autocomplete="off"><button type="submit" class="line-btn" aria-label="افزودن مورد چک‌لیست">افزودن</button></form>':''}
  <h3>توضیحات</h3><textarea data-f="body" rows="3" dir="auto" aria-label="توضیحات" placeholder="جزئیات، لینک یا معیار پایان کار">${esc(t.body)}</textarea><section data-tsk-detail></section><section data-tsk-planning></section>`)
  p.dataset.uxTask=String(t.id)
  p.scrollTop=top;if(!write)$$('input,select,textarea,.seg button,.prop>button',p).forEach(e=>e.disabled=true)
@@ -1442,6 +1452,7 @@ const A={
  uxweek(){S.showWeek=!S.showWeek;render(true)},
  uxdates(){S.uxDates=!S.uxDates;render(true)},
  uxbasefilters(){S.uxBaseFilters=!S.uxBaseFilters;render(true)},
+ uxsearchtasks(){S.uxBaseFilters=true;render(true);$('#view #search')?.focus()},
  uxtools(){S.uxTools=!!document.getElementById('uxTools')?.hidden;render(true)},
  uxfilterclear(k){if(page!=='tasks')return;if(k==='all'||k==='q')S.q='';if(k==='all'||k==='project')S.project='';if(k==='all'||k==='owner')S.owner='';if(k==='all'||k==='quick')S.quick='all';if(k==='all'||k==='advanced'){const b=$('#task-filter-holder [data-tf=clear]');if(b)b.click()}render(true)},
  quick(k){S.quick=k;render(true)},view(k){if(window.SimbaTaskViews?.isView(k)||['board','list'].includes(k)){S.view=k;render(true)}},day(d){S.day=d;render(true)},note(k){S.note=k;render(true)},tab(k){S.tab=k;render(true)},
@@ -1479,7 +1490,7 @@ const A={
  async pushtest(){const sub=await (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription();if(!sub)return;await api('/push-test',{endpoint:sub.endpoint});toast('اعلان آزمایشی در صف است')},
  async push(v){await changePush(v==='on');render(true);toast(v==='on'?'اعلان این دستگاه روشن شد':'اعلان این دستگاه خاموش شد')},
  async offline(){if(enabled()){if(((await SimbaOffline.load().catch(()=>null))?.queue.length||(readLocal(queueKey(me.id))||[]).length)&&!await ask('پیش‌نویس‌های ارسال‌نشده پاک شوند؟','پاک کردن'))return;dropLocal(queueKey(me.id));const keep=readLocal('simba-push')===me.id;await clearDevice();if(keep)await SimbaOffline.pushOwner(me.id).catch(()=>{})}else{localStorage.setItem('simba-allow',JSON.stringify(me.id));remember()}render(true)},
- async logout(){if((pending.length||(await SimbaOffline.load().catch(()=>null))?.queue.length)&&!await ask('تغییرهای ذخیره‌نشده از بین می‌روند. خارج می‌شوید؟','خروج'))return;pending=[];if(readLocal('simba-push')===me.id)try{await changePush(false)}catch{dropLocal('simba-push')}window.SimbaTaskFilter?.clear(me.id);await clearDevice();dropLocal(queueKey(me.id));await api('/logout',{});location.replace('/')},
+ async logout(){if((pending.length||(await SimbaOffline.load().catch(()=>null))?.queue.length)&&!await ask('تغییرهای ذخیره‌نشده از بین می‌روند. خارج می‌شوید؟','خروج'))return;pending=[];if(readLocal('simba-push')===me.id)try{await changePush(false)}catch{dropLocal('simba-push')}window.SimbaTaskFilter?.clear(me.id);await clearDevice();dropLocal(queueKey(me.id));await api('/logout',{});markSession(false);location.replace('/')},
  async memory(){
   const cfg=await api('/assistant-memory')
   const times=[...new Set([1800,7200,21600,86400,cfg.seconds])].sort((a,b)=>a-b).map(n=>[n,num(n/60)+' دقیقه'])
@@ -1620,6 +1631,7 @@ document.addEventListener('keydown',e=>{
  if(t.matches('#peek .title')&&e.key==='Enter'){e.preventDefault();return t.blur()}
  if(modal.open||$('#pop').open)return
  if(e.key==='Escape'&&S.peek)return closePeek()
+ if(e.key==='Tab'&&S.peek&&uxPeekMobile.matches){const p=$('#peek'),a=[...p.querySelectorAll('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex="0"]')].filter(x=>x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden');if(!a.length){e.preventDefault();p.focus()}else if(e.shiftKey&&(document.activeElement===a[0]||document.activeElement===p)){e.preventDefault();a.at(-1).focus()}else if(!e.shiftKey&&document.activeElement===a.at(-1)){e.preventDefault();a[0].focus()}return}
  if(t.matches('.grid td'))return gridKeys(e,t)
  const c=t.closest('[data-drag]');if(c&&e.shiftKey&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();const s=task(c.dataset.drag).state+(e.key==='ArrowLeft'?1:-1);if(s>=0&&s<3)patch(c.dataset.drag,{state:s},'وضعیت: '+STATES[s]);return}
  if(!free||e.ctrlKey||e.metaKey||e.altKey)return
