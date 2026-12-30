@@ -1,10 +1,9 @@
 /* Optional ornamental Three.js scene: local only, no analytics or user data. */
 (()=>{
  const key='simba.decor3d',supported=()=>!navigator.connection?.saveData&&!['slow-2g','2g'].includes(navigator.connection?.effectiveType)&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&matchMedia('(min-width: 720px)').matches;
- // Three.js is an optional device-level preference. An unset key is off:
- // do not fetch ~2.18 MB of modules merely by opening Today's dashboard.
- let preference=false,storageBlocked=false;
- const enabled=()=>{if(!storageBlocked){try{preference=localStorage.getItem(key)==='on'}catch{storageBlocked=true}}return preference};
+ // Default to local Three.js on capable desktops; explicit device-level off is honored.
+ let preference=true,storageBlocked=false;
+ const enabled=()=>{if(!storageBlocked){try{preference=localStorage.getItem(key)!=='off'}catch{storageBlocked=true}}return preference};
  let seq=0,instance=null,library=null,rounded=null,visible=null,pendingLoad=null,failed=false;
  const night=()=>document.documentElement.classList.contains('dark');
 const colorsDay=['#fdf8ff','#e1e2ff','#b4b1f1','#9589df','#7468c8','#5f53ad','#4b448f','#3d377e','#282b62','#ffd9c3','#ffc669','#fff2dd','#fa7860','#847ed9','#5a59b4','#b09dec']
@@ -68,15 +67,15 @@ function landscape(progress){
 }
  const localNumber=n=>new Intl.NumberFormat('fa-IR').format(n);
  function readProgress(view){const n=['todo','doing','done'].map(k=>{const t=view.querySelector('[data-home-count="'+k+'"]')?.textContent?.trim().replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[٬,\s]/g,'');return /^\d+$/.test(t||'')?Number(t):null});return n.some(x=>x===null)?null:{done:n[2],total:n.reduce((a,b)=>a+b,0)}}
- function modeButton(view,page){const b=document.createElement('button');b.type='button';b.className='decor98-toggle';b.title='جلوه سه‌بعدی این دستگاه';b.setAttribute('aria-label','جلوه سه‌بعدی این دستگاه');b.setAttribute('aria-pressed',String(enabled()&&supported()&&!failed));b.textContent=enabled()&&supported()&&!failed?'۳بعدی':'۲بعدی';b.hidden=!supported()||failed;b.onclick=()=>{toggle();mount(view,page);view.querySelector('.decor98-toggle:not([hidden])')?.focus({preventScroll:true})};return b}
- function reflectMode(){const b=lastView?.querySelector('.decor98-toggle');if(b&&failed){b.setAttribute('aria-pressed','false');b.textContent='تصویر ثابت';b.disabled=true;b.title='جلوه سه‌بعدی در این مرورگر در دسترس نیست'}}
- function summit(view){const target=view.querySelector('.home-heading'),actual=readProgress(view);if(!target||!actual)return null;target.querySelector('.summit98')?.remove();const d=document.createElement('div');d.className='summit98';const value=actual.total?Math.round(actual.done*100/actual.total):null;d.innerHTML=landscape(value??0);const host=d.querySelector('.summit98-stage'),trail=host.querySelector('[data-art-trail]'),marker=host.querySelector('[data-art-marker]'),gold=host.querySelector('[data-art-gold]');if(actual.total){try{const point=trail.getPointAtLength(trail.getTotalLength()*value/100);marker.setAttribute('transform',`translate(${point.x} ${point.y})`)}catch{marker.setAttribute('display','none')}}else{marker.setAttribute('display','none');gold.setAttribute('display','none')}
-  const text=document.createElement('div');text.className='summit98-text';const label=actual.total?localNumber(actual.done)+' از '+localNumber(actual.total)+' کار تکمیل‌شده':'بدون کار دارای موعد';const count=document.createElement('strong');count.textContent=value===null?'—':localNumber(value)+'٪';const caption=document.createElement('small');caption.textContent=label;text.append(count,caption);if(value!==null){text.setAttribute('role','progressbar');text.setAttribute('aria-label','کارهای دارای موعد روز انتخابی');text.setAttribute('aria-valuemin','0');text.setAttribute('aria-valuemax','100');text.setAttribute('aria-valuenow',String(value));text.setAttribute('aria-valuetext',label)}else{text.setAttribute('aria-label',label)}d.append(text,modeButton(view,'home'));target.append(d);d.dataset.done=String(actual.done);d.dataset.total=String(actual.total);return host
+ function summit(view){const target=view.querySelector('.home-heading'),actual=readProgress(view);if(!target||!actual)return null;target.querySelector('.summit98')?.remove();const d=document.createElement('div');d.className='summit98 summit101';const value=actual.total?Math.round(actual.done*100/actual.total):null;d.innerHTML=landscape(value??0);const host=d.querySelector('.summit98-stage'),trail=host.querySelector('[data-art-trail]'),marker=host.querySelector('[data-art-marker]'),gold=host.querySelector('[data-art-gold]');if(actual.total){try{const point=trail.getPointAtLength(trail.getTotalLength()*value/100);marker.setAttribute('transform',`translate(${point.x} ${point.y})`)}catch{marker.setAttribute('display','none')}}else{marker.setAttribute('display','none');gold.setAttribute('display','none')}
+  const text=document.createElement('div');text.className='summit98-text';const label=actual.total?localNumber(actual.done)+' از '+localNumber(actual.total)+' کار تکمیل‌شده':'بدون کار دارای موعد';const count=document.createElement('strong');count.textContent=value===null?'—':localNumber(value)+'٪';const caption=document.createElement('small');caption.textContent=label;text.append(count,caption);if(value!==null){text.setAttribute('role','progressbar');text.setAttribute('aria-label','کارهای دارای موعد روز انتخابی');text.setAttribute('aria-valuemin','0');text.setAttribute('aria-valuemax','100');text.setAttribute('aria-valuenow',String(value));text.setAttribute('aria-valuetext',label)}else{text.setAttribute('aria-label',label)}const track=document.createElement('div');track.className='summit101-track';track.setAttribute('aria-hidden','true');if(value!==null){const fill=document.createElement('i');fill.style.width=value+'%';track.append(fill)}text.append(track);const slot=target.querySelector('.home101-progress-slot');if(slot)slot.replaceChildren(text);else d.append(text);target.append(d);const shortcut=view.querySelector('.home101-short-orb');if(shortcut)shortcut.innerHTML=mascot();d.dataset.done=String(actual.done);d.dataset.total=String(actual.total);return host
  }
- function mascot(){return `<svg viewBox="0 0 96 96" aria-hidden="true" focusable="false"><ellipse cx="48" cy="50" rx="33" ry="33" fill="#8b7bea"/><ellipse cx="37" cy="33" rx="15" ry="11" fill="#b9aff7" opacity=".8"/><rect x="26" y="39" width="44" height="30" rx="15" fill="#23254d"/><rect x="38" y="48" width="5" height="11" rx="2.5" fill="#d5fdff"/><rect x="53" y="48" width="5" height="11" rx="2.5" fill="#d5fdff"/><ellipse cx="48" cy="52" rx="43" ry="15" fill="none" stroke="#ffbe65" stroke-width="3" transform="rotate(-22 48 52)"/><circle cx="84" cy="34" r="5" fill="#ffe3a2" stroke="#f8b25e" stroke-width="1.5"/></svg>`}
- function toggle(){const next=!enabled();if(!storageBlocked){try{localStorage.setItem(key,next?'on':'off')}catch{storageBlocked=true}}preference=next;clean()}
+ function mascot(){return '<span class="art101-orbBody"><i></i><i></i></span>'}
+ function setEnabled(next){next=!!next;if(!storageBlocked){try{localStorage.setItem(key,next?'on':'off')}catch{storageBlocked=true}}preference=next;clean()}
+ function toggle(){setEnabled(!enabled())}
  function celebrate(id){if(document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;const row=[...document.querySelectorAll('[data-flip]')].find(x=>x.dataset.flip===String(id)&&x.getClientRects().length),b=row?.querySelector('.check.s2');if(!b)return;const r=b.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;b.classList.add('art98-confirmed');setTimeout(()=>b.classList.remove('art98-confirmed'),550)}
- function clean(){seq++;visible?.disconnect();visible=null;pendingLoad=null;if(!instance)return;const old=instance;instance=null;cancelAnimationFrame(old.frame);old.observer?.disconnect();old.scene.traverse(x=>{x.geometry?.dispose();if(x.material){for(const m of [].concat(x.material))m.dispose()}});old.renderer.dispose();old.renderer.forceContextLoss();old.renderer.domElement.remove();old.host.classList.remove('rendered');}
+ function motion101(host,state){state.motionDispose?.();let raf=0,last=0,tx=0,ty=0;const max=state.kind==='home'?.055:.34;const tick=t=>{raf=0;if(!host.isConnected||document.hidden||!supported())return;if(t-last<32){raf=requestAnimationFrame(tick);return}last=t;state.group.rotation.y+=(tx-state.group.rotation.y)*.19;state.group.rotation.x+=(ty-state.group.rotation.x)*.19;state.draw();if(Math.abs(tx-state.group.rotation.y)+Math.abs(ty-state.group.rotation.x)>.003)raf=requestAnimationFrame(tick)};const wake=()=>{if(!raf)raf=requestAnimationFrame(tick)};const move=e=>{if(e.pointerType&&e.pointerType!=='mouse'||!supported())return;const r=host.getBoundingClientRect();if(!r.width||!r.height)return;cancelAnimationFrame(state.frame);tx=((e.clientX-r.left)/r.width*2-1)*max;ty=((e.clientY-r.top)/r.height*2-1)*max*.52;wake()};const out=()=>{tx=ty=0;wake()};host.addEventListener('pointermove',move,{passive:true});host.addEventListener('pointerleave',out,{passive:true});state.motionDispose=()=>{cancelAnimationFrame(raf);host.removeEventListener('pointermove',move);host.removeEventListener('pointerleave',out)}}
+ function clean(){seq++;visible?.disconnect();visible=null;pendingLoad=null;if(!instance)return;const old=instance;instance=null;cancelAnimationFrame(old.frame);old.motionDispose?.();old.observer?.disconnect();old.scene.traverse(x=>{x.geometry?.dispose();if(x.material){for(const m of [].concat(x.material))m.dispose()}});old.renderer.dispose();old.renderer.forceContextLoss();old.renderer.domElement.remove();old.host.classList.remove('rendered');}
  function build(T,RoundedBoxGeometry,host,kind){
   const renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});renderer.setClearColor(0,0);renderer.setPixelRatio(Math.min(1.5,devicePixelRatio||1));renderer.outputColorSpace=T.SRGBColorSpace;
   const scene=new T.Scene(),group=new T.Group();scene.add(group);const camera=kind==='home'?new T.OrthographicCamera(-320,320,115,-115,1,2000):new T.PerspectiveCamera(36,1,.1,30);camera.position.set(0,0,kind==='home'?1000:5.25);camera.lookAt(0,0,0);
@@ -93,21 +92,22 @@ function landscape(progress){
   renderer.domElement.setAttribute('aria-hidden','true');renderer.domElement.classList.add('art98-webgl');host.append(renderer.domElement);host.classList.add('rendered');
   const draw=()=>{const active=instance?.renderer===renderer?instance.host:host;const w=active.clientWidth,h=active.clientHeight;if(!w||!h||document.hidden)return;renderer.setSize(w,h,false);if(kind!=='home')camera.aspect=w/h;camera.updateProjectionMatrix();renderer.render(scene,camera)};
   const observer=new ResizeObserver(draw);observer.observe(host);draw();
-  instance={renderer,scene,group,observer,host,kind,dark:night(),draw,frame:0};
+  instance={renderer,scene,group,observer,host,kind,dark:night(),draw,frame:0};motion101(host,instance);
   const initial=group.rotation.y,start=performance.now();function animate(t){if(!instance||instance.host!==host||document.hidden)return;const f=Math.min(1,(t-start)/750);group.rotation.y=initial-(kind==='home'?.022:.3)*(1-f)**2;draw();if(f<1)instance.frame=requestAnimationFrame(animate)}instance.frame=requestAnimationFrame(animate);
-  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();if(instance?.renderer!==renderer)return;instance.host.classList.remove('rendered');failed=true;clean();reflectMode()},{once:true});
+  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();if(instance?.renderer!==renderer)return;instance.host.classList.remove('rendered');failed=true;clean()},{once:true});
  }
  let lastView=null,lastPage='';
  function mount(view,page){
   lastView=view;lastPage=page;
   let host=null;
   if(page==='home')host=summit(view);
-  else if(page==='chat'||page==='projects'){
+  else if(page==='chat'){const slot=view.querySelector('.chat101-orb-slot');if(slot){slot.replaceChildren();host=document.createElement('span');host.className='decor3d decor3d-chat art98-mascot art101-orb';host.setAttribute('aria-hidden','true');host.innerHTML=mascot();slot.append(host)}}
+  else if(page==='projects'){
    const target=view.querySelector('.head'),title=target?.firstElementChild;
    if(title){title.querySelector('.decor3d')?.remove();title.classList.remove('decor3d-title');if(page==='chat'||enabled()){host=document.createElement('span');host.className='decor3d decor3d-'+page;host.setAttribute('aria-hidden','true');if(page==='chat'){host.classList.add('art98-mascot');host.innerHTML=mascot()}title.classList.add('decor3d-title');title.prepend(host)}}
   }
   if(!host||!enabled()){clean();return}
-  if(instance?.kind===page&&instance.dark===night()&&supported()&&!failed){instance.observer.disconnect();instance.host=host;host.append(instance.renderer.domElement);host.classList.add('rendered');instance.observer.observe(host);instance.draw();return}
+  if(instance?.kind===page&&instance.dark===night()&&supported()&&!failed){instance.observer.disconnect();instance.host=host;host.append(instance.renderer.domElement);host.classList.add('rendered');instance.observer.observe(host);motion101(host,instance);instance.draw();return}
   clean();if(!supported()||failed)return;const ticket=seq;
   let near=false,loading=false;
   // Wait until the optional ornament actually intersects the visible page.
@@ -125,7 +125,7 @@ function landscape(progress){
     build(T,RoundedBoxGeometry,host,page);
    }catch{
     if(ticket!==seq)return;
-    failed=true;host.classList.remove('rendered');clean();reflectMode();
+    failed=true;host.classList.remove('rendered');clean();
    }finally{loading=false}
   };
   pendingLoad=load;
@@ -133,5 +133,5 @@ function landscape(progress){
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&instance){cancelAnimationFrame(instance.frame)}else if(instance)instance.draw();else if(!document.hidden)pendingLoad?.()});
  for(const q of ['(prefers-reduced-motion: reduce)','(min-width: 720px)'])matchMedia(q).addEventListener('change',()=>{if(lastView?.isConnected)mount(lastView,lastPage)});
- window.SimbaDecor3D={mount,enabled,toggle,celebrate};
+ window.SimbaDecor3D={mount,enabled,toggle,setEnabled,available:()=>supported()&&!failed,celebrate};
 })();
