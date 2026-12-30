@@ -172,9 +172,11 @@ function setView(s,id){
  const v=getView(s);s.config=structuredClone(v?.config||{});s.filters=s.config.filters||{op:'and',conditions:[]};s.sort=s.config.sort||[];s.groups=s.config.groups||[];s.q=s.config.q||'';s.collapsed.clear();load(s);
 }
 function toolbar(s){
- const views=s.data?.views||[],v=getView(s),filterCnt=s.filters.conditions?.length||0;
- return '<div class="wb-tool"><div class="wb-viewbox">'+ic(v?.kind==='form'?'form':'table')+'<select data-change="view" aria-label="نمای کاربرگ">'+opt([['','نمای جدول'],...views.map(x=>[x.id,x.name+(x.shared?' · مشترک':'')])],s.view)+'</select>'+ (writable(s)?icon('viewmenu','تنظیمات نما','more'):'')+'</div><div class="wb-search">'+ic('search')+'<input type="search" value="'+e(s.q)+'" aria-label="جست‌وجو در کاربرگ" placeholder="جست‌وجو…" data-change="search"></div><div class="wb-toolgroup">'+btn('filter','فیلتر'+(filterCnt?' '+fa(filterCnt):''),'filter',filterCnt?'data-active="true"':'')+btn('sort','ترتیب','sort',s.sort.length?'data-active="true"':'')+btn('groups','گروه‌بندی','group',s.groups.length?'data-active="true"':'')+btn('columns','ستون‌ها','columns')+'</div><div class="wb-toolgroup wb-tool-end">'+(writable(s)?icon('undo','واگرد','undo',s.undo.length?'':'disabled')+icon('redo','انجام دوباره','redo',s.redo.length?'':'disabled'):'')+icon('actions','ورود و خروج و تنظیمات','more')+(writable(s)?btn('addrow','رکورد جدید','plus','class="wb-primary"'):'')+'</div></div>';
+ const views=s.data?.views||[],v=getView(s),filterCnt=s.filters.conditions?.length||0,cards=s.uxCards??matchMedia('(max-width:700px)').matches
+ const mode=(v?.kind||'grid')==='grid'?btn('uxcards',cards?'نمای جدول کامل':'نمای رکوردها','table','aria-pressed="'+cards+'"'):''
+ return '<div class="wb-tool"><div class="wb-viewbox">'+ic(v?.kind==='form'?'form':'table')+'<select data-change="view" aria-label="نمای کاربرگ">'+opt([['','نمای جدول'],...views.map(x=>[x.id,x.name+(x.shared?' · مشترک':'')])],s.view)+'</select>'+(writable(s)?icon('viewmenu','تنظیمات نما','more'):'')+'</div><div class="wb-search">'+ic('search')+'<input type="search" value="'+e(s.q)+'" aria-label="جست‌وجو در کاربرگ" placeholder="جست‌وجو…" data-change="search"></div>'+btn('filter','فیلتر'+(filterCnt?' '+fa(filterCnt):''),'filter',filterCnt?'data-active="true"':'')+'<details class="wb-tool-menu"><summary aria-label="ابزارهای نما">'+ic('more')+'<span>ابزارها</span></summary><div class="wb-tool-menu-options">'+btn('sort','ترتیب','sort',s.sort.length?'data-active="true"':'')+btn('groups','گروه‌بندی','group',s.groups.length?'data-active="true"':'')+btn('columns','ستون‌ها','columns')+mode+(writable(s)?btn('undo','واگرد','undo',s.undo.length?'':'disabled')+btn('redo','انجام دوباره','redo',s.redo.length?'':'disabled'):'')+btn('actions','ورود و خروج و تنظیمات','more')+'</div></details>'+(s.opts.contextHTML||'')+(writable(s)?btn('addrow','رکورد جدید','plus','class="wb-primary"'):'')+'</div>';
 }
+
 function shown(s,r,f){if(FILES.has(f.type))return val(s,r,f);const d=r?.display?.[f.id];return d===undefined||d===null?val(s,r,f):typeof d==='object'?JSON.stringify(d):String(d)}
 function conditionStyle(s,r,f){
  for(const rule of (s.config.colors||[])){
@@ -183,13 +185,12 @@ function conditionStyle(s,r,f){
  }
  return '';
 }
-const width=(s,f)=>Math.max(100,Math.min(600,Number(s.config.widths?.[f.id]||f.settings?.width||190)));
+const width=(s,f)=>Math.max(100,Math.min(600,Number(s.config.widths?.[f.id]||f.settings?.width||({date:132,datetime:176,checkbox:100,number:144,currency:148,percentage:116,user:156,single_select:146,auto_number:112,long_text:280,rich_text:260,text:220}[f.type]||190))));
 function compactGrid(s){
  const cards=s.uxCards??matchMedia('(max-width:700px)').matches
- const toggle='<div class="uxWbMode">'+btn('uxcards',cards?'نمای جدول کامل':'نمای رکوردها','','aria-pressed="'+cards+'"')+'</div>'
- if(!cards)return toggle+renderTable(s)
+ if(!cards)return renderTable(s)
  const ff=visibleFields(s).slice(0,3)
- return toggle+'<div class="uxRecords">'+(rows(s).map((r,i)=>{
+ return '<div class="uxRecords">'+(rows(s).map((r,i)=>{
   const title=ff[0]?shown(s,r,ff[0]):''
   return '<button type="button" data-wb="record" data-r="'+e(r.id)+'"><strong dir="auto">'+e(title||'رکورد '+fa(s.offset+i+1))+'</strong>'+ff.slice(1).map(f=>'<span>'+e(f.name||f.label||'')+' <bdi>'+e(shown(s,r,f)??'—')+'</bdi></span>').join('')+'</button>'
  }).join('')||'<p>رکوردی برای نمایش وجود ندارد.</p>')+'</div>'
@@ -261,7 +262,7 @@ function applyFormRules(s){
 function wbDay(d) { return new Date(Date.parse(d+'T12:00:00Z')); }
 const wbISO=d=>d.toISOString().slice(0,10);
 const wbShift=(d,n)=>wbISO(new Date(wbDay(d).getTime()+n*86400000));
-const wbToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(x=>['year','month','day'].includes(x.type)).reduce((o,x)=>(o[x.type]=x.value,o),{}); 
+const wbToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).filter(x=>['year','month','day'].includes(x.type)).reduce((o,x)=>(o[x.type]=x.value,o),{});
 function wbTodayISO(){const d=wbToday();return d.year+'-'+d.month+'-'+d.day;}
 const wbJ=new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'UTC',year:'numeric',month:'numeric',day:'numeric'});
 const wbParts=d=>Object.fromEntries(wbJ.formatToParts(wbDay(d)).filter(x=>['year','month','day'].includes(x.type)).map(x=>[x.type,+x.value]));
@@ -309,6 +310,7 @@ function render(s){
  if(!s.data){h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa"><div class="wb-loading" role="status">'+e(s.error||'در حال بارگذاری کاربرگ…')+(s.error?btn('reload','تلاش دوباره','refresh'):'')+'</div><p class="wb-status" role="status"></p></section>';return}
  const kind=getView(s)?.kind||'grid',total=s.data.total;
  h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa">'+toolbar(s)+(kind==='grid'?compactGrid(s):kind==='form'?formHTML(s):renderCards(s,kind))+'<footer class="wb-footer"><span class="wb-count">'+fa(total)+' رکورد'+(total&&kind!=='form'?' · '+fa(s.offset+1)+' تا '+fa(Math.min(total,s.offset+rows(s).length)):'')+'</span><span class="wb-status" role="status" aria-live="polite"></span>'+(kind!=='form'?'<div class="wb-pages">'+icon('prev','صفحه قبلی','chevron',s.offset?'':'disabled')+'<select data-change="limit" aria-label="تعداد رکورد در صفحه">'+opt([[50,'۵۰ ردیف'],[100,'۱۰۰ ردیف'],[200,'۲۰۰ ردیف']],s.limit)+'</select>'+icon('next','صفحه بعدی','back',s.offset+s.limit<total?'':'disabled')+'</div>':'')+'</footer></section>';
+ s.opts.enhanceContext?.(h);
  s.resetScroll=false;
  if(scroll){const g=$('.wb-gridwrap',h);if(g){g.scrollLeft=scroll[0];g.scrollTop=scroll[1]}}
  if(searching){const inp=$('[data-change=search]',h);inp.focus({preventScroll:true});try{inp.setSelectionRange(...sel)}catch{}}

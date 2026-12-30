@@ -108,7 +108,7 @@ function align8(anchor,box){
  if(box.open&&innerWidth>620)Object.assign(box.style,{left:x+'px',top:y+'px'})
  }
  const stop=autoUpdate(anchor,box,place)
- box.addEventListener('close',()=>{stop();box.onclick=box.onkeydown=null;box.classList.remove('list8');box.setAttribute('aria-label','انتخاب تاریخ')},{once:true})
+ box.addEventListener('close',()=>{stop();box.onclick=box.onkeydown=null;box.classList.remove('list8');if(box.id==='pop')box.setAttribute('aria-label','انتخاب تاریخ')},{once:true})
 }
 function choose8(b,s){
  const box=$('#pop'),options=Array.from(s.options),label=s.getAttribute('aria-label')
