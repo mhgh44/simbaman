@@ -310,6 +310,7 @@ def event_payload(c,uid,event_id):
         if not action_authorized(c,e):return None
         text=report_text(c,uid,e['dedupe'].split(':')[1]) if e['event_type']=='report' and e['dedupe'].startswith('report:') else e['text']
     out=dict(id=e['id'],text=text,kind=e['entity_kind'],entity_id=e['entity_id'],event_type=e['event_type'],created=e['created'],url=url(e['entity_kind'],e['entity_id'],e['id']))
+    out['snoozable']=e['event_type']!='release' and e['dedupe']!='operator:update-announcements-paused:20261230:v1'
     if scheduled:out['scheduled_report']=True
     return out
 def history(c,uid,before=None,limit=30):
@@ -699,7 +700,7 @@ def visible_legacy_notes(c,uid,rows):
     for r in rows:
         if r['id'] not in mapped:out.append(r);continue
         p=event_payload(c,uid,mapped[r['id']])
-        if p:out.append(dict(r,notification_id=p['id'],event_type=p['event_type'],text=p['text'] if p.get('scheduled_report') else r['text']))
+        if p:out.append(dict(r,notification_id=p['id'],event_type=p['event_type'],snoozable=p['snoozable'],text=p['text'] if p.get('scheduled_report') else r['text']))
     return out
 def read_legacy_note(c,uid,legacy):
     row=c.execute('SELECT id FROM simba_ntf_event WHERE uid=%s AND legacy_id=%s',(uid,legacy)).fetchone()
