@@ -24,6 +24,28 @@ def clean_string(x,n=400):
 def date(x):
     if not isinstance(x,str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',x):raise ValueError('invalid Gregorian date')
     return dt.date.fromisoformat(x)
+def due_filter(raw):
+    if raw is None:return None
+    if not isinstance(raw,dict) or set(raw)-{'mode','from','to'}:raise ValueError('invalid due filter')
+    mode=raw.get('mode')
+    if mode in ('today','this_week','undated','overdue'):
+        if set(raw)!={'mode'}:raise ValueError('invalid due preset')
+        return {'mode':mode}
+    if mode not in ('date','range'):raise ValueError('invalid due mode')
+    start=date(raw.get('from'));end=date(raw.get('to')) if mode=='range' else start
+    if end<start or (mode=='date' and 'to' in raw):raise ValueError('invalid due range')
+    return {'mode':mode,'from':start.isoformat(),**({'to':end.isoformat()} if mode=='range' else {})}
+def due_matches(spec,due,sem,today):
+    if not spec:return True
+    mode=spec['mode']
+    if mode=='undated':return due is None
+    if mode=='overdue':return bool(sem!=2 and due and due<today)
+    if not due:return False
+    if mode=='today':return due==today
+    if mode=='this_week':
+        start=today-dt.timedelta(days=(today.weekday()+2)%7)
+        return start<=due<=start+dt.timedelta(days=6)
+    return date(spec['from'])<=due<=date(spec.get('to',spec['from']))
 def day(x):
     if x is None or x=='':return None
     if isinstance(x,dt.datetime):return x.astimezone(TZ).date()
@@ -145,6 +167,8 @@ def config(c,a,raw,meta=None):
         if scope not in ('all','mine','late'):date(scope)
         if owner and owner not in {x['name'] for x in people}:raise PermissionError('owner unavailable')
         result['base']=dict(project=p,scope=scope,owner=owner,q=q)
+        due=due_filter(b.get('due'))
+        if due is not None:result['base']['due']=due
     if 'view' in raw:
         if raw['view'] not in ('board','list','table','calendar','timeline','gantt'):raise ValueError('invalid view')
         result['view']=raw['view']
@@ -203,6 +227,7 @@ def query(c,u,raw,clock=None):
     offset=raw.get('offset',0);limit=raw.get('limit',25)
     if type(offset) is not int or not 0<=offset<=core.MAX_TASKS or type(limit) is not int or not 1<=limit<=100:raise ValueError('invalid pagination')
     today=(clock or dt.datetime.now(TZ)).astimezone(TZ).date()
+    due_spec=due_filter(base.get('due'))
     # Read a consistent snapshot in caller transaction; SQL prefilters native project ACL.
     records=list(c.execute("""SELECT e.id,e.payload,e.position,m.task AS meta_id,m.project AS meta_project,m.parent,m.status_id,m.status_explicit,m.assigner,m.created_by,m.created_at,m.deleted,
         p.planned_start,p.planned_end,p.origin_project
@@ -252,6 +277,7 @@ def query(c,u,raw,clock=None):
         t=r['payload'];pid=core._project(t);sem=t['state'];uid=t.get('uid');due=day(t.get('due'))
         if project and pid!=('' if project=='-' else project):continue
         if scope=='mine' and uid!=a['id'] or scope=='late' and not (sem!=2 and due and due<today) or scope not in ('all','mine','late') and t.get('due')!=scope:continue
+        if not due_matches(due_spec,due,sem,today):continue
         name=options.get(str(uid),t.get('owner',''))
         if owner and name!=owner:continue
         if search and not any(search in norm(t.get(k,'')) for k in ('title','body','tags','steps')) and search not in norm(name):continue
