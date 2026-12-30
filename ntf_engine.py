@@ -6,8 +6,8 @@ from psycopg.types.json import Jsonb
 import rpt_delivery as rptd
 TZ=ZoneInfo('Asia/Tehran')
 CHANNELS=('app','bale','push','desktop')
-EVENTS=('assignment','status','mention','comment','due','late','meeting','completed','document','sheet','report','reminder','generic','test','storage','task_update','account')
-KINDS=('personal','task','project','doc','sheet','meeting','storage','account')
+EVENTS=('assignment','status','mention','comment','due','late','meeting','completed','document','sheet','report','reminder','generic','test','storage','task_update','account','release')
+KINDS=('personal','task','project','doc','sheet','meeting','storage','account','release')
 MAX_ATTEMPTS=5
 REPORTS=('morning','unassigned','overdue','end_day','weekly','management')
 STATES=('pending','sending','accepted','delivered','read','retry','failed','uncertain','cancelled','disabled')
@@ -137,7 +137,7 @@ def authorized(c,uid,kind,eid,source_project=None):
     u=actor(c,uid)
     if not u:return False
     if kind=='storage':return u['role']=='owner' and eid==''
-    if kind=='account':return eid==''  # own, constant safe summary only
+    if kind in ('account','release'):return eid==''  # own, constant safe summary only
     import user_enforce as ue
     protected=ue.engaged(c,u)
     if kind=='personal':return eid=='' and not protected
@@ -169,6 +169,9 @@ def authorized(c,uid,kind,eid,source_project=None):
     if project and not policy(c,u,'project',project,project=project):return False
     return policy(c,u,kind,eid,project)
 def action_authorized(c,e):
+    if e['entity_kind']=='release':
+        import release_notice
+        return release_notice.event_authorized(c,e)
     if e['entity_kind']=='account':
         return actor(c,e['uid']) is not None and e['entity_id']=='' and e['source_project']=='' and e['dedupe'].startswith('action:account:') and e['text']=='اطلاعات حساب کاربری شما به‌روز شد.'
     # These are constant personal acknowledgments, not snapshots of private data.
@@ -198,9 +201,13 @@ def publish(c,uid,event_type,entity_kind,entity_id,text,dedupe_key,urgent=False,
     if not actor(c,uid):return None
     check(event_type in EVENTS and entity_kind in KINDS and isinstance(entity_id,str) and len(entity_id)<=128 and isinstance(text,str) and 0<len(text)<=1500 and isinstance(dedupe_key,str) and 0<len(dedupe_key)<=250 and type(urgent) is bool)
     check((event_type=='storage')==(entity_kind=='storage'))
+    check((event_type=='release')==(entity_kind=='release'))
+    if event_type=='release':
+        import release_notice
+        check(release_notice.event_authorized(c,dict(uid=uid,entity_id=entity_id,source_project=source_project or '',text=text,dedupe=dedupe_key)))
     check((event_type=='account')==(entity_kind=='account') and ack_channel in ('','bale'))
     if event_type=='account':check(text=='اطلاعات حساب کاربری شما به‌روز شد.' and dedupe_key.startswith('action:account:'))
-    check(entity_kind in ('personal','storage','account') and entity_id=='' or entity_kind not in ('personal','storage','account') and re.fullmatch(r'[A-Za-z0-9_:-]{1,128}',entity_id))
+    check(entity_kind in ('personal','storage','account','release') and entity_id=='' or entity_kind not in ('personal','storage','account','release') and re.fullmatch(r'[A-Za-z0-9_:-]{1,128}',entity_id))
     if entity_kind=='storage' and (not authorized(c,uid,'storage','') or not channels(c,uid,'storage')):return None
     if source_project is None:source_project=entity_project(c,entity_kind,entity_id)
     if not defer and not authorized(c,uid,entity_kind,entity_id,source_project):return None

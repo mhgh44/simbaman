@@ -18,3 +18,124 @@
 .cl-note-form textarea{resize:vertical;min-height:120px}
 .cl-event.note{--event:#98752f!important;border-inline-start-color:#98752f}.cl-event-legend .note i{background:#98752f}
 @media(max-width:620px){.cl-external-row{grid-template-columns:minmax(0,1fr)}.cl-external-row button{justify-self:end}.cl-external{padding:10px}}
+
+/* Calendar: compact navigation, semantic event kinds, clear mobile day selection. */
+#view #calendar-holder .cl-toolbar{margin-block:0 10px;gap:8px;align-items:center}
+#view #calendar-holder .cl-title h1{font-size:1.16rem}
+#view #calendar-holder .cl-create-menu>summary{min-height:44px;background:var(--accent);border-color:var(--accent);color:var(--on-accent);padding:6px 12px;gap:6px}
+#view #calendar-holder .cl-create-menu>summary svg{color:inherit}
+#view #calendar-holder .cl-control-strip{gap:8px;margin-block:0 10px}
+#view #calendar-holder .cl-control-strip .cl-filters{gap:6px;min-width:0}
+#view #calendar-holder .cl-control-strip .cl-menu>summary{gap:4px;padding:5px 9px;min-height:44px;font-size:.81rem}
+#view #calendar-holder .cl-control-strip .cl-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px auto;gap:4px;align-items:center;width:100%}
+#view #calendar-holder .cl-nav h2{padding:0;min-width:0;margin:0}
+#view #calendar-holder .cl-nav .cl-period{border:0;background:transparent;display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-width:0;padding:4px;min-height:44px;font-size:.95rem;font-weight:700}
+#view #calendar-holder .cl-nav .cl-period svg{width:16px;height:16px;flex:none;color:var(--sub)}
+#view #calendar-holder .cl-nav .cl-period span{min-width:0;white-space:normal;overflow-wrap:normal;line-height:1.45}
+#view #calendar-holder .cl-nav [data-cal=today]{min-height:44px;padding:6px 9px}
+#view #calendar-holder .cl-status:empty{display:none}
+#view #calendar-holder .cl-event-legend{gap:5px 12px;font-size:.74rem;line-height:1.4;margin-block:0 8px}
+#view #calendar-holder .cl-count-guide{color:var(--sub);font-size:.72rem}
+#view #calendar-holder :is(.cl-event,.cl-event-legend span,.cl-day-dots i).task{--event-kind:#356db0}
+#view #calendar-holder :is(.cl-event,.cl-event-legend span,.cl-day-dots i).meeting{--event-kind:#7859af}
+#view #calendar-holder :is(.cl-event,.cl-event-legend span,.cl-day-dots i).reminder{--event-kind:#a36c1c}
+#view #calendar-holder :is(.cl-event,.cl-event-legend span,.cl-day-dots i).note{--event-kind:#16846b}
+.dark #view #calendar-holder :is(.cl-event,.cl-event-legend span,.cl-day-dots i).task{--event-kind:#8dbbfb}
+.dark #view #calendar-holder :is(.cl-event,.cl-event-legend span,.cl-day-dots i).meeting{--event-kind:#c2a4ff}
+.dark #view #calendar-holder :is(.cl-event,.cl-event-legend span,.cl-day-dots i).reminder{--event-kind:#f2c46f}
+.dark #view #calendar-holder :is(.cl-event,.cl-event-legend span,.cl-day-dots i).note{--event-kind:#74d7b8}
+#view #calendar-holder .cl-event{--event:var(--event-kind)!important;background:color-mix(in srgb,var(--event-kind) 10%,var(--paper))!important;border-inline-start:3px solid var(--event-kind)!important;border-radius:8px!important}
+#view #calendar-holder .cl-event-text{gap:6px;line-height:1.55}
+#view #calendar-holder .cl-event-details{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;max-width:100%;min-width:0}
+#view #calendar-holder .cl-category{font-size:.73rem;font-weight:700;color:var(--ink);border:1px solid color-mix(in srgb,var(--event-kind) 45%,var(--line));border-radius:5px;padding:1px 5px}
+#view #calendar-holder .cl-event-details small{white-space:normal;overflow-wrap:anywhere;line-height:1.5}
+#view #calendar-holder .cl-date{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:2px 3px;white-space:nowrap;box-sizing:border-box}
+#view #calendar-holder .cl-date-number{border-radius:50%;min-width:1.7em;height:1.7em;display:inline-grid;place-items:center;line-height:1;font-weight:600;flex:none}
+#view #calendar-holder .cl-day.selected{background:color-mix(in srgb,var(--accent) 8%,var(--paper));box-shadow:inset 0 0 0 2px var(--accent)}
+#view #calendar-holder .cl-day.now .cl-date,.cl-day.now .cl-date{background:transparent;color:var(--ink);box-shadow:none}
+#view #calendar-holder .cl-day.now .cl-date-number{box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent);font-weight:800}
+#view #calendar-holder .cl-day.selected .cl-date{background:transparent;color:var(--ink);box-shadow:none}
+#view #calendar-holder .cl-day.selected .cl-date-number{font-weight:800}
+#view #calendar-holder .cl-day .cl-date:focus-visible{outline:2px dashed var(--accent);outline-offset:-3px}
+#view #calendar-holder .cl-day-markers{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;max-width:100%;line-height:1.1}
+#view #calendar-holder .cl-day-dots{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px;max-width:28px}
+#view #calendar-holder .cl-day-dots i{width:5px;height:5px;border-radius:50%;background:var(--event-kind);flex:none}
+#view #calendar-holder .cl-day-count{font-size:.7rem;line-height:1.1;color:var(--sub);font-weight:700;white-space:nowrap}
+#view #calendar-holder .cl-weekday{padding:6px 2px;min-width:0;line-height:1.4;text-align:center;white-space:nowrap;font-size:.8rem}
+#view #calendar-holder .cl-wd-short{display:none}
+#view #calendar-holder .cl-selected{padding:12px;min-width:0}
+#view #calendar-holder .cl-selected-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-block-end:10px;border-block-end:1px solid var(--line);margin-block-end:8px}
+#view #calendar-holder .cl-selected-head h3{margin:0;line-height:1.5;font-size:.9rem}
+#view #calendar-holder .cl-selected-count{color:var(--sub);font-size:.78rem;white-space:nowrap;padding:4px 7px;background:var(--tint);border-radius:6px}
+#view #calendar-holder .cl-selected-events{display:grid;gap:7px;min-width:0}
+#view #calendar-holder .cl-selected-events .cl-event{padding:8px 10px!important;min-height:44px!important}
+#view #calendar-holder .cl-selected-events .cl-event-text{white-space:normal;overflow:visible}
+#view #calendar-holder .cl-selected-events .cl-event-text>span:last-child{white-space:normal;overflow-wrap:anywhere}
+#view #calendar-holder .cl-selected-empty{font-size:.82rem;color:var(--sub);margin:8px 0}
+@media(max-width:900px){
+ #view #calendar-holder .cl-weekday .cl-wd-full{display:none}
+ #view #calendar-holder .cl-weekday .cl-wd-short{display:inline}
+}
+@media(max-width:720px){
+ #view #calendar-holder .cl-title small{font-size:.7rem}
+ #view #calendar-holder .cl-control-strip .cl-nav{grid-template-columns:44px minmax(0,1fr) 44px auto;gap:3px}
+ #view #calendar-holder .cl-nav .cl-period{font-size:.87rem;gap:4px;padding:2px}
+ #view #calendar-holder .cl-nav .cl-period svg{width:14px;height:14px}
+ #view #calendar-holder .cl-control-strip .cl-filters{gap:4px}
+ #view #calendar-holder .cl-control-strip .cl-menu>summary{min-height:44px;padding:5px 6px;font-size:.78rem}
+ #view #calendar-holder .cl-control-strip .cl-menu>summary svg{width:13px;height:13px}
+ #view #calendar-holder .cl-event-legend{gap:5px 9px}
+ #view #calendar-holder .cl-count-guide{flex-basis:100%}
+ #view #calendar-holder .cl-day{padding:0;min-block-size:58px;min-height:58px}
+ #view #calendar-holder .cl-day>.cl-date{display:flex!important;flex-direction:column;justify-content:center!important;align-items:center!important;gap:3px;width:100%;height:100%;min-height:58px;padding:3px 1px;border-radius:4px;flex-wrap:nowrap;min-width:0}
+ #view #calendar-holder .cl-date-number{font-size:.92rem;min-width:1.6em;height:1.6em}
+ #view #calendar-holder .cl-day-markers{flex-direction:column;gap:1px}
+ #view #calendar-holder .cl-day-dots{gap:2px;max-width:24px}
+ #view #calendar-holder .cl-day-count{font-size:.69rem}
+ #view #calendar-holder .cl-weekday{font-size:.8rem;padding:4px 0}
+ #view #calendar-holder .cl-selected{margin-block-start:10px;padding:10px}
+}
+
+#view #calendar-holder .cl-agenda{gap:12px}
+#view #calendar-holder .cl-agenda-group{padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);min-width:0}
+#view #calendar-holder .cl-agenda-group.is-selected{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+#view #calendar-holder .cl-agenda-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-block-end:8px;border-block-end:1px solid var(--line);margin-block-end:6px}
+#view #calendar-holder .cl-agenda-head h3,#view #calendar-holder .cl-agenda-head h4{margin:0;font-size:.91rem;line-height:1.55}
+#view #calendar-holder .cl-agenda-head small{color:var(--accent);font-size:.75rem;margin-inline-end:6px}
+#view #calendar-holder .cl-agenda-group .cl-event,#view #calendar-holder .cl-day-timeline .cl-event{padding:8px 10px!important;min-height:44px!important}
+#view #calendar-holder :is(.cl-agenda-group,.cl-day-timeline) .cl-event-text>span:last-child{white-space:normal;overflow-wrap:anywhere}
+#view #calendar-holder .cl-day-timeline{display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+#view #calendar-holder .cl-day-timeline>h4{margin:5px 0 0;font-size:.82rem;color:var(--sub)}
+#view #calendar-holder .cl-timeline-items{display:grid;gap:8px}
+#view #calendar-holder .cl-timeline-row{display:grid;grid-template-columns:52px minmax(0,1fr);align-items:start;gap:8px}
+#view #calendar-holder .cl-timeline-row time{padding-block:8px;color:var(--sub);font-size:.78rem;text-align:center}
+#view #calendar-holder .cl-week-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-block-end:10px}
+#view #calendar-holder .cl-week-date{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;padding:4px 1px;min-width:0;min-height:65px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+#view #calendar-holder .cl-week-date.selected{background:color-mix(in srgb,var(--accent) 8%,var(--paper));border:2px solid var(--accent)}
+#view #calendar-holder .cl-week-date.now .cl-date-number{box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)}
+#view #calendar-holder .cl-week-date .cl-day-markers{flex-direction:column;gap:1px}
+#view #calendar-holder .cl-week-short{font-size:.75rem;color:var(--sub);line-height:1.1}
+@media(max-width:900px){
+ #view #calendar-holder .cl-hours-wrap{display:none!important}
+ #view #calendar-holder .cl-hours-wrap+.cl-mobile-agenda{display:block!important}
+}
+
+/* Prevent the unrelated global .note inbox style leaking into calendar dots/legend. */
+#view #calendar-holder .cl-event-legend>span{display:inline-flex;gap:4px;padding:0;border:0;align-items:center}
+#view #calendar-holder .cl-day-dots i{display:block;width:5px;height:5px;min-width:5px;min-height:5px;max-width:5px;max-height:5px;flex:0 0 5px;padding:0!important;border:0!important;box-sizing:border-box;border-radius:50%}
+@media(max-width:720px){
+ #view #calendar-holder .cl-day-markers{flex-direction:row;gap:3px;flex-wrap:wrap}
+ #view #calendar-holder .cl-day-dots{display:grid;grid-template-columns:repeat(2,5px);gap:2px;max-width:12px}
+ #view #calendar-holder .cl-day-dots:has(i:only-child){grid-template-columns:5px}
+ #view #calendar-holder .cl-day-count{font-size:.68rem}
+}
+#view #calendar-holder .cl-day-timeline>h4 small{font-weight:400;font-size:inherit}
+#view #calendar-holder .cl-week-more{margin-block:10px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--paper)}
+#view #calendar-holder .cl-week-more>summary{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px;min-height:44px;font-size:.86rem;cursor:pointer}
+#view #calendar-holder .cl-week-more>summary span{font-size:.75rem;color:var(--sub)}
+#view #calendar-holder .cl-week-more .cl-agenda{padding-block-start:5px}
+@media(max-width:900px){
+ #view #calendar-holder .cl-weekday .cl-wd-full{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+#view #calendar-holder .cl-week-more>summary::after{content:'⌄';color:var(--sub);margin-inline-start:2px;flex:none}
+#view #calendar-holder .cl-week-more[open]>summary::after{content:'⌃'}
