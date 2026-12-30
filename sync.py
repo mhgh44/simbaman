@@ -186,6 +186,13 @@ def message(c,uid,text,side,local=False,record=True):
         from calendar_tools import clock_question
         clock_answer=clock_question(text)
         if clock_answer is not None:emit(c,uid,clock_answer,"bot");return
+        import compact_llm as ca
+        if ca.enabled():
+            fast=ca.direct(c,uid,text)
+            if fast is not None:emit(c,uid,fast,'bot');return
+            if ca.split_steps(text):
+                import local_llm
+                emit(c,uid,local_llm.enqueue(c,uid,text,side,progress=bs.current(uid) if side=='bale' else None),'bot');return
         import product_capabilities as pc
         help_answer=pc.respond(c,uid,text)
         if help_answer is not None:emit(c,uid,help_answer,'bot');return
