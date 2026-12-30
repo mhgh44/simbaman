@@ -273,7 +273,7 @@
   }finally{if(s.liveAbort===abort){s.liveAbort=null;scheduleLive(s)}}
  }
  document.addEventListener('visibilitychange',()=>{const s=session;if(!s)return;if(document.hidden){stopLive(s)}else{scheduleLive(s,0)}});
- function discard(s){stopLive(s);s.host.removeEventListener('beforeinput',s.liveInput,true);s.host.removeEventListener('input',s.liveInput,true);s.host.removeEventListener('change',s.liveInput,true);s.host.removeEventListener('compositionstart',s.liveComposeStart,true);s.host.removeEventListener('compositionend',s.liveComposeEnd,true);s.title?.removeEventListener('compositionstart',s.liveComposeStart,true);s.title?.removeEventListener('compositionend',s.liveComposeEnd,true);clearTimeout(s.timer);clearTimeout(s.historyTimer);s.history=[];s.historyIndex=-1;s.historyBytes=0;try{s.mentionCleanup?.()}catch{}s.title?.removeEventListener('input',s.change);try{s.editor?.destroy()}catch{}if(session===s)session=null}
+ function discard(s){s.relationCleanup?.();s.relationCleanup=null;stopLive(s);s.host.removeEventListener('beforeinput',s.liveInput,true);s.host.removeEventListener('input',s.liveInput,true);s.host.removeEventListener('change',s.liveInput,true);s.host.removeEventListener('compositionstart',s.liveComposeStart,true);s.host.removeEventListener('compositionend',s.liveComposeEnd,true);s.title?.removeEventListener('compositionstart',s.liveComposeStart,true);s.title?.removeEventListener('compositionend',s.liveComposeEnd,true);clearTimeout(s.timer);clearTimeout(s.historyTimer);s.history=[];s.historyIndex=-1;s.historyBytes=0;try{s.mentionCleanup?.()}catch{}s.title?.removeEventListener('input',s.change);try{s.editor?.destroy()}catch{}if(session===s)session=null}
  async function get(id,editing){for(let i=0;i<6;i++){const r=await fetch(url(id));if(r.ok)return r.json();if(r.status===404&&editing&&i<5){await new Promise(resolve=>setTimeout(resolve,450));continue}throw Error(r.status===403?'دسترسی به سند ندارید.':'بارگذاری سند انجام نشد.')}}
  const HISTORY_COUNT=30,HISTORY_MEMORY=24*1024*1024;
  const snapshotTitle=s=>(s.title?.value??s.state.title).trim()||'سند بدون عنوان';
@@ -359,18 +359,23 @@
   else if(k==='z'||k==='y'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)travelHistory(s,k==='y'||e.shiftKey?1:-1)}
  },true);
  async function startEditor(s,initial,options={}){
-  if(session!==s||!s.host.isConnected)return;try{s.mentionCleanup?.()}catch{}s.mentionCleanup=null;if(s.editor)try{s.editor.destroy()}catch{}
+  if(session!==s||!s.host.isConnected)return;s.relationCleanup?.();s.relationCleanup=null;try{s.mentionCleanup?.()}catch{}s.mentionCleanup=null;if(s.editor)try{s.editor.destroy()}catch{}
   if(initial.some(b=>b.type==='embeddedSheet')&&!window.SimbaDocEmbedTool)throw Error('بلوک کاربرگ آماده نیست؛ ذخیره برای حفظ سند متوقف شد.');
   s.compatById=new Map();s.referenceById=new Map();s.tableFormatById=new Map();for(const b of initial){if(b.id&&b.data?.compat)s.compatById.set(b.id,clone(b.data.compat));if(b.id&&b.type==='legacyReference')s.referenceById.set(b.id,clone(b.data));if(b.id&&b.data?.legacyFormat)s.tableFormatById.set(b.id,clone(b.data.legacyFormat))}
   s.pendingConflict=false;s.ready=false;
   s.host.replaceChildren();s.historyTools=null;if(s.editing)mountHistoryTools(s);const surface=document.createElement('div');surface.className='native-editor-surface';surface.dir='rtl';
   if(s.onRelationBlock){
-   const bar=document.createElement('div');bar.className='native-relation-tools';
+   const bar=document.createElement('div');bar.className='native-relation-tools';bar.hidden=true;
    const b=document.createElement('button');b.type='button';b.className='rl-mount';b.textContent='ارتباطات بلوک انتخابی';
-   let chosen='';const valid=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x);
-   surface.addEventListener('pointerdown',e=>{const block=e.target?.closest?.('.ce-block[data-id]');if(block&&surface.contains(block)&&valid(block.dataset.id))chosen=block.dataset.id});
-   b.addEventListener('pointerdown',()=>{const anchor=selectionAnchor(s.id);if(valid(anchor?.block))chosen=anchor.block});
-   b.onclick=()=>{const anchor=selectionAnchor(s.id);const id=valid(anchor?.block)?anchor.block:chosen;if(!valid(id)){status(s,'ابتدا یک بلوک سند را انتخاب کنید.',true);return} s.onRelationBlock({kind:'block',scope:String(s.id),id:String(id)})};
+   let chosen='';const valid=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x),ctrl=new AbortController(),opt={signal:ctrl.signal};
+   s.relationCleanup=()=>ctrl.abort();
+   const choose=id=>{chosen=valid(id)?id:'';bar.hidden=!chosen};
+   const fromTarget=e=>{const block=e.target?.closest?.('.ce-block[data-id]');choose(block&&surface.contains(block)?block.dataset.id:'')};
+   surface.addEventListener('pointerdown',fromTarget,opt);
+   surface.addEventListener('focusin',fromTarget,opt);
+   surface.addEventListener('keyup',()=>{const anchor=selectionAnchor(s.id);if(valid(anchor?.block))choose(anchor.block)},opt);
+   document.addEventListener('pointerdown',e=>{if(!surface.contains(e.target)&&!bar.contains(e.target))choose('')},{capture:true,signal:ctrl.signal});
+   b.onclick=()=>{const anchor=selectionAnchor(s.id),id=valid(anchor?.block)?anchor.block:chosen;if(!valid(id))return;s.onRelationBlock({kind:'block',scope:String(s.id),id:String(id)})};
    bar.append(b);s.host.append(bar);
   }
   s.host.append(surface);
