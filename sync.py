@@ -272,7 +272,7 @@ def chat_page(c,uid,before=None):
     join=" LEFT JOIN simba_ntf_event ne ON ne.legacy_id=e.id AND ne.uid=e.uid" if ready else ''
     extra=",ne.id AS ntf_id" if ready else ''
     restriction="(e.side!='note' OR (ne.event_type IN ('assignment','mention','meeting','due','late','completed') OR ne.urgent))" if ready else "e.side!='note'"
-    sql="SELECT e.id,"+side+",e.text,e.ts,e.status,e.ephemeral,CASE WHEN a.event IS NOT NULL THEN e.id ELSE NULL END AS voice_id,a.duration AS voice_duration,a.waveform AS voice_waveform"+extra+" FROM events e LEFT JOIN web_voice_audio a ON e.id=a.event"+join+" WHERE e.uid=%s AND "+restriction+" AND NOT e.dismissed AND "+ua.EVENT_VISIBLE_SQL+cursor+' ORDER BY e.id DESC LIMIT '+('100' if ready else '31')
+    sql="SELECT e.id,"+side+",e.text,e.ts,e.status,e.ephemeral,CASE WHEN a.event IS NOT NULL THEN e.id ELSE NULL END AS voice_id,a.duration AS voice_duration,a.waveform AS voice_waveform,v.request_id AS voice_request_id"+extra+" FROM events e LEFT JOIN web_voice_audio a ON e.id=a.event LEFT JOIN web_voice_request v ON v.event=e.id AND v.uid=e.uid AND v.state='done'"+join+" WHERE e.uid=%s AND "+restriction+" AND NOT e.dismissed AND "+ua.EVENT_VISIBLE_SQL+cursor+' ORDER BY e.id DESC LIMIT '+('100' if ready else '31')
     rows=[dict(x) for x in c.execute(sql,params)]
     rows=[r for r in rows if pa.event_allowed(c,uid,r['id']) is not False]
     if ready:

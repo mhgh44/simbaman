@@ -71,7 +71,49 @@
   };
  }
  let current=null;
- function recordInline(form,onDone){
+ // Pending upload lives with this account, not the recording toolbar or a draft.
+ const voicePending=new Map(),num111=n=>new Intl.NumberFormat('fa-IR').format(n);
+ const pendingFor=uid=>[...voicePending.values()].filter(x=>x.uid===uid);
+ const pendingMode=uid=>pendingFor(uid).some(x=>x.phase==='upload')?'sending':pendingFor(uid).some(x=>x.phase==='processing'||x.phase==='accepted')?'working':'';
+ function pendingChange(x,render=false){const box=document.querySelector('[data-voice-pending="'+CSS.escape(x.id)+'"]');if(box){const h=box.closest('#history'),stick=h&&h.scrollHeight-h.scrollTop-h.clientHeight<80;paintPending(box,x);if(stick)h.scrollTop=h.scrollHeight}if(render)x.onChange?.()}
+ function paintPending(box,x){
+  const ring=box.querySelector('.voice111-ring'),status=box.querySelector('.voice111-status'),detail=box.querySelector('.voice111-detail'),actions=box.querySelector('.voice111-actions');
+  const uploading=x.phase==='upload',processing=['processing','accepted'].includes(x.phase),isKnown=uploading&&Number.isFinite(x.percent);
+  ring.style.setProperty('--voice-pct',isKnown?x.percent+'%':'0%');ring.classList.toggle('is-indeterminate',uploading&&!isKnown||processing);ring.hidden=!uploading&&!processing;ring.setAttribute('aria-label',uploading?'پیشرفت ارسال صوت':'پردازش صوت');
+  if(isKnown){ring.setAttribute('aria-valuenow',String(x.percent));ring.querySelector('span').textContent=num111(x.percent)+'٪'}else{ring.removeAttribute('aria-valuenow');ring.querySelector('span').textContent=''}
+  status.textContent=uploading?'در حال ارسال':processing?(x.phase==='accepted'?'در حال همگام‌سازی':'در حال تبدیل صوت'):'ارسال ناموفق';
+  detail.textContent=uploading&&isKnown?num111(Math.round(x.loaded/1024))+' از '+num111(Math.round(x.total/1024))+' کیلوبایت':x.phase==='failed'||x.phase==='waiting'?x.error||'وضعیت ارسال مشخص نیست؛ برای بررسی دوباره بزنید.':'';
+  if(x.phase==='waiting')status.textContent='در انتظار نتیجه';
+  actions.hidden=!['failed','waiting'].includes(x.phase);const retry=box.querySelector('.voice111-retry');retry.hidden=!!x.blocked;retry.textContent=x.phase==='waiting'?'بررسی دوباره':'تلاش دوباره';
+ }
+ function renderPending(h,uid,rows){
+  if(!h)return;for(const x of pendingFor(uid)){if(rows.some(e=>e.voice_request_id===x.id||(x.eventId&&Number(e.id)===x.eventId))){voicePending.delete(x.id);x.blob=null;h.querySelector('[data-voice-pending="'+CSS.escape(x.id)+'"]')?.remove();continue}
+   let box=h.querySelector('[data-voice-pending="'+CSS.escape(x.id)+'"]');
+   if(!box){box=document.createElement('div');box.className='msg mine voice111-pending';box.dataset.voicePending=x.id;box.innerHTML='<div class="voice111-line"><div class="voice111-ring" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div><div class="voice111-text"><b>پیام صوتی</b><span class="voice111-status" role="status"></span><span class="voice111-detail"></span></div></div><div class="voice111-actions" hidden><button type="button" class="voice111-retry">تلاش دوباره</button><button type="button" class="voice111-remove">پنهان کردن</button></div>';box.querySelector('.voice111-retry').onclick=()=>uploadPending(x);box.querySelector('.voice111-remove').onclick=()=>{voicePending.delete(x.id);x.blob=null;box.remove();x.onChange?.()};h.querySelector('.chat101-welcome')?.remove();h.append(box)}
+   paintPending(box,x)
+  }
+ }
+ async function uploadPending(x){
+  if(!x.blob||x.busy)return;x.busy=true;x.phase='upload';x.percent=null;x.loaded=0;x.total=0;pendingChange(x,true);
+  try{
+   if(!x.valid?.())throw Error('حساب کاربری تغییر کرده است. صفحه را دوباره بارگذاری کنید.');
+   const cfg=await window.SimbaDelegation?.ready();if(!cfg||cfg.active||!x.valid?.())throw Error('ارسال در این نشست مجاز نیست.');
+   const audio=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]);reader.onerror=no;reader.readAsDataURL(x.blob)});
+   if(!x.valid?.())throw Error('حساب کاربری تغییر کرده است.');
+   const result=await new Promise((resolve,reject)=>{
+    const req=new XMLHttpRequest();req.open('POST','/web-voice');req.withCredentials=true;req.setRequestHeader('Content-Type','application/json');req.setRequestHeader('X-Simba-Context',cfg.context);
+    req.upload.onprogress=e=>{if(!voicePending.has(x.id))return;x.loaded=e.loaded;x.total=e.lengthComputable?e.total:0;x.percent=e.lengthComputable&&e.total>0?Math.min(100,Math.floor(e.loaded/e.total*100)):null;pendingChange(x)};
+    req.upload.onload=()=>{x.phase='processing';x.percent=null;pendingChange(x,true)};
+    req.onload=()=>{if(req.getResponseHeader('X-Simba-Context-Mismatch')==='1'){const err=Error('نشست تغییر کرده است. صفحه را دوباره بارگذاری کنید.');err.blocked=true;reject(err);return}let data={};try{data=JSON.parse(req.responseText)}catch{}if(req.status>=200&&req.status<300&&(data.transcribed||data.queued)){resolve(data);return}const err=Error(data.error||(req.status===401||req.status===403?'نشست یا مجوز ارسال معتبر نیست.':'ارسال ناموفق بود.'));err.pending=!!data.pending;reject(err)};
+    req.onerror=()=>reject(Error('ارتباط قطع شد؛ نتیجه قطعی نیست. با همین شناسه دوباره بررسی کنید.'));
+    req.onabort=()=>reject(Error('ارتباط متوقف شد؛ نتیجه قطعی نیست.'));req.ontimeout=()=>reject(Error('پاسخ سرور طول کشید؛ نتیجه قطعی نیست.'));req.timeout=240000;
+    req.send(JSON.stringify({audio,waveform:x.wave,request_id:x.id,owner_uid:x.uid}))
+   });
+   x.eventId=Number(result.event_id)||0;x.phase='accepted';pendingChange(x,true);await x.onDone?.(result)
+  }catch(e){if(!voicePending.has(x.id))return;x.phase=e.pending?'waiting':'failed';x.blocked=!!e.blocked;x.error=e.message||'ارسال ناموفق بود.';pendingChange(x,true)}
+  finally{x.busy=false;pendingChange(x,true)}
+ }
+ function recordInline(form,onDone,options={}){
   if(!form||current)return;
 
   const box=document.createElement('div');box.className='voice-inline';
@@ -87,14 +129,14 @@
   function tick(){let sec=Math.floor((Date.now()-start)/1000);clock.textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');}
   function draw(){
    if(closed||sending)return;
-   const now=performance.now(),w=Math.max(1,canvas.clientWidth),h=Math.max(28,canvas.clientHeight),d=Math.min(devicePixelRatio||1,2),interval=120;
+   const now=performance.now(),w=Math.max(1,canvas.clientWidth),h=Math.max(28,canvas.clientHeight),d=Math.min(devicePixelRatio||1,2),interval=64;
    const width=Math.round(w*d),height=Math.round(h*d);
    if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
    const c=canvas.getContext('2d');if(!c)return;
    c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
    let amp=0;if(analyser&&values){analyser.getByteTimeDomainData(values);let sum=0;for(const value of values)sum+=((value-128)/128)**2;amp=Math.min(1,Math.sqrt(sum/values.length)*5)}
    const elapsed=lastPaint?Math.min(250,now-lastPaint):16;lastPaint=now;
-   const tau=amp>smoothAmp?55:175;smoothAmp+=(amp-smoothAmp)*(1-Math.exp(-elapsed/tau));
+   const tau=amp>smoothAmp?32:100;smoothAmp+=(amp-smoothAmp)*(1-Math.exp(-elapsed/tau));
    if(!lastSample||now-lastSample>=interval){
     if(samples.length<18000)samples.push(amp);
     history.push(smoothAmp);if(history.length>90)history.shift();lastSample=now;
@@ -110,7 +152,11 @@
    c.globalAlpha=1;raf=requestAnimationFrame(draw);
   }
   function waveform(){const n=Math.min(40,samples.length);return Array.from({length:n},(_,i)=>{const a=samples.slice(Math.floor(i*samples.length/n),Math.max(Math.floor(i*samples.length/n)+1,Math.floor((i+1)*samples.length/n)));return Math.round(Math.min(1,Math.max(...a))*100)})}
-  async function deliver(){if(!finalBlob||sending||closed)return;sending=true;artState('sending');cancel.disabled=true;send.disabled=true;show('در حال ارسال ویس…');try{const data=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(',')[1]);reader.onerror=no;reader.readAsDataURL(finalBlob)});const r=await fetch('/web-voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:data,waveform:waveform()})});const result=await r.json().catch(()=>({}));if(!r.ok||!result.queued){if(result.transcribed){clear();await onDone(result);return}throw Error(result.error||'ارسال ویس انجام نشد.')}clear();await onDone(result)}catch(e){if(closed)return;sending=false;artState('error');cancel.disabled=false;send.disabled=false;show(e.message||'ارسال ناموفق بود، دوباره بزنید.')}}
+  async function deliver(){if(!finalBlob||sending||closed)return;sending=true;
+   if(!Number.isSafeInteger(options.uid)||!options.valid?.()){sending=false;show('نشست ارسال معتبر نیست.');return}
+   const x={id:crypto.randomUUID(),uid:options.uid,blob:finalBlob,wave:waveform(),phase:'upload',percent:null,onDone,onChange:options.onChange,valid:options.valid,busy:false};
+   voicePending.set(x.id,x);clear();x.onChange?.();await uploadPending(x)
+  }
   current={box,discard};observer=new MutationObserver(()=>{if(!box.isConnected&&!sending)discard()});observer.observe(document.body,{childList:true,subtree:true});cancel.onclick=discard;send.onclick=()=>{if(rec?.state==='recording'){send.disabled=true;rec.stop()}else deliver()};
   async function startCapture(){if(requesting||closed||sending)return;requesting=true;box.classList.remove('mic-failed');retry.disabled=true;send.disabled=true;
    try{show('در انتظار میکروفون…');stream=await acquireMic(()=>closed,()=>show('تلاش دوباره برای اتصال میکروفون…'));if(closed){release();return}const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(m=>MediaRecorder.isTypeSupported?.(m));rec=new MediaRecorder(stream,mime?{mimeType:mime,audioBitsPerSecond:64000}:{audioBitsPerSecond:64000});try{const C=window.AudioContext||window.webkitAudioContext;if(C){ctx=new C();await ctx.resume();analyser=ctx.createAnalyser();analyser.fftSize=256;ctx.createMediaStreamSource(stream).connect(analyser);values=new Uint8Array(analyser.fftSize)}}catch{}
@@ -172,5 +218,5 @@
  }
  function wire(container){for(const p of container.querySelectorAll('.voice-player')){if(p._voiceWired)continue;p._voiceWired=true;const a=p.querySelector('audio'),b=p.querySelector('button'),seek=p.querySelector('input'),time=p.querySelector('.voice-time'),bars=[...p.querySelectorAll('.voice-bars i')];const duration=()=>Number(p.dataset.duration)|| (Number.isFinite(a.duration)?a.duration:0);const update=()=>{const d=duration(),f=d?Math.min(1,a.currentTime/d):0;seek.value=Math.round(f*1000);p.style.setProperty('--played',(f*100)+'%');bars.forEach((v,i)=>v.classList.toggle('played',i<Math.ceil(f*bars.length)));time.textContent=fmt(a.currentTime)+' / '+(d?fmt(d):'--:--');p.classList.toggle('playing',!a.paused&&!a.ended);b.setAttribute('aria-label',a.paused?'پخش پیام صوتی':'توقف پخش')};
   b.onclick=()=>{if(a.paused){container.querySelectorAll('audio').forEach(other=>{if(other!==a)other.pause()});a.play().catch(()=>{time.textContent='پخش ناموفق بود'})}else a.pause()};seek.oninput=()=>{const d=duration();if(d){try{a.currentTime=Number(seek.value)/1000*d}catch{}}update()};for(const event of ['timeupdate','playing','pause','ended','loadedmetadata','durationchange'])a.addEventListener(event,update);a.addEventListener('error',()=>{time.textContent='پخش ناموفق بود'});update();}}
- window.SimbaWebVoice={open,recordInline,quickCapture,syncQuick,player,wire,active:()=>!!current,cancel:()=>current?.discard()};
+ window.SimbaWebVoice={open,recordInline,quickCapture,syncQuick,player,wire,pendingFor,pendingMode,renderPending,active:()=>!!current,cancel:()=>current?.discard()};
 })();

@@ -1215,7 +1215,7 @@ alerts(){
   const own=me.role==='owner'?btn('bot','ربات تیم'):''
   const controls=btn('assistant-guide','راهنما','doc','line-btn')+(feed.restricted?'':'<button class="line-btn ai-proposals-open" type="button">پیشنهادها</button>'+own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):'') )
   const compact=controls?'<details class="chat-top-menu"><summary aria-label="تنظیمات دستیار" title="تنظیمات دستیار">'+icon('more')+'</summary><div class="chat-top-panel">'+controls+'</div></details>':''
-  const empty=!feed.chat.length&&!chatPages.more,hero=`<div class="chat101-hero"><div class="chat101-orb-slot" aria-hidden="true"></div><div class="chat104-identity-text"><h1>دستیار سیمبا</h1><small>${feed.restricted?'حالت خواندنی · فقط داده‌های مجاز':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها'}</small><small class="chat109-state" role="status" hidden></small></div></div>`
+  const empty=!feed.chat.length&&!chatPages.more&&!window.SimbaWebVoice?.pendingFor?.(me?.id)?.length,hero=`<div class="chat101-hero"><div class="chat101-orb-slot" aria-hidden="true"></div><div class="chat104-identity-text"><h1>دستیار سیمبا</h1><small>${feed.restricted?'حالت خواندنی · فقط داده‌های مجاز':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها'}</small><small class="chat109-state" role="status" hidden></small></div></div>`
   return `<div class="narrow chat-screen chat101 ${S.chatQuick?'chat-quick-open':''} ${empty?'chat101-empty':''}"><header class="mvp101-bar chat107-header"><div class="chat104-identity-slot">${empty?'':hero}</div><div class="mvp101-tools">${compact}</div></header><section class="chat101-stage" aria-label="دستیار سیمبا">${empty?hero:''}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${feed.restricted?'':ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')+'<button type="button" class="ic" data-act="imageocr" title="استخراج متن تصویر" aria-label="استخراج متن تصویر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg></button>'}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></section></div>`
  },
 team(){
@@ -1266,7 +1266,7 @@ function chat109Update(){
  const bot=Math.max(0,...(feed.chat||[]).filter(x=>x.side==='bot'&&!x.ntf_id).map(x=>Number(x.id)||0));
  if(['pending','running'].includes(chat109Prev)&&work==='idle'&&bot>chat109LastBot){chat109Pulse='response';clearTimeout(chat109Timer);chat109Timer=setTimeout(()=>{chat109Pulse='';chat109Update()},2200)}
  chat109LastBot=bot;
- const mode=chat109Voice|| (chat109Send?'sending':work==='running'?'working':work==='pending'?'queued':chat109Pulse||'idle');
+ const mode=chat109Voice||window.SimbaWebVoice?.pendingMode?.(uid)|| (chat109Send?'sending':work==='running'?'working':work==='pending'?'queued':chat109Pulse||'idle');
  chat109Prev=work;
  window.SimbaDecor3D?.chatState(mode);
  const label=$('#view[data-page=chat] .chat109-state');
@@ -1279,18 +1279,20 @@ function live(force){
  chat109Update();
  if(!h._olderBound){h._olderBound=true;h.addEventListener('scroll',()=>{if(h.scrollTop<25&&h.scrollHeight>h.clientHeight+30&&!chatPages.error)loadOlderChat()},{passive:true})}
  const layoutAnchor=h._s?chatAnchor(h):{stick:true};
- const panel=$('.chat-screen'),empty=!feed.chat.length&&!chatPages.more;
+ const panel=$('.chat-screen'),empty=!feed.chat.length&&!chatPages.more&&!window.SimbaWebVoice?.pendingFor?.(me?.id)?.length;
  if(panel){const hero=$('.chat101-hero',panel),target=$(empty?'.chat101-stage':'.chat104-identity-slot',panel);if(hero&&target&&hero.parentElement!==target)target.prepend(hero);panel.classList.toggle('chat101-empty',empty)}
- const snap=JSON.stringify([feed.chat,chatPages.more,chatPages.loading,chatPages.error]);if(!force&&h._s===snap)return
+ const snap=JSON.stringify([feed.chat,chatPages.more,chatPages.loading,chatPages.error]);if(!force&&h._s===snap){window.SimbaWebVoice?.renderPending?.(h,me?.id,feed.chat);chat109Update();return}
  const playing=new Map($$('audio[data-voice-id]',h).map(a=>[a.dataset.voiceId,{time:a.currentTime,playing:!a.paused&&!a.ended}]));
  const anchor=layoutAnchor;h._s=snap
  const older=chatPages.more?`<div class="chat-older-row">${chatPages.loading?'<small role="status">در حال بارگیری پیام‌ها…</small>':btn('chat-older',chatPages.error?'تلاش دوباره':'پیام‌های قبلی','','line-btn')}</div>`:'';
  h.innerHTML=older+(feed.chat.map((x,i)=>{
   const m=x.side==='bot'&&/^(🤖 پاسخ دستیار\n📋 پیش‌نمایش عملیات|ایجاد برای خودم|اتمام •|شروع •|پیشنهاد یادآوری •)/.test(x.text)&&x.text.match(/تا ۱۰ دقیقه بفرستید «تأیید (\d{6})» یا «انصراف»\.$/),open=m&&Date.now()/1000-x.ts<600&&!feed.chat.slice(i+1).some(y=>y.side!=='bot'&&/^(انصراف|تأیید|تایید)/.test(y.text))
   const isNotice=x.side==='bot'&&!x.voice_id&&!m&&(x.ntf_id!=null||feed.notes.some(note=>note.id!=null&&String(note.id)===String(x.id)));const text=m?x.text.replace(/\nتا ۱۰ دقیقه بفرستید «تأیید [0-9]{6}» یا «انصراف»\.$/,''):x.text
-  return `<div class="msg ${x.side==='bot'?'':'mine'} ${open?'offer':''}" ${x.id?'data-msg-id="'+esc(String(x.id))+'"':''}>${isNotice?`<details><summary class="ux-chat-notice-summary">اعلان سیمبا · ${esc(x.text.replace(/^🔔\s*/,'').slice(0,32))}</summary><span dir="auto">${esc(x.text)}</span></details>`:x.voice_id?window.SimbaWebVoice.player(x):`<span dir="auto">${esc(text)}</span>`}${open?`<span class="line">${btn('say:تأیید '+m[1],'تأیید و ثبت','check','primary')}${btn('say:انصراف '+m[1],'انصراف','','line-btn')}</span>`:''}<small>${{bot:'سیمبا',web:'شما',bale:'شما در بله'}[x.side]||''} · ${stamp(x.ts)}</small></div>`
+  return `<div class="msg ${x.side==='bot'?'':'mine'} ${open?'offer':''}" tabindex="0" ${x.id?'data-msg-id="'+esc(String(x.id))+'" aria-describedby="chat111-meta-'+esc(String(x.id))+'"':''}>${isNotice?`<details><summary class="ux-chat-notice-summary">اعلان سیمبا · ${esc(x.text.replace(/^🔔\s*/,'').slice(0,32))}</summary><span dir="auto">${esc(x.text)}</span></details>`:x.voice_id?window.SimbaWebVoice.player(x):`<span dir="auto">${esc(text)}</span>`}${open?`<span class="line">${btn('say:تأیید '+m[1],'تأیید و ثبت','check','primary')}${btn('say:انصراف '+m[1],'انصراف','','line-btn')}</span>`:''}<small class="chat111-meta" ${x.id?'id="chat111-meta-'+esc(String(x.id))+'"':''}>${{bot:'سیمبا',web:'شما',bale:'شما در بله'}[x.side]||''} · ${stamp(x.ts)}</small></div>`
  }).join('')||'<div class="chat101-welcome"><h2>از کجا شروع کنیم؟</h2></div>')
  window.SimbaWebVoice?.wire(h);
+ window.SimbaWebVoice?.renderPending?.(h,me?.id,feed.chat);chat109Update();
+ if(!h._metaBound){h._metaBound=true;h.addEventListener('click',e=>{if(e.target.closest('button,a,audio,details,input,[role=button]'))return;const el=e.target.closest('.msg[data-msg-id]');if(!el)return;const open=el.classList.contains('chat111-meta-open');h.querySelectorAll('.chat111-meta-open').forEach(x=>x.classList.remove('chat111-meta-open'));if(!open)el.classList.add('chat111-meta-open')})}
  for(const a of $$('audio[data-voice-id]',h)){const prev=playing.get(a.dataset.voiceId);if(!prev||!prev.time&&!prev.playing)continue;const restore=()=>{try{a.currentTime=prev.time;if(prev.playing)a.play().catch(()=>{})}catch{}};if(a.readyState)restore();else{a.addEventListener('loadedmetadata',restore,{once:true});a.load()}}
  restoreChat(h,anchor)
 }
@@ -1808,7 +1810,7 @@ const A={
    }catch{toast('استخراج تصویر ناموفق بود؛ دوباره امتحان کنید.')}
   },{once:true});input.click()
  },
- webvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaWebVoice.recordInline($('#message'),async()=>{await poll();live(true);for(const s of [2500,6000])setTimeout(()=>poll().catch(()=>{}),s)})},
+ webvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');const uid=me?.id;window.SimbaWebVoice.recordInline($('#message'),async()=>{if(me?.id!==uid)return;await poll();live(true);for(const s of [2500,6000])setTimeout(()=>{if(me?.id===uid)poll().catch(()=>{})},s)},{uid,valid:()=>me?.id===uid&&!feed.restricted&&!window.SimbaDelegation?.active(),onChange:()=>{if(me?.id===uid&&page==='chat')live(true)}})},
  avatarpick(){if(!window.SimbaAvatarCrop)throw Error('ابزار برش عکس بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaAvatarCrop.choose(async jpeg=>{await api('/avatar',{jpeg});await load();toast('عکس پروفایل ذخیره شد')},e=>fail(Error(e)))},
  async avatarremove(){if(!await ask('عکس پروفایل حذف شود؟','حذف عکس'))return;await api('/avatar',{remove:true});await load();toast('عکس پروفایل حذف شد')},
 

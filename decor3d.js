@@ -88,12 +88,12 @@ function landscape(progress){
    const age=t-since,active=['working','queued','sending','recording'].includes(mode),p=t/1000;
    const beat=.5+.5*Math.sin(p*(active?3.2:1.55));
    const blink=Math.abs((p%4.7)-4.45);const eyeScale=blink<.16?Math.max(.09,blink/.16):1;
-   state.group.position.y=.045*Math.sin(p*1.65)+(mode==='response'?Math.sin(Math.min(age,650)/650*Math.PI)*.12:0);
-   state.group.scale.setScalar(1+.024*beat);state.group.rotation.y+=((px*.19+(mode==='working'?.11*Math.sin(p*2.7):.035*Math.sin(p*.8)))-state.group.rotation.y)*.25;
-   state.group.rotation.x+=(py*.1-state.group.rotation.x)*.22;
+   state.group.position.y=(mode==='working'?.115:mode==='queued'?.075:.045)*Math.sin(p*(mode==='working'?2.9:1.65))+(mode==='response'?Math.sin(Math.min(age,650)/650*Math.PI)*.12:0);
+   state.group.scale.setScalar(1+.024*beat);state.group.rotation.y+=((px*.19+(mode==='working'?.25*Math.sin(p*2.7):.035*Math.sin(p*.8)))-state.group.rotation.y)*.25;
+   state.group.rotation.x+=(py*.1+(mode==='working'?.14*Math.cos(p*2.1):0)-state.group.rotation.x)*.22;
    state.eyes.forEach(e=>e.scale.y=eyeScale*(mode==='error'?.62:1));
-   state.halo.rotation.z=.13*Math.sin(p*.8)+(mode==='working'?p*.8:0);
-   state.eyeMaterial.emissiveIntensity=mode==='recording'?1.45:mode==='sending'?1.1:mode==='queued'?.45:.75;
+   state.halo.rotation.z=.13*Math.sin(p*.8)+(mode==='working'?p*1.4:mode==='queued'?p*.55:0);
+   state.eyeMaterial.emissiveIntensity=mode==='recording'?1.45:mode==='sending'?1.1:mode==='queued'?.95:mode==='working'?1.5:.75;
    state.draw();timer=setTimeout(tick,active?1000/20:1000/12);
   };
   const intersect='IntersectionObserver' in window?new IntersectionObserver(rows=>{near=rows.some(x=>x.isIntersecting);near?wake():stop()}):null;if(intersect)intersect.observe(host);else {near=true;wake()};
