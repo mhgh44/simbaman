@@ -139,3 +139,26 @@
 }
 #view #calendar-holder .cl-week-more>summary::after{content:'⌄';color:var(--sub);margin-inline-start:2px;flex:none}
 #view #calendar-holder .cl-week-more[open]>summary::after{content:'⌃'}
+/* v96 — calendar preferences and clear anchored actions */
+#view #calendar-holder .cl-create-menu{position:relative;display:block;flex:none;inline-size:max-content;max-inline-size:100%;margin:0;padding:0;align-self:start}
+#view #calendar-holder .cl-create-menu>.cl-menu-options{position:absolute;inset-block-start:calc(100% + 5px);inset-block-end:auto;inset-inline-start:auto;inset-inline-end:0;width:max-content;min-width:180px;max-width:calc(100vw - 24px);z-index:51;padding:5px;gap:2px;box-sizing:border-box}
+#view #calendar-holder .cl-create-menu .cl-create-option{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:44px;padding:8px 10px;text-align:start;white-space:nowrap;line-height:1.35;font-size:.86rem}
+#view #calendar-holder .cl-create-option svg{inline-size:19px;block-size:19px;flex:none;color:var(--sub);stroke:currentColor;fill:none;stroke-width:1.6}
+#view #calendar-holder .cl-create-option:hover{background:var(--ux-wash)!important;color:var(--ink)}
+#view #calendar-holder .cl-settings-menu>.cl-menu-options{min-width:min(238px,calc(100vw - 32px));max-width:calc(100vw - 32px);width:max-content}
+#view #calendar-holder .cl-occasion-toggle{white-space:normal;line-height:1.4;gap:6px;max-width:240px}
+#view #calendar-holder .cl-occasion-toggle[aria-pressed=true]::before{content:'✓';font-weight:bold;color:var(--accent)}
+#view #calendar-holder .cl-day[data-cl-day]{cursor:pointer}
+#view #calendar-holder .cl-day[data-cl-day]:hover{box-shadow:inset 0 0 0 1px var(--line)}
+#view #calendar-holder .cl-day[data-cl-day].selected:hover{box-shadow:inset 0 0 0 2px var(--accent)}
+#view #calendar-holder .cl-occasion-mark{display:inline-block;flex:none;inline-size:6px;block-size:6px;border-radius:50%;background:#697c93;vertical-align:middle}
+#view #calendar-holder .cl-occasion-mark.cl-official-off{background:#bd5555}
+#view #calendar-holder .cl-official-day .cl-date-number{color:#ae3c44}
+.dark #view #calendar-holder .cl-occasion-mark.cl-official-off{background:#f29b9c}
+.dark #view #calendar-holder .cl-official-day .cl-date-number{color:#f29b9c}
+#view #calendar-holder .cl-occasion-details{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;color:var(--sub);font-size:.77rem;line-height:1.5;margin:4px 0}
+#view #calendar-holder .cl-occasion-badge{font-weight:700;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:2px 6px;white-space:nowrap}
+#view #calendar-holder .cl-occasion-guide{white-space:normal}
+#view #calendar-holder .cl-coverage{font-size:.8rem;margin:6px 0}
+@media(max-width:620px){#view #calendar-holder .cl-create-menu>.cl-menu-options{min-width:168px} #view #calendar-holder .cl-event-legend{flex-wrap:wrap} #view #calendar-holder .cl-day .cl-date{gap:2px} #view #calendar-holder .cl-occasion-mark{inline-size:5px;block-size:5px} #view #calendar-holder .cl-settings-menu>.cl-menu-options{inset-inline-start:auto;inset-inline-end:0}}
+#view #calendar-holder .cl-occasion-source{display:block;color:var(--sub);font-size:.72rem;padding:4px 10px;line-height:1.55;max-width:225px;text-wrap:pretty}

@@ -183,6 +183,9 @@ def message(c,uid,text,side,local=False,record=True):
     identity=identity_answer(c,uid,text)
     if identity:emit(c,uid,identity,'bot');return
     if side in ('web','bale'):
+        from calendar_tools import clock_question
+        clock_answer=clock_question(text)
+        if clock_answer is not None:emit(c,uid,clock_answer,"bot");return
         import product_capabilities as pc
         help_answer=pc.respond(c,uid,text)
         if help_answer is not None:emit(c,uid,help_answer,'bot');return

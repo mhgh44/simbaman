@@ -207,7 +207,7 @@ def read_clock(s):
     second=locals().get("second",0)
     if ap:
         if not 1<=hour<=12:raise CalendarError("برای صبح یا عصر، ساعت بین ۱ تا ۱۲ باشد.")
-        hour=hour%12+(12 if ap[1] in ("ظهر","بعد از ظهر","بعدازظهر","عصر","شب") else 0)
+        hour=hour%12+(12 if ap[1] in ("ظهر","بعد از ظهر","بعدازظهر","عصر","شب") and not (hour==12 and ap[1]=="شب") else 0)
     if not 0<=hour<=23 or not 0<=minute<=59 or not 0<=second<=59:
         raise CalendarError("ساعت معتبر نیست؛ مانند ۰۹:۳۰ یا ۱۸:۳۰ بنویسید.")
     return hour,minute,second,zone
@@ -464,10 +464,46 @@ def _split_interval(text,separator,now,unit):
     if len(candidates)>1:raise CalendarError("دو تاریخ را با «از ... تا ...» دقیق‌تر جدا کنید.")
     raise CalendarError("هر دو تاریخ را روشن بفرستید؛ مثلاً از ۱۴۰۵/۱۰/۰۸ تا ۱۴۰۶/۰۱/۰۱.")
 
+
+def clock_question(text,now=None):
+    """Recognize a bounded, conversational clock countdown, never task actions."""
+    if not isinstance(text,str) or not text.strip() or len(text)>MAX_TEXT:return None
+    q=norm(text).replace("ؤ","و")
+    if re.search(r"\b(?:کار|کارها|وظیفه|تسک|پروژه|یادآوری|یادآور|یادم بنداز|یادم بینداز|ثبت کن|تعریف کن|ایجاد کن|بساز|حذف کن|انجام بده|شروع کن|ویرایش کن|تغییر بده|گزارش|فرمان|دستور|کد|جلسه|موعد|مهلت|قرار|برنامه)\b",q):return None
+    # Strip conversational repair/greeting tokens and explicit negated help,
+    # including abandoned incomplete time questions; retain all unknown words.
+    filler=r"(?:سلام|درود|خوبی|خوب هستی|وقت بخیر|نه|ببین|بگو|لطفا|می کنم|میگم|می گم|سوالم|سوال(?: ها|ا)?(?:ی)?|این|اون|نبود|منظورم|بود|که|راهنمای (?:سیمبا|سامانه|تقویم)(?: رو| را)? (?:نمیخوام|نمی خوام|نمی خواهم)|چند (?:ساعت|دقیقه|ثانیه)(?: ی)? (?:دیگه|دیگر) ساعت (?:میشه|می شه|می شود)(?= چند ))"
+    q=re.sub(r"^(?:"+filler+r" )+","",q)
+    unit=r"(ساعت|دقیقه|ثانیه)"
+    clock=r"(.+?)"
+    patterns=(
+      r"چند "+unit+r"(?: ی)? (?:دیگه|دیگر|بعد) (?:ساعت )?(?:میشه|می شه|می شود|بشه|شود|خواهد شد)(?: دارد)? (?:ساعت )?"+clock,
+      r"چند "+unit+r"(?: ی)? (?:دیگه|دیگر|بعد) ساعت "+clock+r"(?: میشه| می شه| می شود| بشه| شود| خواهد شد)?",
+      r"چند "+unit+r"(?: ی)? (?:دیگه |دیگر )?تا ساعت "+clock+_SUFFIX,
+    )
+    m=None
+    for pattern in patterns:
+        m=re.fullmatch(pattern,q)
+        if m:break
+    if m:unit_name,target=m[1],m[2]
+    else:
+        m=re.fullmatch(r"تا ساعت "+clock+r" چند "+unit+_SUFFIX,q)
+        if not m:return None
+        target,unit_name=m[1],m[2]
+    target=target.strip()
+    try:
+        h,minute,seconds,zone=read_clock(target)
+    except CalendarError:return None
+    if not re.search(r"[:]|\b(?:صبح|ظهر|عصر|شب|بعدازظهر)\b",target) and 1<=h<=12:
+        return "منظورتان ساعت "+fa(h)+" صبح یا عصر/شب است؟ ساعت را ۲۴ساعته هم می‌توانید بگویید."
+    return calculate("countdown",target="ساعت "+target,unit=_UNITS[unit_name],now=now)
+
 def answer(text,now=None):
     """Return a Persian read-only reply, or None for requests outside date questions."""
     if not isinstance(text,str) or not text.strip() or len(text)>MAX_TEXT:return None
     now=now_tehran(now);q=norm(text)
+    clock=clock_question(text,now)
+    if clock is not None:return clock
     q=re.sub(r"^(?:(?:سلام(?: وقت بخیر)?|درود|خسته نباشید|ببین|بگو|میخوام بدونم|می خواهم بدانم|لطفا|لطفاً) )+","",q)
     # Task/reminder/workflow commands are never captured by this read-only calculator.
     if re.search(r"\b(?:کار|کارها|وظیفه|تسک|پروژه|یادآوری|یادآور|یادم بنداز|یادم بینداز|ثبت کن|تعریف کن|ایجاد کن|بساز|حذف کن|انجام بده|شروع کن|ویرایش کن|تغییر بده|گزارش|فرمان|دستور|کد)\b",q):return None
