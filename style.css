@@ -1280,3 +1280,26 @@ body :is(button,input,textarea,select,summary,label,[role=button],[role=menuitem
  #view[data-page=team] .ux-team-manage svg{width:20px;height:20px}
  #view[data-page=chat] .ux-chat-notice-summary{min-height:44px;display:flex;align-items:center;gap:6px;cursor:pointer}
 }
+
+/* Project-first workbook navigation, shared UI tokens and visible mobile context. */
+#view .ux-wb-header{display:grid;gap:12px;padding:0 0 12px;border-bottom:1px solid var(--line);margin-block-end:12px;min-width:0}
+#view .ux-wb-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+#view .ux-wb-heading h1{margin:0;font-size:1.35rem}
+#view .ux-wb-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:760px;min-width:0}
+#view .ux-wb-controls.all{grid-template-columns:minmax(0,1fr)}
+#view .ux-wb-control{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:.81rem;color:var(--sub)}
+#view .ux-wb-control :is(select,.choose8){width:100%;min-width:0;min-height:44px}
+#view .ux-wb-control .choose8>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#view .ux-wb-breadcrumb{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;color:var(--sub);font-size:.84rem;line-height:1.5}
+#view .ux-wb-breadcrumb .ux-context-link{display:inline-flex;align-items:center;max-width:100%;min-height:32px;color:var(--accent);padding:3px 4px;white-space:normal;text-align:start}
+#view .ux-wb-breadcrumb :is(.ux-context-link span,strong,.ux-wb-project-label){overflow-wrap:anywhere;min-width:0;white-space:normal}
+#view .ux-wb-breadcrumb strong{color:var(--text,var(--ink));font-weight:650}
+@media(max-width:600px){
+ #view .ux-wb-header{gap:8px;margin-block-end:8px;padding-block-end:8px}
+ #view .ux-wb-controls{grid-template-columns:minmax(0,1fr);gap:8px}
+ #view .ux-wb-heading h1{font-size:1.17rem}
+ #view .ux-wb-breadcrumb{font-size:.82rem}
+ #view .ux-wb-breadcrumb .ux-context-link{min-height:40px}
+}
+
+#view .ux-wb-header>.seg{justify-self:start;max-width:100%;flex-wrap:wrap}

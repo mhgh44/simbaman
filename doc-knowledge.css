@@ -40,3 +40,29 @@
  .dk-document .native-doc-holder{padding-inline:8px}
  .dk-presence{min-height:0}
 }
+
+/* Explicit project context and a secondary grouped cross-project index. */
+#view .dk-scope-controls{display:grid;gap:7px;min-width:0}
+#view .dk-mode-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--tint)}
+#view .dk-mode-switch button{min-width:0;min-height:40px;padding:5px 3px;border:0;background:transparent;font-size:.8rem;white-space:normal;line-height:1.35}
+#view .dk-mode-switch button[aria-pressed=true]{color:var(--accent);background:var(--paper);font-weight:700;box-shadow:0 1px 3px #0001}
+#view .dk-scope-field{display:grid;gap:5px;min-width:0;font-size:.8rem;color:var(--sub)}
+#view .dk-scope-field .choose8,#view .dk-scope-field select{width:100%;min-width:0;min-height:40px}
+#view .dk-scope-hint{color:var(--sub);font-size:.77rem;line-height:1.5}
+#view .dk-project-group{padding-block-end:6px;border-block-end:1px solid var(--line)}
+#view .dk-project-group h3{display:flex;align-items:center;gap:7px;margin:0;padding:10px 8px 6px;font-size:.83rem;color:var(--sub);min-width:0}
+#view .dk-project-group h3>svg{width:16px;height:16px;flex:none;color:var(--accent)}
+#view .dk-project-group h3>span{min-width:0;overflow-wrap:anywhere;flex:1}
+#view .dk-project-group h3>small{font-size:.72rem;white-space:nowrap;flex:none}
+#view .dk-project-context{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--tint);margin-block-end:4px}
+#view .dk-project-context svg{width:17px;height:17px;flex:none;color:var(--accent)}
+#view .dk-project-context small{font-size:.76rem;color:var(--sub)}
+#view .dk-project-context strong{font-size:.85rem;line-height:1.5;overflow-wrap:anywhere;min-width:0}
+#view .dk-panel-head{padding:10px 12px;min-height:46px}
+#view .dk-panel-head .line button{min-width:36px;min-height:36px}
+#view .dk-version-list article{padding:10px;border-radius:10px;overflow-wrap:anywhere}
+#view .dk-version-list article .line{flex-wrap:wrap;gap:5px}
+@media(max-width:760px){#view .dk-mode-switch button{min-height:44px}#view .dk-project-context{padding:7px 9px}#view .dk-project-group h3{font-size:.86rem}#view .dk-panel-head .line button{min-width:44px;min-height:44px}}
+#view .dk-project-context .dk-project-link{display:flex;align-items:center;gap:6px;min-width:0;width:100%;border:0;background:transparent;padding:0;justify-content:flex-start;white-space:normal;text-align:start}
+#view .dk-project-context .dk-project-link>strong{flex:1}
+@media(max-width:820px){#view[data-page=docs]:has(.dk-workspace.dk-document-open:not(.dk-tree-open))>.ux-project-mobile{display:none!important}}

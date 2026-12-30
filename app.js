@@ -88,6 +88,43 @@ const allowed=k=>PAGES[k]&&(k!=='disk'||me.role==='owner')&&!(me.role==='guest'&
 const find=(d,k,id)=>d[k].find(x=>x.id===id),task=id=>find(db,'tasks',id)
 const project=id=>projects.find(p=>String(p.id)===String(id||'')),projectList=()=>[['','بدون پروژه'],...projects.map(p=>[p.id,p.title])]
 const projectMatch=(item,filter)=>!filter||String(item?.project||'-')===String(filter)
+// Workbook navigation is scoped independently of the workbook's own record views.
+const wbScopeOf=x=>String(x?.project||'-')
+const wbScopeKnown=id=>id==='-'||!!project(id)
+const wbScopeLabel=id=>id==='-'?'بدون پروژه':project(id)?.title||'پروژه در دسترس نیست'
+let wbScopeUid=null
+function wbRestoreScope(){
+ if(!me||wbScopeUid===me.id)return
+ wbScopeUid=me.id;S.sheetMode='project';S.sheetProject='';S.sheet=''
+ try{const v=JSON.parse(sessionStorage.getItem('simba-workbook-scope-'+me.id)||'null');if(v){S.sheetMode=v.mode==='all'?'all':'project';S.sheetProject=wbScopeKnown(String(v.project))?String(v.project):'';S.sheet=find(db,'sheets',v.sheet)?.id||''}}catch{}
+}
+function wbRememberScope(){
+ if(!me)return
+ try{sessionStorage.setItem('simba-workbook-scope-'+me.id,JSON.stringify({mode:S.sheetMode==='all'?'all':'project',project:S.sheetProject,sheet:S.sheet}))}catch{}
+}
+function wbNormalizeScope(){
+ wbRestoreScope();const current=find(db,'sheets',S.sheet)
+ if(S.sheetMode==='all'){S.sheetProject='';return}
+ {
+  S.sheetMode='project'
+  if(!wbScopeKnown(S.sheetProject))S.sheetProject=current&&wbScopeKnown(wbScopeOf(current))?wbScopeOf(current):db.sheets.map(wbScopeOf).find(id=>id!=='-'&&wbScopeKnown(id))||(db.sheets.some(x=>wbScopeOf(x)==='-')?'-':String(projects[0]?.id||'-'))
+ }
+}
+const wbVisibleSheets=()=>S.sheetMode==='all'?db.sheets:db.sheets.filter(x=>projectMatch(x,S.sheetProject))
+function wbSelectScope(id='-',selection=''){
+ S.sheetMode='project';S.sheetProject=wbScopeKnown(String(id))?String(id):'-';S.sheet=selection;S.record=null;S.cell=null;S.cq='';S.rows=200
+}
+function wbOpenSelection(x){
+ if(!x)return
+ const scope=wbScopeOf(x)
+ if(wbScopeKnown(scope))wbSelectScope(scope,x.id)
+ else{S.sheetMode='all';S.sheet=x.id;S.record=null;S.cell=null;S.cq='';S.rows=200}
+}
+function wbCanNavigate(){
+ if(page==='sheets'&&window.SimbaWorkbook?.active()){toast('پس از پایان ویرایش یا ذخیره کاربرگ، نما را تغییر دهید.',null,true);return false}
+ return true
+}
+
 const preferredProject=kind=>{const id=page==='project'?S.hubId:page===kind?({tasks:S.project,docs:S.docProject,sheets:S.sheetProject})[kind]:'';return project(id)?String(id):''}
 const projectFilterOptions=()=>[['','همهٔ پروژه‌ها'],['-','بدون پروژه'],...projects.map(p=>[p.id,p.title])]
 const projectContentFilter=(id,value)=>projects.length?'<div class="project-content-filter"><select id="'+esc(id)+'" aria-label="فیلتر پروژه">'+opts(projectFilterOptions(),value)+'</select></div>':''
@@ -274,10 +311,10 @@ async function load(){
  const deepMember=location.hash.match(/^#member=([a-zA-Z0-9_-]{1,64})$/);if(deepMember&&allowed('team')){const p=people.find(x=>String(x.id)===deepMember[1]);if(p){page='team';S.q=p.name||p.username||''}}
  const deepProject=location.hash.match(/^#project=([a-zA-Z0-9_-]{1,64})$/)
  if(deepProject){if(me.role!=='guest'&&project(deepProject[1])){page='project';S.hubId=String(deepProject[1]);S.hubMine=false}else{page=me.role==='guest'?'home':'projects';S.hubId='';history.replaceState(null,'','#'+page)}}
- const deepWorkbook=location.hash.match(/^#workbook=([a-zA-Z0-9_-]{1,64})(?:&row=([a-zA-Z0-9_-]{1,64}))?$/)
- if(deepWorkbook&&find(db,'sheets',deepWorkbook[1])){page='sheets';S.sheetProject='';S.sheet=deepWorkbook[1];S.record=deepWorkbook[2]||null}
+ wbRestoreScope();const deepWorkbook=location.hash.match(/^#workbook=([a-zA-Z0-9_-]{1,64})(?:&row=([a-zA-Z0-9_-]{1,64}))?$/)
+ if(deepWorkbook&&find(db,'sheets',deepWorkbook[1])){page='sheets';wbOpenSelection(find(db,'sheets',deepWorkbook[1]));S.record=deepWorkbook[2]||null}
  const deepDoc=location.hash.match(/^#document=([a-zA-Z0-9_-]{1,64})(?:&block=([a-zA-Z0-9_-]{1,64}))?$/)
- if(deepDoc&&find(db,'docs',deepDoc[1])){page='docs';S.docProject='';S.doc=deepDoc[1];DK.folder='';DK.pendingBlock=deepDoc[2]||''}
+ if(deepDoc&&find(db,'docs',deepDoc[1])){page='docs';DK.mode='project';S.docProject=dkScopeFor(find(db,'docs',deepDoc[1]));DK.lastProject=S.docProject;S.doc=deepDoc[1];DK.folder='';DK.pendingBlock=deepDoc[2]||''}
  const deepNotification=location.hash.match(/^#notification=([0-9]+)$/);if(deepNotification&&allowed('alerts'))page='alerts';
  const deepMeeting=location.hash.match(/^#meeting=([a-f0-9]{32}:\d{4}-\d{2}-\d{2})$/);if(deepMeeting&&allowed('calendar'))page='calendar';
  if(!allowed(page))page='home'
@@ -413,7 +450,7 @@ async function uxDocSaved(id){
    if(canonical)for(const n of tree.nodes||[]){if(n.id===id)n.title=canonical.title;for(const b of n.breadcrumb||[])if(b.id===id)b.title=canonical.title}
    toast('سند ذخیره شد؛ فهرست اسناد کامل به‌روزرسانی نشد.');
   }
-  refreshDocChrome();
+  refreshDocChrome();if(DK.panel==='versions')await dkLoadPanel('versions',true,true);
  }catch{if(me&&page==='docs'&&S.doc===id)toast('سند ذخیره شد؛ برای به‌روزرسانی نمایش صفحه را تازه کنید.')}
 }
 function render(force){
@@ -449,10 +486,9 @@ function render(force){
  if(page==='calendar')window.SimbaCalendar?.mount($('#calendar-holder'),{me,projects,people,tasks:db.tasks,docs:db.docs,reminders:feed.pending,write,api,toast,day:S.day,openTask:(id,d)=>id?openPeek(id):newTask(0,d),openReminder:(d)=>A.reminder(d),openReminderList:()=>go('alerts')});
  if(page==='tasks'){enhanceChoice8(v,'#project,#owner');window.SimbaTaskFilter?.mount($('#task-filter-holder'),{uid:me.id,base:{project:S.project,scope:S.quick,owner:S.owner,q:S.q},rev,view:S.view,tasks:db.tasks,api,toast,pickDate,open:openPeek,redraw:()=>render(true),refresh:async()=>{await pull();render(true)},setBase:(b,w)=>{S.project=b.project;S.quick=b.scope;S.owner=b.owner;S.q=b.q;if(window.SimbaTaskViews?.isView(w))S.view=w}});const h=$('#task-views-holder');if(h)window.SimbaTaskViews?.mount(h,{view:S.view,tasks:taskViewRows,allTasks:db.tasks,planData:me.role==='guest'?[]:undefined,project:S.project,user:me,people,projects,api,today:today(),rev,write,ownerOf,toast,legacy:true,serverFiltered:taskViewFilter.active,serverSort:k=>window.SimbaTaskFilter?.sort(k),serverOrder:taskViewFilter.sort,serverDirection:taskViewFilter.direction,refresh:async()=>{await pull();render(true)}})}
  if(page==='docs'){enhanceChoice8(v,'#docproject,#doc-project-filter,#dk-category');loadDocTree();dkPresence();if(DK.panel)dkLoadPanel(DK.panel)}
- if(page==='sheets')enhanceChoice8(v,'#sheet-project-filter');
+ if(page==='sheets')enhanceChoice8(v,'#sheet-project-filter,#sheet-workbook-select');
  if(page==='project'){loadProjectReminders(S.hubId);loadHubDocTree(S.hubId);const p=project(S.hubId);if(p)window.SimbaTaskPlanning?.mountProject($('#task-planning-project'),{project:p,me,people,tasks:db.tasks,docs:db.docs,sheets:db.sheets,pickDate,onChange:async()=>{await pull();render(true)}})}
- if(page==='sheets')requestAnimationFrame(keepSheetTabVisible);
- if(page==='sheets'&&$('#workbook-holder')&&window.SimbaWorkbook){window.SimbaWorkbook.mount($('#workbook-holder'),{sheetId:S.sheet,recordId:S.record,write,del,api,people,me,sheets:db.sheets,toast,refresh:async()=>{await pull()},contextHTML:projectContentFilter('sheet-project-filter',S.sheetProject),enhanceContext:h=>enhanceChoice8(h,'#sheet-project-filter')})}
+ if(page==='sheets'&&$('#workbook-holder')&&window.SimbaWorkbook){window.SimbaWorkbook.mount($('#workbook-holder'),{sheetId:S.sheet,recordId:S.record,write,del,api,people,me,sheets:db.sheets,toast,refresh:async()=>{await pull()}})}
  // Related information uses stable entity identifiers, independent of title/order.
  const relRef=page==='project'&&project(S.hubId)?{kind:'project',id:String(S.hubId)}:
   page==='docs'&&S.doc&&find(db,'docs',S.doc)?{kind:'document',id:String(S.doc)}:
@@ -474,15 +510,7 @@ function render(force){
  })
  S.just='';live(true);if(oldChat)restoreChat($('#history'),oldChat);drawPeek();paintNav();window.SimbaDecor3D?.mount(v,page);if(page==='docs'&&S.doc&&$('#native-doc-holder')){const nativeId=S.doc;window.SimbaNativeDocs?.mount($('#native-doc-holder'),{id:nativeId,editing:S.edit&&dkCanEdit(dkCurrent()),onRelationBlock:ref=>window.SimbaRelations?.open(ref,{user:me,api}),onSaved:()=>uxDocSaved(nativeId)});if(DK.pendingBlock){const block=DK.pendingBlock,id=S.doc;DK.pendingBlock='';dkFocusBlock(id,block)}}else window.SimbaNativeDocs?.detach()
 }
-function keepSheetTabVisible(){
- if(page!=='sheets')return
- const list=$('#view [role=tablist]'),tab=list?.querySelector('[role=tab][aria-selected=true]')
- if(!list||!tab)return
- const box=list.getBoundingClientRect(),r=tab.getBoundingClientRect()
- const dx=r.left<box.left?r.left-box.left-3:r.right>box.right?r.right-box.right+3:0
- if(dx)list.scrollBy({left:dx,behavior:'instant'})
-}
-addEventListener('resize',()=>{if(page==='sheets')requestAnimationFrame(keepSheetTabVisible)})
+
 document.addEventListener('focusout',()=>setTimeout(()=>later&&render(),0))
 function go(p,push=true){
  if(!me||!allowed(p))return
@@ -491,7 +519,7 @@ function go(p,push=true){
  if(push)try{history.pushState(null,'',p==='project'?'#project='+encodeURIComponent(S.hubId):'#'+p)}catch{}
  scrollTo(0,0);if(p==='project'){loadProjectReminders(S.hubId,true);loadHubDocTree(S.hubId,true)}if(p==='docs')loadDocTree(true,false).then(()=>{if(page==='docs'){if(window.SimbaNativeDocs?.active(S.doc))refreshDocChrome();else render(true)}});render(true)
 }
-addEventListener('popstate',()=>{const h=location.hash.slice(1);if(h.startsWith('join='))return login();if(me){const mt=h.match(/^meeting=([a-f0-9]{32}:\d{4}-\d{2}-\d{2})$/);if(mt&&allowed('calendar')){go('calendar',false);window.SimbaCalendar?.open(mt[1]);return}const nt=h.match(/^notification=([0-9]+)$/);if(nt&&allowed('alerts')){go('alerts',false);window.SimbaNotifications?.openEvent(nt[1]);return}const pid=h.match(/^project=([a-zA-Z0-9_-]{1,64})$/);if(pid){if(project(pid[1])&&me.role!=='guest')return openProject(pid[1],false);return go(allowed('projects')?'projects':'home',false)}const doc=h.match(/^document=([a-zA-Z0-9_-]{1,64})(?:&block=([a-zA-Z0-9_-]{1,64}))?$/);if(doc&&me.role!=='guest'&&(find(db,'docs',doc[1])||dkNode(doc[1])))return dkOpenNode(doc[1],doc[2]||'',false);const wb=h.match(/^workbook=([a-zA-Z0-9_-]{1,64})(?:&row=([a-zA-Z0-9_-]{1,64}))?$/);if(wb&&me.role!=='guest'&&find(db,'sheets',wb[1])){S.sheetProject='';S.sheet=wb[1];go('sheets',false);S.record=wb[2]||null;render(true);return}const member=h.match(/^member=([a-zA-Z0-9_-]{1,64})$/);if(member&&allowed('team')){const person=people.find(x=>String(x.id)===member[1]);if(person){go('team',false);S.q=person.name||person.username||'';render(true);return}}const t=h.match(/^task=([a-zA-Z0-9_-]{1,64})$/);if(t&&task(t[1])){go('tasks',false);openPeek(t[1]);return}if(S.peek&&h===page)return closePeek();go(PAGES[h]&&h!=='project'?h:'home',false)}})
+addEventListener('popstate',()=>{const h=location.hash.slice(1);if(h.startsWith('join='))return login();if(me){const mt=h.match(/^meeting=([a-f0-9]{32}:\d{4}-\d{2}-\d{2})$/);if(mt&&allowed('calendar')){go('calendar',false);window.SimbaCalendar?.open(mt[1]);return}const nt=h.match(/^notification=([0-9]+)$/);if(nt&&allowed('alerts')){go('alerts',false);window.SimbaNotifications?.openEvent(nt[1]);return}const pid=h.match(/^project=([a-zA-Z0-9_-]{1,64})$/);if(pid){if(project(pid[1])&&me.role!=='guest')return openProject(pid[1],false);return go(allowed('projects')?'projects':'home',false)}const doc=h.match(/^document=([a-zA-Z0-9_-]{1,64})(?:&block=([a-zA-Z0-9_-]{1,64}))?$/);if(doc&&me.role!=='guest'&&(find(db,'docs',doc[1])||dkNode(doc[1])))return dkOpenNode(doc[1],doc[2]||'',false);const wb=h.match(/^workbook=([a-zA-Z0-9_-]{1,64})(?:&row=([a-zA-Z0-9_-]{1,64}))?$/);if(wb&&me.role!=='guest'&&find(db,'sheets',wb[1])){wbOpenSelection(find(db,'sheets',wb[1]));go('sheets',false);S.record=wb[2]||null;render(true);return}const member=h.match(/^member=([a-zA-Z0-9_-]{1,64})$/);if(member&&allowed('team')){const person=people.find(x=>String(x.id)===member[1]);if(person){go('team',false);S.q=person.name||person.username||'';render(true);return}}const t=h.match(/^task=([a-zA-Z0-9_-]{1,64})$/);if(t&&task(t[1])){go('tasks',false);openPeek(t[1]);return}if(S.peek&&h===page)return closePeek();go(PAGES[h]&&h!=='project'?h:'home',false)}})
 
 /* ========== اجزای مشترک ========== */
 const head=(t,sub='',acts='')=>`<div class="head"><div><h1>${t}</h1>${sub?`<p>${sub}</p>`:''}</div><div class="line">${acts}</div></div>`
@@ -518,7 +546,15 @@ function week(act,sel){
 }
 
 /* ========== دانش سازمانی: درخت، ناوبری و عملیات اسناد ========== */
-const DK={cache:new Map(),tab:'all',category:'',folder:'',expanded:new Set(),panel:'',search:'',results:[],searching:false,searchError:'',seq:0,mobileTree:false,pendingBlock:'',presence:null,presenceKey:'',panelState:null,drag:null,mentions:new WeakMap(),mentionSeq:0}
+const DK={cache:new Map(),mode:'project',lastProject:'',tab:'all',category:'',folder:'',expanded:new Set(),panel:'',search:'',results:[],searching:false,searchError:'',seq:0,mobileTree:false,pendingBlock:'',presence:null,presenceKey:'',panelState:null,drag:null,mentions:new WeakMap(),mentionSeq:0}
+const dkScopeFor=n=>n?.project&&project(n.project)?String(n.project):'-'
+function dkEnsureScope(){
+ if(DK.mode==='all'){S.docProject='';return}
+ if(S.docProject==='-'||project(S.docProject))return
+ const selected=S.doc&&find(db,'docs',S.doc)
+ S.docProject=selected?dkScopeFor(selected):project(DK.lastProject)?String(DK.lastProject):String(projects.find(p=>db.docs.some(d=>String(d.project)===String(p.id)))?.id||projects[0]?.id||'-')
+ DK.lastProject=S.docProject
+}
 const dkKey=()=>String(me?.id??'')+':'+String(S.docProject||'')
 const dkTree=()=>DK.cache.get(dkKey())
 const dkNodes=()=>(dkTree()?.nodes||[]).filter(n=>!n.project||!!project(n.project))
@@ -531,17 +567,17 @@ const docTabs={all:'همه',favorite:'علاقه‌مندی‌ها',recent:'اخ
 const docSafeId=x=>/^[a-zA-Z0-9_-]{1,64}$/.test(String(x||''))
 const dkAction=async(op,body={})=>{const r=await api('/doc-tree-action',{op,...body});if(r?.error)throw Error(r.error);return r||{}}
 const dkProjectLabel=n=>n?.project?(project(n.project)?.title||'پروژه در دسترس نیست'):'بدون پروژه'
-function dkReset(){DK.cache.clear();DK.tab='all';DK.category='';DK.folder='';DK.expanded.clear();DK.panel='';DK.search='';DK.results=[];DK.searching=false;DK.searchError='';DK.seq++;DK.mobileTree=false;DK.pendingBlock='';DK.presence=null;DK.presenceKey='';DK.panelState=null;DK.drag=null}
+function dkReset(){DK.cache.clear();DK.mode='project';DK.lastProject='';S.docProject='';DK.tab='all';DK.category='';DK.folder='';DK.expanded.clear();DK.panel='';DK.search='';DK.results=[];DK.searching=false;DK.searchError='';DK.seq++;DK.mobileTree=false;DK.pendingBlock='';DK.presence=null;DK.presenceKey='';DK.panelState=null;DK.drag=null}
 async function loadDocTree(force=false,redraw=true){
  if(!me||me.role==='guest')return
- const uid=me.id,key=dkKey(),prior=DK.cache.get(key)
+ dkEnsureScope();const scope=S.docProject,uid=me.id,key=dkKey(),prior=DK.cache.get(key)
  if(prior?.loading){if(force){await prior.promise;return loadDocTree(true,redraw)}return prior.promise}
  if(prior&&!force)return prior
  const entry={nodes:prior?.nodes||[],templates:prior?.templates||[],categories:prior?.categories||[],loading:true,error:'',ready:!!prior?.ready};DK.cache.set(key,entry)
- const query=S.docProject?'?project='+encodeURIComponent(S.docProject==='-'?'':S.docProject):''
+ const query=scope?'?project='+encodeURIComponent(scope==='-'?'':scope):''
  entry.promise=(async()=>{try{
   const result=await api('/doc-tree'+query);if(result.error)throw Error(result.error);if(!Array.isArray(result.nodes))throw Error('پاسخ درخت اسناد معتبر نبود.')
-  entry.nodes=result.nodes.filter(n=>docSafeId(n.id)&&['document','folder'].includes(n.kind)&&projectMatch(n,S.docProject))
+  entry.nodes=result.nodes.filter(n=>docSafeId(n.id)&&['document','folder'].includes(n.kind)&&projectMatch(n,scope))
   entry.templates=Array.isArray(result.templates)?result.templates:[];entry.categories=Array.isArray(result.categories)?result.categories:[];entry.ready=true
  }catch(err){entry.error=err.message||'بارگذاری اسناد ناموفق بود.'}finally{entry.loading=false;if(redraw&&me?.id===uid&&page==='docs'&&dkKey()===key){if(window.SimbaNativeDocs?.active(S.doc)&&$('#native-doc-holder'))refreshDocChrome();else render(true)}}return entry})()
  return entry.promise
@@ -577,9 +613,28 @@ function dkTreeRow(n,list,depth=0,visited=new Set()){
  const sub=DK.tab==='all'&&!DK.category?'':dkProjectLabel(n)
  return `<li role="none"><div class="dk-tree-row ${selected?'dk-selected':''}" data-dk-node="${esc(id)}" draggable="${canDrag}" style="--dk-depth:${depth}"><button type="button" class="dk-tree-expand" data-act="dkexpand:${esc(id)}" aria-label="${expanded?'بستن':'باز کردن'} شاخه" ${branch?'':'disabled'} style="visibility:${branch?'visible':'hidden'}">${branch?(expanded?'▾':'◂'):''}</button><button type="button" role="treeitem" class="dk-tree-item" data-act="dknode:${esc(id)}" data-dk-treeitem aria-selected="${selected}" aria-level="${depth+1}" ${branch?'aria-expanded="'+expanded+'"':''} tabindex="${selected||id===String(list[0]?.id)?0:-1}" title="${esc(n.title)}">${icon(iconName)}<span><b dir="auto" class="dk-title">${esc(n.title)}</b>${sub?`<small>${esc(sub)}</small>`:''}</span>${n.favorite?'<span class="dk-star" aria-label="علاقه‌مندی">★</span>':''}</button>${ibtn('dkmenu:'+id,'عملیات '+n.title,'more','dk-node-menu')}</div>${branch&&expanded&&children.length?'<ul role="group">'+children.map(x=>dkTreeRow(x,list,depth+1,next)).join('')+'</ul>':''}</li>`
 }
+function dkModeControls(){
+ const current=DK.mode==='project',scope=current?S.docProject:DK.lastProject
+ return '<div class="dk-scope-controls" aria-label="نمای اسناد"><div class="dk-mode-switch" role="group" aria-label="نوع نمایش اسناد">'+btn('dkmode:project','پروژه‌محور','','line-btn','aria-pressed="'+current+'"')+btn('dkmode:all','همه اسناد','','line-btn','aria-pressed="'+(!current)+'"')+'</div>'+(current?'<label class="dk-scope-field"><span>پروژه</span><select id="doc-project-filter" aria-label="پروژه اسناد">'+opts([['-','بدون پروژه'],...projects.map(p=>[String(p.id),p.title])],scope)+'</select></label>':'<small class="dk-scope-hint">اسناد مجاز، دسته‌بندی‌شده براساس پروژه</small>')+'</div>'
+}
+function dkGroupedRoots(roots,list,flat){
+ if(DK.mode!=='all')return '<ul role="tree" aria-label="درخت اسناد">'+roots.map(n=>dkTreeRow(n,flat?[n]:list)).join('')+'</ul>'
+ const groups=new Map();for(const n of roots){const key=dkScopeFor(n);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(n)}
+ return [...groups].map(([key,nodes])=>'<section class="dk-project-group" data-dk-project-group="'+esc(key)+'"><h3>'+icon('folder')+'<span>'+esc(key==='-'?'بدون پروژه':project(key)?.title||'پروژه در دسترس نیست')+'</span><small>'+num(list.filter(n=>dkScopeFor(n)===key&&n.kind==='document').length)+' سند</small></h3><ul role="tree" aria-label="'+esc(key==='-'?'اسناد بدون پروژه':'اسناد '+(project(key)?.title||''))+'">'+nodes.map(n=>dkTreeRow(n,flat?[n]:list)).join('')+'</ul></section>').join('')
+}
+async function dkSwitchScope(mode,scope){
+ if(!['project','all'].includes(mode))return
+ if(mode==='project'){scope=scope==='-'||project(scope)?String(scope):DK.lastProject; if(scope!=='-'&&!project(scope))scope=String(projects.find(p=>db.docs.some(d=>String(d.project)===String(p.id)))?.id||projects[0]?.id||'-')}
+ if(DK.mode===mode&&(mode==='all'||String(S.docProject)===scope))return
+ if(!await dkFinishCurrent())return false
+ if(DK.mode==='project'&&S.docProject)DK.lastProject=S.docProject
+ DK.mode=mode;S.docProject=mode==='all'?'':scope;if(mode==='project')DK.lastProject=scope
+ const n=dkCurrent()||find(db,'docs',S.doc);if(mode==='project'&&(!n||!projectMatch(n,scope)))S.doc=''
+ S.edit=false;DK.folder='';DK.tab='all';DK.category='';DK.search='';DK.results=[];DK.searchError='';DK.searching=false;DK.seq++;DK.panel='';DK.panelState=null;DK.expanded.clear();DK.mobileTree=true;render(true);return true
+}
 function dkTreeHTML(){
  const state=dkTree(),cats=state?.categories||[],list=dkVisibleNodes(),query=DK.search.trim()
- const ctl=`<div class="dk-tree-toolbar"><div class="row"><strong>فضای دانش</strong><span class="line">${write?ibtn('docnew','سند جدید','plus'):''}${write?ibtn('dknewfolder','پوشه جدید','folder'):''}${ibtn('dktemplates','الگوها','table')}</span></div><div class="dk-search"><input type="search" id="dk-search" value="${esc(DK.search)}" placeholder="جست‌وجو در متن و بلوک‌ها…" aria-label="جست‌وجوی اسناد" autocomplete="off"></div>${projectContentFilter('doc-project-filter',S.docProject)}<div class="dk-tabs" role="tablist" aria-label="دسته اسناد">${Object.entries(docTabs).map(([k,t])=>tab8('dktab:'+k,t,DK.tab===k,'dk-tab-'+k,'dk-tree-list')).join('')}</div>${cats.length?`<label class="dk-category">دسته<select id="dk-category" aria-label="فیلتر دسته">${opts([['','همهٔ دسته‌ها'],...cats.map(x=>[x.title,x.title+' · '+num(x.count)])],DK.category)}</select></label>`:''}</div>`
+ const ctl=`<div class="dk-tree-toolbar"><div class="row"><strong>فضای دانش</strong><span class="line">${write?ibtn('docnew','سند جدید','plus'):''}${write?ibtn('dknewfolder','پوشه جدید','folder'):''}${ibtn('dktemplates','الگوها','table')}</span></div><div class="dk-search"><input type="search" id="dk-search" value="${esc(DK.search)}" placeholder="جست‌وجو در متن و بلوک‌ها…" aria-label="جست‌وجوی اسناد" autocomplete="off"></div>${dkModeControls()}<div class="dk-tabs" role="tablist" aria-label="دسته اسناد">${Object.entries(docTabs).map(([k,t])=>tab8('dktab:'+k,t,DK.tab===k,'dk-tab-'+k,'dk-tree-list')).join('')}</div>${cats.length?`<label class="dk-category">دسته<select id="dk-category" aria-label="فیلتر دسته">${opts([['','همهٔ دسته‌ها'],...cats.map(x=>[x.title,x.title+' · '+num(x.count)])],DK.category)}</select></label>`:''}</div>`
  if(query){
   const found=DK.results.filter(x=>docSafeId(x.doc)&&(!S.docProject||projectMatch(x,S.docProject)))
   return ctl+`<div id="dk-tree-list" class="dk-search-results" role="tabpanel" aria-labelledby="dk-tab-${esc(DK.tab)}"><small>${DK.searching?'در حال جست‌وجو…':num(found.length)+' نتیجه'}</small>${DK.searchError?`<p class="danger">${esc(DK.searchError)}</p>`:''}${found.map((r,i)=>`<button type="button" class="dk-search-hit" data-act="dkhit:${DK.results.indexOf(r)}"><strong>${esc(r.title)}</strong><small dir="auto">${esc(r.snippet||'')}</small><span class="muted">${esc(dkProjectLabel(r))}</span></button>`).join('')||(!DK.searching&&!DK.searchError?'<p class="muted">نتیجه‌ای یافت نشد.</p>':'')}</div>`
@@ -588,22 +643,23 @@ function dkTreeHTML(){
  if(state?.error&&!state.ready)return ctl+`<div class="dk-loading"><p class="danger">${esc(state.error)}</p>${btn('dkretry','تلاش دوباره','refresh','line-btn')}</div>`
  const flat=DK.tab!=='all'||!!DK.category
  const roots=flat?list:list.filter(n=>!n.parent||!list.some(x=>x.id===n.parent)).sort((a,b)=>String(a.project||'').localeCompare(String(b.project||''))||Number(a.position||0)-Number(b.position||0))
- return ctl+`<div id="dk-tree-list" class="dk-tree-list" role="tabpanel" aria-labelledby="dk-tab-${esc(DK.tab)}">${state?.error?`<p class="danger">${esc(state.error)} ${btn('dkretry','تلاش دوباره','refresh')}</p>`:''}<ul role="tree" aria-label="درخت اسناد">${roots.map(n=>dkTreeRow(n,flat?[n]:list)).join('')}</ul>${!roots.length?'<p class="muted dk-loading">موردی در این نما وجود ندارد.</p>':''}</div>`
+ return ctl+`<div id="dk-tree-list" class="dk-tree-list" role="tabpanel" aria-labelledby="dk-tab-${esc(DK.tab)}">${state?.error?`<p class="danger">${esc(state.error)} ${btn('dkretry','تلاش دوباره','refresh')}</p>`:''}${dkGroupedRoots(roots,list,flat)}${!roots.length?'<p class="muted dk-loading">موردی در این نما وجود ندارد.</p>':''}</div>`
 }
+function dkProjectContext(n){const pid=dkScopeFor(n),name=dkProjectLabel(n),label='<small>پروژه</small><strong dir="auto">'+esc(name)+'</strong>';return '<div class="dk-project-context" data-dk-project="'+esc(pid)+'">'+(pid==='-'?icon('folder')+label:btn('scope:'+pid,label,'folder','dk-project-link','aria-label="'+esc('باز کردن پروژه '+name)+'"'))+'</div>'}
 function dkBreadcrumb(n){
- const list=dkAncestors(n);return `<nav class="dk-breadcrumb" aria-label="مسیر سند"><span>${esc(dkProjectLabel(n))}</span>${list.map((x,i)=>`<span class="dk-bc-sep" aria-hidden="true">/</span>${i===list.length-1?`<strong dir="auto">${esc(x.title)}</strong>`:btn('dknode:'+x.id,esc(x.title),'','dk-crumb')}`).join('')}</nav>`
+ const list=dkAncestors(n);if(list.length<2)return '';return `<nav class="dk-breadcrumb" aria-label="مسیر سند">${list.map((x,i)=>`${i?'<span class="dk-bc-sep" aria-hidden="true">/</span>':''}${i===list.length-1?`<strong dir="auto">${esc(x.title)}</strong>`:btn('dknode:'+x.id,esc(x.title),'','dk-crumb')}`).join('')}</nav>`
 }
 function dkFolderHTML(n){
  const children=dkNodes().filter(x=>String(x.parent||'')===String(n?.id||'')&&dkActive(x)).sort((a,b)=>Number(a.position||0)-Number(b.position||0))
- return `<article class="dk-folder"><div class="row">${dkBreadcrumb(n)}${n.editable?ibtn('dkmenu:'+n.id,'عملیات پوشه','more'):''}</div><h1>${icon('folder')} ${esc(n.title)}</h1><p class="muted">${num(children.length)} سند یا پوشه</p><div class="line">${dkCanEdit(n)?btn('docnew','سند جدید','plus','primary')+btn('dknewfolder','پوشه جدید','folder','line-btn'):''}</div><div class="dk-folder-items">${children.map(x=>btn('dknode:'+x.id,esc(x.title),x.kind==='folder'?'folder':'doc','dk-folder-item line-btn')).join('')||'<p class="muted">این پوشه خالی است.</p>'}</div></article>`
+ return `<article class="dk-folder">${dkProjectContext(n)}<div class="row">${dkBreadcrumb(n)}${n.editable?ibtn('dkmenu:'+n.id,'عملیات پوشه','more'):''}</div><h1>${icon('folder')} ${esc(n.title)}</h1><p class="muted">${num(children.length)} سند یا پوشه</p><div class="line">${dkCanEdit(n)?btn('docnew','سند جدید','plus','primary')+btn('dknewfolder','پوشه جدید','folder','line-btn'):''}</div><div class="dk-folder-items">${children.map(x=>btn('dknode:'+x.id,esc(x.title),x.kind==='folder'?'folder':'doc','dk-folder-item line-btn')).join('')||'<p class="muted">این پوشه خالی است.</p>'}</div></article>`
 }
 function dkDocHTML(n){
  const editable=dkCanEdit(n),archived=n.status!=='active',title=n.title||'سند بدون عنوان'
  if(!editable)S.edit=false
- return `<article class="doc native-document dk-document"><div class="dk-doc-top"><div class="row">${dkBreadcrumb(n)}<div class="line dk-doc-actions">${btn('dkpanel:comments','نظرات','chat','line-btn dk-desktop-comment')}${manage?btn('dkpanel:versions','نسخه‌ها','clock','line-btn dk-desktop-version'):''}${ibtn('dkdocactions','عملیات سند','more')}</div></div><div class="row doc-native-head">${S.edit&&editable?`<input class="title" id="native-doc-title" disabled aria-describedby="ux-native-doc-status" aria-label="عنوان سند" maxlength="300" value="${esc(title)}">`:`<h1 dir="auto">${esc(title)}</h1>`}<span class="line">${editable?btn('docedit',S.edit?'پایان ویرایش':'ویرایش',S.edit?'check':'pencil','primary'):''}${archived&&n.can_archive&&n.own_status!=='active'?btn('dkrestore:'+n.id,'بازیابی','undo','line-btn'):''}</span></div><div id="dk-presence" class="dk-presence" aria-live="polite">${dkPresenceHTML()}</div>${archived?`<p class="dk-notice">${n.status==='trash'?'این سند در زباله‌دان است.':'این سند بایگانی شده است.'} فقط خواندنی.</p>`:''}</div><div id="native-doc-holder" class="native-doc-holder" aria-live="off"><p class="muted">در حال بارگذاری سند…</p></div><div id="ux-native-doc-status" class="native-doc-status" role="status" aria-live="polite">${S.edit&&editable?'در حال آماده‌سازی ویرایشگر…':''}</div>${linked('doc',n.id)}</article>`
+ return `<article class="doc native-document dk-document"><div class="dk-doc-top">${dkProjectContext(n)}<div class="row">${dkBreadcrumb(n)}<div class="line dk-doc-actions">${btn('dkpanel:comments','نظرات','chat','line-btn dk-desktop-comment')}${manage?btn('dkpanel:versions','نسخه‌ها','clock','line-btn dk-desktop-version'):''}${ibtn('dkdocactions','عملیات سند','more')}</div></div><div class="row doc-native-head">${S.edit&&editable?`<input class="title" id="native-doc-title" disabled aria-describedby="ux-native-doc-status" aria-label="عنوان سند" maxlength="300" value="${esc(title)}">`:`<h1 dir="auto">${esc(title)}</h1>`}<span class="line">${editable?btn('docedit',S.edit?'پایان ویرایش':'ویرایش',S.edit?'check':'pencil','primary'):''}${archived&&n.can_archive&&n.own_status!=='active'?btn('dkrestore:'+n.id,'بازیابی','undo','line-btn'):''}</span></div><div id="dk-presence" class="dk-presence" aria-live="polite">${dkPresenceHTML()}</div>${archived?`<p class="dk-notice">${n.status==='trash'?'این سند در زباله‌دان است.':'این سند بایگانی شده است.'} فقط خواندنی.</p>`:''}</div><div id="native-doc-holder" class="native-doc-holder" aria-live="off"><p class="muted">در حال بارگذاری سند…</p></div><div id="ux-native-doc-status" class="native-doc-status" role="status" aria-live="polite">${S.edit&&editable?'در حال آماده‌سازی ویرایشگر…':''}</div>${linked('doc',n.id)}</article>`
 }
 function dkView(){
- const state=dkTree();let n=dkCurrent(),folder=dkFolder()
+ dkEnsureScope();const state=dkTree();let n=dkCurrent(),folder=dkFolder()
  if(state?.ready){
   if(S.doc&&!n){S.doc='';S.edit=false}
   if(!n&&!folder&&!S.doc){n=dkNodes().find(x=>x.kind==='document'&&dkActive(x));if(n)S.doc=n.id}
@@ -638,7 +694,7 @@ async function dkOpenNode(id,block='',push=true){
  }
  if(S.doc===id&&page==='docs'&&block&&window.SimbaNativeDocs?.active(id)){if(push)dkPushDocument(id,block);dkFocusBlock(id,block);return}
  if(!await dkFinishCurrent())return
- if(S.docProject&&!projectMatch(n,S.docProject))S.docProject=''
+ if(DK.mode==='project'&&!projectMatch(n,S.docProject)){S.docProject=dkScopeFor(n);DK.lastProject=S.docProject;DK.search='';DK.results=[];DK.seq++}
  S.doc=id;S.edit=false;DK.folder='';DK.panel='';DK.panelState=null;DK.mobileTree=false;DK.pendingBlock=docSafeId(block)?block:''
  dkOpenAncestors(n);if(page!=='docs')go('docs',false);else render(true)
  if(push)dkPushDocument(id,docSafeId(block)?block:'')
@@ -647,18 +703,25 @@ async function dkOpenNode(id,block='',push=true){
 let dkSearchTimer
 function dkSearch(q){
  DK.search=String(q).slice(0,200);const n=++DK.seq;clearTimeout(dkSearchTimer);DK.results=[];DK.searchError='';DK.searching=!!DK.search.trim();refreshDocChrome();if(!DK.search.trim())return
- const uid=me?.id,val=DK.search.trim();dkSearchTimer=setTimeout(async()=>{try{const r=await api('/doc-search',{q:val});if(r.error)throw Error(r.error);if(n!==DK.seq||me?.id!==uid||page!=='docs')return;DK.results=Array.isArray(r.results)?r.results:[]}catch(e){if(n===DK.seq)DK.searchError=e.message||'جست‌وجو انجام نشد.'}finally{if(n===DK.seq&&page==='docs'){DK.searching=false;refreshDocChrome()}}},250)
+ const uid=me?.id,key=dkKey(),scope=S.docProject,val=DK.search.trim();dkSearchTimer=setTimeout(async()=>{try{const r=await api('/doc-search',{q:val,...(scope?{project:scope==='-'?'':scope}:{})});if(r.error)throw Error(r.error);if(n!==DK.seq||me?.id!==uid||page!=='docs'||dkKey()!==key)return;DK.results=Array.isArray(r.results)?r.results:[]}catch(e){if(n===DK.seq)DK.searchError=e.message||'جست‌وجو انجام نشد.'}finally{if(n===DK.seq&&page==='docs'){DK.searching=false;refreshDocChrome()}}},250)
 }
 function dkContext(){
  if(page==='project')return {project:preferredProject('docs'),parent:null}
- const n=dkCurrent()||dkFolder(),pid=n?.project?String(n.project):preferredProject('docs'),parent=n?.kind==='folder'?n.id:n?.parent||null
- return {project:pid||'',parent:parent||null}
+ const folder=dkFolder();if(folder?.kind==='folder')return {project:String(folder.project||''),parent:folder.id}
+ if(DK.mode==='all')return {project:'',parent:null}
+ const n=dkCurrent(),pid=S.docProject==='-'?'':preferredProject('docs'),parent=n&&projectMatch(n,S.docProject)?n.parent||null:null
+ return {project:pid||'',parent}
+}
+function dkProjectChoices(){return '<label>پروژه<select name="project" required>'+opts([['','انتخاب پروژه'],['-','بدون پروژه'],...projects.map(p=>[String(p.id),p.title])],'')+'</select></label>'}
+function dkNewDocument(){
+ const ctx=dkContext();if(page==='docs'&&DK.mode==='all'&&!ctx.parent){pop('سند جدید',form('dknewdoc',field('عنوان سند','title','','required maxlength="300" autofocus')+dkProjectChoices(),'ساخت سند'));return}
+ return dkCreateDocument()
 }
 async function dkCreateDocument(title='سند بدون عنوان',template='',ctx=dkContext()){
  if(!write||!await dkFinishCurrent())return
  const inHub=page==='project',r=await dkAction('document_create',{title,project:ctx.project,parent:ctx.parent,...(template?{template}:{})}),id=String(r.id||r.node?.id||'')
  if(!docSafeId(id))throw Error('شناسه سند جدید معتبر نیست.')
- await pull();if(inHub)S.docProject=ctx.project||'-'
+ await pull();if(inHub||DK.mode==='project'){DK.mode='project';S.docProject=ctx.project||'-';DK.lastProject=S.docProject}
  S.doc=id;DK.folder='';DK.panel='';DK.panelState=null;DK.tab='all';DK.search='';DK.mobileTree=false;S.edit=false
  if(page!=='docs')go('docs',false)
  if(ctx.parent)DK.expanded.add(String(ctx.parent))
@@ -674,7 +737,7 @@ function dkNodeMenu(id){
  const active=dkActive(n),items=`<div class="dk-menu">${btn('dkfavorite:'+id,n.favorite?'حذف از علاقه‌مندی':'افزودن به علاقه‌مندی','','line-btn')}${active&&n.editable?btn('dkrename:'+id,'تغییر نام','pencil','line-btn')+btn('dkmove:'+id,'انتقال به پوشه','folder','line-btn')+btn('dkreorder:'+id+':up','انتقال به بالا','up','line-btn')+btn('dkreorder:'+id+':down','انتقال به پایین','down','line-btn')+btn('dkcategory:'+id,'دسته‌بندی','','line-btn'):''}${n.can_archive?(active?btn('dkarchive:'+id,'بایگانی','','line-btn')+btn('dktrash:'+id,'انتقال به زباله‌دان','trash','danger'):n.own_status!=='active'?btn('dkrestore:'+id,'بازیابی','up','line-btn'):'') :''}</div>`
  pop(esc(n.title),items);modal.classList.add('dk-menu-dialog')
 }
-function dkFolderForm(){if(!write)return;const ctx=dkContext();pop('پوشه جدید',form('dkfolder',field('نام پوشه','title','','required maxlength="300" autofocus')+(ctx.parent?'<input type="hidden" name="project" value="'+esc(ctx.project)+'"><input type="hidden" name="parent" value="'+esc(ctx.parent)+'">':picks('project','پروژه',projectList(),ctx.project)),'ساخت پوشه'))}
+function dkFolderForm(){if(!write)return;const ctx=dkContext();pop('پوشه جدید',form('dkfolder',field('نام پوشه','title','','required maxlength="300" autofocus')+(ctx.parent?'<input type="hidden" name="project" value="'+esc(ctx.project)+'"><input type="hidden" name="parent" value="'+esc(ctx.parent)+'">':(page==='docs'&&DK.mode==='all'?dkProjectChoices():picks('project','پروژه',projectList(),ctx.project))),'ساخت پوشه'))}
 function dkRenameForm(id){const n=dkNode(id);if(!dkCanEdit(n))return;pop('تغییر نام',form('dkrename','<input type="hidden" name="id" value="'+esc(id)+'">'+field('عنوان','title',n.title,'required maxlength="300" autofocus'),'ذخیره'))}
 function dkCategoryForm(id){const n=dkNode(id);if(!dkCanEdit(n))return;pop('دسته‌بندی',form('dkcategory','<input type="hidden" name="id" value="'+esc(id)+'">'+field('دسته','category',n.category||'','maxlength="100" list="dk-cat-options"')+'<datalist id="dk-cat-options">'+(dkTree()?.categories||[]).map(x=>'<option value="'+esc(x.title)+'">').join('')+'</datalist>','ذخیره'))}
 function dkMoveForm(id){
@@ -710,7 +773,7 @@ function dkTemplates(){
 async function dkTemplatePreview(id){
  const t=await dkAction('template_get',{id}),blocks=t.blocks||t.template?.blocks||[],title=t.title||t.template?.title||'الگو',desc=t.description||t.template?.description||''
  const preview=Array.isArray(blocks)?blocks.slice(0,12).map(b=>`<p dir="auto">${esc(String(b?.data?.text||b?.data?.caption||b?.type||'بلوک').replace(/<[^>]*>/g,' ').slice(0,250))}</p>`).join(''):''
- pop('پیش‌نمایش '+esc(title),`<p class="muted">${esc(desc)}</p><div class="dk-template-preview">${preview}</div>${write?form('dktemplatecreate','<input type="hidden" name="template" value="'+esc(id)+'">'+field('عنوان سند جدید','title',title,'required maxlength="300"'),'ساخت سند از الگو'):''}`)
+ pop('پیش‌نمایش '+esc(title),`<p class="muted">${esc(desc)}</p><div class="dk-template-preview">${preview}</div>${write?form('dktemplatecreate','<input type="hidden" name="template" value="'+esc(id)+'">'+field('عنوان سند جدید','title',title,'required maxlength="300"')+(page==='docs'&&DK.mode==='all'&&!dkContext().parent?dkProjectChoices():''),'ساخت سند از الگو'):''}`)
 }
 let dkTemplateDraft=null
 async function dkSaveTemplate(){
@@ -747,24 +810,37 @@ function dkPanelRefresh(force=false){
  const el=$('#dk-panel-holder');if(!el||page!=='docs'||!dkCurrent())return
  const old=$('#dk-comment-form',el),input=old?.querySelector('[name=text]'),draft=old?.dataset.doc===String(S.doc)?input?.value||'':'',mentions=old&&old.dataset.doc===String(S.doc)?DK.mentions.get(old):null,focus=input===document.activeElement,pos=focus?[input.selectionStart,input.selectionEnd]:null
  if(!force&&el.contains(document.activeElement)&&document.activeElement?.matches('input,textarea,select'))return
+ const compare=DK.panel==='versions'?Object.fromEntries([...el.querySelectorAll('#dkcompare select')].map(x=>[x.name,x.value])):{},bodyScroll=el.querySelector('.dk-panel-body')?.scrollTop||0;
  el.innerHTML=dkPanelHTML();el.hidden=!DK.panel
+ if(DK.panel==='versions'){for(const x of el.querySelectorAll('#dkcompare select'))if(compare[x.name]&&[...x.options].some(o=>o.value===compare[x.name]))x.value=compare[x.name];const body=el.querySelector('.dk-panel-body');if(body)body.scrollTop=bodyScroll}
  const f=$('#dk-comment-form',el);if(f&&draft){const t=$('[name=text]',f);t.value=draft;if(mentions)DK.mentions.set(f,mentions);if(focus){t.focus({preventScroll:true});try{t.setSelectionRange(...pos)}catch{}}}
 }
-async function dkLoadPanel(kind=DK.panel,force=false){
- if(!S.doc||!dkCurrent()||!dkPanelTitles[kind]||(kind==='versions'&&!manage))return
- const id=S.doc,uid=me.id,key=id+':'+kind,prior=DK.panelState
+async function dkLoadPanel(kind=DK.panel,force=false,background=false){
+ if(!me||page!=='docs'||DK.panel!==kind||!S.doc||!dkCurrent()||!dkPanelTitles[kind]||(kind==='versions'&&!manage))return
+ const id=S.doc,uid=me.id,key=uid+':'+id+':'+kind,prior=DK.panelState
+ if(prior?.key===key&&prior.loading){if(force)prior.again=true;return prior.promise}
  if(!force&&prior?.key===key)return
- const state={key,kind,doc:id,loading:true,data:prior?.key===key?prior.data:null,error:''};DK.panelState=state;refreshDocChrome();dkPanelRefresh(true)
+ const same=prior?.key===key,prevData=same?prior.data:null,prevError=same?prior.error:'',state={key,kind,doc:id,loading:true,data:prevData,error:prevError,checkedAt:same?prior.checkedAt||0:0,again:false};DK.panelState=state
+ const valid=()=>DK.panelState===state&&me?.id===uid&&S.doc===id&&page==='docs'&&DK.panel===kind
+ if(!prevData&&!background){refreshDocChrome();dkPanelRefresh(true)}
  const path={comments:'/doc-comments',versions:'/doc-versions',storage:'/doc-storage'}[kind]
- try{const result=await api(path+'?id='+encodeURIComponent(id));if(result.error)throw Error(result.error);state.data=result}catch(err){state.error=err.message||'دریافت اطلاعات ناموفق بود.'}
- finally{state.loading=false;if(DK.panelState===state&&me?.id===uid&&S.doc===id&&page==='docs'){dkPanelRefresh(true)}}
+ state.promise=(async()=>{try{const result=await api(path+'?id='+encodeURIComponent(id));if(result.error)throw Error(result.error);if(!valid())return;state.data=result;state.error=''}catch(err){if(!valid())return;state.error=err.message||'دریافت اطلاعات ناموفق بود.'}
+ finally{state.loading=false;state.checkedAt=Date.now();if(valid()){const changed=!prevData||prevError!==state.error||JSON.stringify(prevData)!==JSON.stringify(state.data);if(changed)dkPanelRefresh(true);if(state.again)dkLoadPanel(kind,true,true)}}})();return state.promise
 }
-function dkOpenPanel(kind){if(!dkCurrent()||!dkPanelTitles[kind]||kind==='versions'&&!manage)return;if(DK.panel===kind){DK.panel='';refreshDocChrome();return}if(kind==='comments'){dkAnchor=DK.capturedAnchor||dkReadAnchor();DK.capturedAnchor=null}DK.panel=kind;DK.panelState=null;refreshDocChrome();dkLoadPanel(kind,true)}
+function dkRefreshVersions(minAge=12000){
+ if(document.hidden||page!=='docs'||DK.panel!=='versions'||!manage||!me||!dkCurrent())return
+ if(DK.panelState?.loading||Date.now()-(DK.panelState?.checkedAt||0)<minAge)return
+ dkLoadPanel('versions',true,true)
+}
+setInterval(()=>dkRefreshVersions(),20000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)dkRefreshVersions(3000)})
+window.addEventListener('focus',()=>dkRefreshVersions(3000))
+function dkOpenPanel(kind){if(!dkCurrent()||!dkPanelTitles[kind]||kind==='versions'&&!manage)return;if(DK.panel===kind){DK.panel='';DK.panelState=null;refreshDocChrome();return}if(kind==='comments'){dkAnchor=DK.capturedAnchor||dkReadAnchor();DK.capturedAnchor=null}DK.panel=kind;DK.panelState=null;refreshDocChrome();if(matchMedia('(max-width:1180px)').matches)$('#dk-panel-holder')?.scrollIntoView({block:'nearest'});dkLoadPanel(kind,true)}
 function dkPanelHTML(){
  const title=dkPanelTitles[DK.panel]||'جزئیات',state=DK.panelState
  if(!DK.panel)return ''
- const content=!state||state.loading&&!state.data?'<p class="dk-loading muted">در حال بارگذاری…</p>':state.error?`<p class="danger">${esc(state.error)}</p>${btn('dkpanelrefresh','تلاش دوباره','refresh','line-btn')}`:DK.panel==='comments'?dkCommentsHTML(state.data||{}):DK.panel==='versions'?dkVersionsHTML(state.data||{}):dkStorageHTML(state.data||{})
- return `<header class="dk-panel-head"><h2>${title}</h2><span class="line">${ibtn('dkpanelrefresh','تازه‌سازی','refresh')}${ibtn('dkpanelclose','بستن پنل','x')}</span></header><div class="dk-panel-body">${content}</div>`
+ const content=!state||state.loading&&!state.data?'<p class="dk-loading muted">در حال بارگذاری…</p>':state.error?`<p class="danger" role="alert">${esc(state.error)}</p>${btn('dkpanelrefresh','تلاش دوباره','refresh','line-btn')}${DK.panel==='versions'&&state.data?dkVersionsHTML(state.data):''}`:DK.panel==='comments'?dkCommentsHTML(state.data||{}):DK.panel==='versions'?dkVersionsHTML(state.data||{}):dkStorageHTML(state.data||{})
+ return `<header class="dk-panel-head"><h2>${title}</h2><span class="line">${DK.panel==='versions'?'':ibtn('dkpanelrefresh','تازه‌سازی','refresh')}${ibtn('dkpanelclose','بستن پنل','x')}</span></header><div class="dk-panel-body">${content}</div>`
 }
 const dkSafeHref=href=>/^\/?#(?:document=[a-zA-Z0-9_-]{1,64}(?:&block=[a-zA-Z0-9_-]{1,64})?|task=[a-zA-Z0-9_-]{1,64}|workbook=[a-zA-Z0-9_-]{1,64}(?:&row=[a-zA-Z0-9_-]{1,64})?|project=[a-zA-Z0-9_-]{1,64}|member=[a-zA-Z0-9_-]{1,64})$/.test(String(href||''))?String(href):''
 function dkStamp(value){if(value==null||value==='')return '—';try{let time;if(typeof value==='number'||/^\d+$/.test(String(value)))time=new Date(Number(value)*(Number(value)<1e11?1000:1));else time=new Date(String(value));if(!Number.isFinite(time.getTime()))return '—';return new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'}).format(time)}catch{return '—'}}
@@ -832,7 +908,7 @@ async function dkImportForm(replace=false){
  if(!write||replace&&!dkCanEdit(dkCurrent()))return
  if(replace&&!await dkFinishCurrent())return
  DK.importContext={doc:replace?S.doc:'',project:replace?dkCurrent()?.project||'':dkContext().project};dkImportDraft=null
- pop(replace?'ورود JSON و جایگزینی سند':'ورود سند JSON',form('dkimport',`<p class="muted">${replace?'پیش‌نمایش را بررسی کنید؛ جایگزینی فقط بعد از تأیید شما انجام می‌شود.':'فایل خروجی JSON سیمبا را انتخاب کنید. سند جدید در پروژه انتخابی ساخته می‌شود.'}</p><label>فایل سند<input type="file" name="file" accept=".json,application/json" required></label>${replace?'':picks('project','پروژه',projectList(),DK.importContext.project)}<div id="dk-import-preview"></div>`,'پیش‌نمایش'))
+ pop(replace?'ورود JSON و جایگزینی سند':'ورود سند JSON',form('dkimport',`<p class="muted">${replace?'پیش‌نمایش را بررسی کنید؛ جایگزینی فقط بعد از تأیید شما انجام می‌شود.':'فایل خروجی JSON سیمبا را انتخاب کنید. سند جدید در پروژه انتخابی ساخته می‌شود.'}</p><label>فایل سند<input type="file" name="file" accept=".json,application/json" required></label>${replace?'':page==='docs'&&DK.mode==='all'&&!dkContext().parent?dkProjectChoices():picks('project','پروژه',projectList(),DK.importContext.project)}<div id="dk-import-preview"></div>`,'پیش‌نمایش'))
 }
 function dkImportPreviewHTML(r){
  const errors=r.errors||r.validation_errors||[],warnings=r.warnings||r.compatibility_warnings||[],total=r.totals||{},summary=Object.entries(total).filter(([,v])=>typeof v==='number').map(([k,v])=>`<p>${esc(({blocks:'بلوک‌ها',attachments:'پیوست‌ها',bytes:'حجم بایت',rows:'ردیف‌ها'})[k]||k)}: ${num(v)}</p>`).join('')
@@ -841,7 +917,7 @@ function dkImportPreviewHTML(r){
 async function dkImport(d,f){
  const file=f.elements.file.files[0],ctx=DK.importContext;if(!file||!ctx)throw Error('فایل JSON را انتخاب کنید.')
  if(file.size>8*1024*1024)throw Error('حداکثر حجم فایل ورودی ۸ مگابایت است.')
- const projectId=ctx.doc?ctx.project:d.project||'',sig=[file.name,file.size,file.lastModified,ctx.doc,projectId].join('|')
+ const projectId=ctx.doc?ctx.project:d.project==='-'?'':d.project||'',sig=[file.name,file.size,file.lastModified,ctx.doc,projectId].join('|')
  if(!dkImportDraft||dkImportDraft.sig!==sig){
   let data;try{data=JSON.parse(await file.text())}catch{throw Error('فایل JSON معتبر نیست.')}
   if(data?.format!=='simba.document'||data.version!==1)throw Error('فایل باید خروجی JSON نسخه ۱ سیمبا باشد.')
@@ -991,14 +1067,25 @@ project(){
 },
 calendar(){return '<div id="calendar-holder"></div>'},
 sheets(){
- const visible=db.sheets.filter(x=>projectMatch(x,S.sheetProject)),s=visible.find(x=>x.id===S.sheet)||visible[0],projectLabel=x=>x.project?(project(x.project)?.title?'پروژه: '+project(x.project).title:'پروژه: در دسترس نیست'):'بدون پروژه';S.sheet=s?.id||''
- const filter=projectContentFilter('sheet-project-filter',S.sheetProject),bar=filter?'<div class="bar project-content-bar">'+filter+'</div>':'',tabs=`<div class="tabs" role="tablist" aria-label="کاربرگ‌ها">${visible.map(x=>tab8('sheet:'+x.id,esc(x.title),x===s,'sheet-tab-'+x.id,'workbook-holder',projectLabel(x))).join('')}</div>`
- if(!s)return head('کاربرگ‌ها','',write?btn('sheetnew','کاربرگ جدید','plus','primary'):'')+bar+empty(db.sheets.length?'کاربرگی با این فیلتر پیدا نشد.':'هنوز کاربرگی ندارید.')
- const projectLink=s.project&&project(s.project)?btn('scope:'+s.project,esc(project(s.project).title),'folder','ux-context-link','aria-label="'+esc('باز کردن پروژه '+project(s.project).title)+'"'): '<small>بدون پروژه</small>';
- return '<header class="ux-sheet-header"><div class="ux-sheet-title"><h1 class="sr">کاربرگ‌ها</h1>'+tabs+'</div><div class="ux-sheet-actions">'+projectLink+'<details class="ux-sheet-menu ux-page-menu"><summary aria-label="عملیات کاربرگ">'+icon('more')+'</summary><div class="ux-page-menu-options"><div class="ux-sheet-mobile-project">'+projectLink+'</div>'+(write?btn('sheetedit','تنظیمات کاربرگ','settings','line-btn'):'')+'</div></details>'+(write?btn('sheetnew','کاربرگ جدید','plus','primary'):'')+'</div></header><div id="workbook-holder" aria-live="polite"></div>'+linked('sheet',s.id)
-
-
+ wbNormalizeScope()
+ const visible=wbVisibleSheets(),selected=visible.find(x=>x.id===S.sheet)||visible[0],all=S.sheetMode==='all'
+ S.sheet=selected?.id||'';wbRememberScope()
+ const mode=seg('نمای کاربرگ‌ها',[['wbmode:project','براساس پروژه',!all],['wbmode:all','همه کاربرگ‌ها',all]])
+ const projectOptions=projects.map(p=>[String(p.id),p.title]);projectOptions.push(['-','بدون پروژه'])
+ const projectControl=!all?'<label class="ux-wb-control"><span>پروژه</span><select id="sheet-project-filter" aria-label="پروژه کاربرگ‌ها">'+opts(projectOptions,S.sheetProject)+'</select></label>':''
+ const sorted=[...visible].sort((a,b)=>wbScopeLabel(wbScopeOf(a)).localeCompare(wbScopeLabel(wbScopeOf(b)),'fa')||String(a.title).localeCompare(String(b.title),'fa'))
+ const groups=new Map();for(const x of sorted){const k=wbScopeOf(x);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x)}
+ const workbookOptions=all?[...groups].map(([k,items])=>'<optgroup label="'+esc(wbScopeLabel(k))+'">'+opts(items.map(x=>[x.id,x.title+' · '+wbScopeLabel(k)]),S.sheet)+'</optgroup>').join(''):opts(sorted.map(x=>[x.id,x.title]),S.sheet)
+ const workbookControl='<label class="ux-wb-control"><span>کاربرگ</span><select id="sheet-workbook-select" aria-label="انتخاب کاربرگ" '+(!selected?'disabled':'')+'>'+(workbookOptions||'<option>کاربرگی وجود ندارد</option>')+'</select></label>'
+ const selectedProject=selected?wbScopeOf(selected):S.sheetProject,projectName=wbScopeLabel(selectedProject)
+ const projectPart=selectedProject!=='-'&&project(selectedProject)?btn('scope:'+selectedProject,esc(projectName),'folder','ux-context-link','aria-label="'+esc('باز کردن پروژه '+projectName)+'"'):'<span class="ux-wb-project-label">'+esc(projectName)+'</span>'
+ const breadcrumb=selected?'<div class="ux-wb-breadcrumb" aria-label="مسیر کاربرگ"><span class="ux-wb-context-caption">پروژه:</span>'+projectPart+'<span aria-hidden="true">/</span><strong dir="auto">'+esc(selected.title)+'</strong></div>':''
+ const actions='<div class="ux-sheet-actions">'+(selected?'<details class="ux-sheet-menu ux-page-menu"><summary aria-label="عملیات کاربرگ">'+icon('more')+'</summary><div class="ux-page-menu-options">'+(write?btn('sheetedit','تنظیمات کاربرگ','settings','line-btn'):'')+'</div></details>':'')+(write?btn('sheetnew','کاربرگ جدید','plus','primary'):'')+'</div>'
+ const header='<header class="ux-wb-header"><div class="ux-wb-heading"><h1>کاربرگ‌ها</h1>'+actions+'</div>'+mode+'<div class="ux-wb-controls '+(all?'all':'')+'">'+projectControl+workbookControl+'</div>'+breadcrumb+'</header>'
+ if(!selected)return header+empty(all?'هنوز کاربرگی ندارید.':'در این پروژه کاربرگی وجود ندارد.')
+ return header+'<div id="workbook-holder" aria-live="polite"></div>'+linked('sheet',selected.id)
 },
+
 docs(){return dkView()
 },
 alerts(){
@@ -1403,6 +1490,7 @@ const A={
  usrassignment(){if(manage)return window.SimbaUsers?.openAssignment()},
  usraccessadmin(){if(me.role==='owner')return window.SimbaUsers?.openAccessAdmin()},
  usractivity(){if(me.role==='owner')return window.SimbaUsers?.openActivity({people})},
+ dkmode(mode){return dkSwitchScope(mode)},
  dktab(k){if(!(k in docTabs))return;DK.tab=k;DK.category='';DK.search='';DK.results=[];DK.searching=false;DK.searchError='';DK.seq++;refreshDocChrome()},
  'dktree-toggle'(){DK.mobileTree=!DK.mobileTree;refreshDocChrome()},
  dkretry(){return loadDocTree(true)},
@@ -1419,7 +1507,7 @@ const A={
  dkarchive(id){return dkStatus(id,'archive')},dktrash(id){return dkStatus(id,'trash')},dkrestore(id){return dkStatus(id,'restore')},
  dktemplates:dkTemplates,dktemplate:dkTemplatePreview,dksavetemplate:dkSaveTemplate,
  async dktemplatedelete(id){if(!await ask('الگوی انتخابی حذف شود؟','حذف الگو'))return;await dkAction('template_delete',{id});await loadDocTree(true,false);dkTemplates()},
- dkpanel(kind){if(modal.open)modal.close();dkOpenPanel(kind)},dkpanelclose(){DK.panel='';refreshDocChrome()},dkpanelrefresh(){return dkLoadPanel(DK.panel,true)},
+ dkpanel(kind){if(modal.open)modal.close();dkOpenPanel(kind)},dkpanelclose(){DK.panel='';DK.panelState=null;refreshDocChrome()},dkpanelrefresh(){return dkLoadPanel(DK.panel,true)},
  dkanchor(mode){dkAnchor=mode==='selection'?(DK.capturedAnchor||dkReadAnchor()):{type:'document'};DK.capturedAnchor=null;dkPanelRefresh(true)},
  dkfocusblock(id){return dkFocusBlock(S.doc,id)},
  dkmention:dkPickMention,dkreply:dkReplyForm,dkthread:dkThreadState,
@@ -1438,10 +1526,10 @@ const A={
  hubmine(v){S.hubMine=v==='mine';render(true)},
  hubtasks(){if(!project(S.hubId))return;S.project=S.hubId;S.quick=S.hubMine?'mine':'all';S.owner='';go('tasks')},
  hubdocsretry(){return loadHubDocTree(S.hubId,true)},
- hubdocs(){if(!project(S.hubId))return;S.docProject=S.hubId;S.doc='';DK.folder='';DK.tab='all';DK.search='';DK.panel='';DK.panelState=null;go('docs')},
- hubsheets(){if(!project(S.hubId))return;S.sheetProject=S.hubId;S.sheet='';go('sheets')},
- hubdoc(id){const x=dkHubDocs(S.hubId).find(x=>x.id===id);if(!project(S.hubId)||!x)return;S.docProject=S.hubId;DK.folder='';DK.tab='all';DK.search='';DK.panel='';DK.panelState=null;return dkOpenNode(id)},
- hubsheet(id){const x=find(db,'sheets',id);if(!project(S.hubId)||!x||!projectMatch(x,S.hubId))return;S.sheetProject=S.hubId;S.sheet=id;go('sheets')},
+ hubdocs(){if(!project(S.hubId))return;DK.mode='project';DK.lastProject=S.hubId;S.docProject=S.hubId;S.doc='';DK.folder='';DK.tab='all';DK.search='';DK.panel='';DK.panelState=null;go('docs')},
+ hubsheets(){if(!project(S.hubId))return;wbRestoreScope();wbSelectScope(S.hubId);go('sheets')},
+ hubdoc(id){const x=dkHubDocs(S.hubId).find(x=>x.id===id);if(!project(S.hubId)||!x)return;DK.mode='project';DK.lastProject=S.hubId;S.docProject=S.hubId;DK.folder='';DK.tab='all';DK.search='';DK.panel='';DK.panelState=null;return dkOpenNode(id)},
+ hubsheet(id){const x=find(db,'sheets',id);if(!project(S.hubId)||!x||!projectMatch(x,S.hubId))return;wbRestoreScope();wbSelectScope(S.hubId,id);go('sheets')},
  refreshhubreminders(){return loadProjectReminders(S.hubId,true)},
  projectreminder(){const p=project(S.hubId);if(!p||me.role==='guest')return;S.rday=shift(today(),1);pop('یادآوری شخصی در '+esc(p.title),form('projectreminder',`<input type="hidden" name="project" value="${esc(p.id)}">${field('عنوان یادآوری','title','','required maxlength="500" autofocus')}<div class="two"><label>روز${btn('rday',longDay(S.rday),'calendar','line-btn ux-picker-trigger','aria-haspopup="dialog"')}</label><label>ساعت به وقت تهران${clockField('time','09:00')}</label></div><label>تکرار<select name="period">${opts([[0,'یک‌بار'],[1,'هر روز'],[7,'هر هفته']],0)}</select></label><small>این یادآوری فقط برای حساب شما و همین پروژه ثبت می‌شود.</small>`,'ثبت یادآوری'))},
  async projectremindercancel(id){const pid=S.hubId,r=hubReminderState(pid)?.rows.find(x=>String(x.id)===String(id));if(!project(pid)||!r||r.task)return;if(!await ask('این یادآوری شخصی لغو شود؟','لغو یادآوری'))return;const result=await api('/project-reminders',{project:pid,action:'cancel',id:r.id});if(result.error)throw Error(result.error);await loadProjectReminders(pid,true);toast('یادآوری لغو شد')},
@@ -1503,7 +1591,7 @@ const A={
  due(id){pickDate(this,task(id).due,v=>patch(id,{due:v},v?'مهلت: '+near(v):'مهلت برداشته شد'))},
  uncheck(i){patch(S.peek,{steps:packSteps(steps(task(S.peek)).filter((_,n)=>n!=i))},'مورد حذف شد')},
  async del(k,id){const n=find(db,k,id)?.title,kind={tasks:'task',docs:'document',sheets:'sheet'}[k];if(!n)return;const ok=kind&&window.SimbaRelations?.confirmRemoval?await SimbaRelations.confirmRemoval({kind,id},n,'حذف'):await ask('«'+n+'» حذف شود؟','حذف');if(ok&&find(db,k,id)){if(modal.open)modal.close();remove(k,id)}},
- goto(k,id){const kind=k==='doc'?'docs':'sheets',x=find(db,kind,id);if(!x)return;if(k==='doc'){if(modal.classList.contains('palette'))modal.close();DK.search='';DK.tab='all';return dkOpenNode(id)}S.sheet=id;if(S.sheetProject&&!projectMatch(x,S.sheetProject))S.sheetProject='';go(kind)},
+ goto(k,id){const kind=k==='doc'?'docs':'sheets',x=find(db,kind,id);if(!x)return;if(k==='doc'){if(modal.classList.contains('palette'))modal.close();DK.search='';DK.tab='all';return dkOpenNode(id)}if(!wbCanNavigate())return;wbRestoreScope();wbOpenSelection(x);go(kind)},
  week(n){S.week=shift(S.week,+n);if(page==='home')S.homeDay=shift(S.homeDay||today(),+n);render(true)},
  homeday(d){S.homeDay=S.week=d;render(true)},
  homeall(v){S.homeAll=v==='all';render(true)},
@@ -1544,10 +1632,11 @@ const A={
  dochistory(id){if(manage&&S.doc===id)dkOpenPanel('versions')},
  doc(id){return dkOpenNode(id)},
  async docedit(){if(!dkCanEdit(dkCurrent()))return;if(S.edit&&!await window.SimbaNativeDocs.finish())return;S.edit=!S.edit;render(true);dkPresence(true)},
- docnew(){if(modal.classList.contains('palette'))modal.close();return dkCreateDocument()},
+ docnew(){if(modal.classList.contains('palette'))modal.close();return dkNewDocument()},
 
- sheet(id){S.sheet=id;S.record=null;S.cell=null;S.cq='';S.rows=200;render(true)},morerows(){S.rows+=300;render(true)},
- sheetnew(){pop('کاربرگ جدید',form('sheetform',field('نام کاربرگ','title','','required maxlength="300" autofocus placeholder="مثلاً: بانک باگ‌ها"')+`<label>پروژه<select name="project">${opts(projectList(),preferredProject('sheets'))}</select></label>`,'ساخت کاربرگ'))},
+ wbmode(mode){if(!['project','all'].includes(mode)||!wbCanNavigate()||S.sheetMode===mode)return;const x=find(db,'sheets',S.sheet);if(mode==='project'){if(x&&wbScopeKnown(wbScopeOf(x)))wbSelectScope(wbScopeOf(x),x.id);else{S.sheetMode='project';wbNormalizeScope()}}else S.sheetMode='all';render(true)},
+ sheet(id){const x=find(db,'sheets',id);if(!x||!wbCanNavigate()||!wbVisibleSheets().some(v=>v.id===x.id))return;S.sheet=id;S.record=null;S.cell=null;S.cq='';S.rows=200;render(true)},morerows(){S.rows+=300;render(true)},
+ sheetnew(){pop('کاربرگ جدید',form('sheetform',field('نام کاربرگ','title','','required maxlength="300" autofocus placeholder="مثلاً: بانک باگ‌ها"')+`<label>پروژه<select name="project">${opts(projectList(),page==='sheets'&&S.sheetMode==='all'?'':preferredProject('sheets'))}</select></label>`,'ساخت کاربرگ'))},
  sheetedit(){const s=sheet();pop('تنظیمات کاربرگ',form('sheetform',`<input type="hidden" name="id" value="${s.id}">`+field('نام کاربرگ','title',s.title,'required maxlength="300"')+`<label>پروژه<select name="project">${opts(projectList(),s.project)}</select></label>`,'ذخیره')+(del?btn('del:sheets:'+s.id,'حذف کاربرگ','trash','danger'):''))},
  addrow(){const id=S.sheet,rid=crypto.randomUUID();S.cq='';commit(d=>{const s=find(d,'sheets',id);if(!s)return false;s.rowIds.push(rid);s.rows.push(s.cols.map(()=>''))});S.rows=Math.max(S.rows,sheet().rows.length);render(true);selectCell(sheet().rows.length-1,0)},
  async rowmenu(r){const row=[...sheet().rows[r]],id=S.sheet,rid=sheet().rowIds[r],cols=JSON.stringify(sheet().colIds),snapshot=JSON.stringify(sheet());if((window.SimbaRelations?.confirmRemoval?await SimbaRelations.confirmRemoval({kind:'record',scope:id,id:rid},'ردیف کاربرگ','حذف ردیف'):await ask('این ردیف حذف شود؟','حذف ردیف'))&&id===S.sheet&&snapshot===JSON.stringify(sheet()))rowEdit(+r,(s,i)=>{s.rowIds.splice(i,1);s.rows.splice(i,1)},'ردیف حذف شد',()=>commit(d=>{const s=find(d,'sheets',id);if(!s||cols!==JSON.stringify(s.colIds)||s.rowIds.includes(rid))return false;s.rowIds.splice(r,0,rid);s.rows.splice(r,0,[...row])},'برگردانده شد'))},
@@ -1585,11 +1674,12 @@ const A={
 }
 
 const F={
- async dkfolder(d){if(!write||!await dkFinishCurrent())return;const title=d.title.trim();if(!title)throw Error('نام پوشه لازم است.');const r=await dkAction('folder_create',{title,project:d.project||'',parent:d.parent||null});if(!docSafeId(r.id))throw Error('شناسه پوشه معتبر نیست.');S.doc='';S.edit=false;DK.folder=String(r.id);DK.expanded.add(DK.folder);DK.tab='all';DK.search='';DK.panel='';if(S.docProject&&!projectMatch({project:d.project},S.docProject))S.docProject=d.project||'-';await dkAfterMutation({close:true,finish:true});toast('پوشه ساخته شد')},
+ async dknewdoc(d){const pid=d.project;if(pid!=='-'&&!project(pid))throw Error('پروژه را انتخاب کنید.');modal.close();return dkCreateDocument(d.title.trim(),'',{project:pid==='-'?'':pid,parent:null})},
+ async dkfolder(d){if(!write||!await dkFinishCurrent())return;const title=d.title.trim();if(!title)throw Error('نام پوشه لازم است.');const r=await dkAction('folder_create',{title,project:d.project==='-'?'':d.project||'',parent:d.parent||null});if(!docSafeId(r.id))throw Error('شناسه پوشه معتبر نیست.');S.doc='';S.edit=false;DK.folder=String(r.id);DK.expanded.add(DK.folder);DK.tab='all';DK.search='';DK.panel='';if(DK.mode==='project'&&!projectMatch({project:d.project==='-'?'':d.project},S.docProject))S.docProject=d.project||'-';await dkAfterMutation({close:true,finish:true});toast('پوشه ساخته شد')},
  async dkrename(d){const n=dkNode(d.id);if(!dkCanEdit(n))throw Error('اجازه تغییر نام ندارید.');const current=S.doc===n.id;if(current&&!await dkFinishCurrent())return;await dkAction('rename',{id:n.id,title:d.title.trim()});if(current){S.edit=false;window.SimbaNativeDocs?.detach()}await dkAfterMutation({close:true,finish:current})},
  async dkcategory(d){const n=dkNode(d.id);if(!dkCanEdit(n))return;await dkAction('category',{id:n.id,category:d.category.trim()});await dkAfterMutation({close:true})},
  async dkmove(d){const n=dkNode(d.id);if(!dkCanEdit(n))return;await dkAction('move',{id:n.id,parent:d.parent||null});if(d.parent)DK.expanded.add(d.parent);await dkAfterMutation({close:true})},
- async dktemplatecreate(d){const ctx=dkContext();modal.close();await dkCreateDocument(d.title.trim(),d.template,ctx)},
+ async dktemplatecreate(d){const ctx=dkContext();if(d.project!==undefined){if(d.project!=='-'&&!project(d.project))throw Error('پروژه را انتخاب کنید.');ctx.project=d.project==='-'?'':d.project;ctx.parent=null}modal.close();await dkCreateDocument(d.title.trim(),d.template,ctx)},
  async dksavetemplate(d){if(!dkTemplateDraft||dkTemplateDraft.doc!==S.doc)throw Error('سند تغییر کرده است.');const x=dkTemplateDraft,shared=d.shared==='yes';await dkAction('template_save',{title:d.title.trim(),description:d.description||'',format:'editorjs',version:1,blocks:x.blocks,shared,project:shared?x.project:''});dkTemplateDraft=null;modal.close();await loadDocTree(true,false);refreshDocChrome();toast('الگو ذخیره شد')},
  'dk-comment-form'(d,f){return dkSubmitComment(f,'create')},
  dkreply(d,f){return dkSubmitComment(f,'reply',d.thread)},
@@ -1606,7 +1696,7 @@ const F={
  async auth(d){const join=location.hash.startsWith('#join='),r=await api(join?'/accept':'/login',{...d,key:location.hash.slice(6)});if(join)history.replaceState(null,'','/');await load();if(join)pop('به سیمبا خوش آمدید','<p>نام کاربری شما برای ورودهای بعدی: <b dir="ltr">'+esc(r.username)+'</b></p>')},
  quick(d){if(!write)return;const title=d.tasktitle.trim();if(!title)throw Error('عنوان کار را هم بنویسید.');const uid=d.taskuid?+d.taskuid:null,due=d.taskdue||'',remind=d.taskremind||'';if(remind&&(!uid||!due))throw Error('برای یادآوری، مسئول و تاریخ مهلت را انتخاب کنید.');if(remind&&Date.parse(due+'T'+remind+':00+03:30')<=Date.now())throw Error('زمان یادآوری باید در آینده باشد.');const o={title,uid,due,remind,project:d.taskproject||'',level:+d.tasklevel,state:+d.taskstate};modal.close();create(o)},
  addcheck(d,f){const v=d.t.trim();if(!v)return;const next=packSteps([...steps(task(S.peek)),{t:v,d:false}]);if(next.length>5000)throw Error('چک‌لیست بیش از حد بلند شده است.');f.reset();document.activeElement.blur();patch(S.peek,{steps:next});drawPeek(true);$('#addcheck input')?.focus()},
- sheetform(d){const t=d.title.trim();if(!t)throw Error('نام کاربرگ لازم است.');const inHub=page==='project';modal.close();if(d.id)commit(x=>{const s=find(x,'sheets',d.id);if(!s)return false;s.title=t;s.project=d.project||''},'تنظیمات کاربرگ ذخیره شد');else{const s={id:crypto.randomUUID(),title:t,project:d.project||'',cols:['عنوان','وضعیت','مسئول','مهلت'],formats:['text','text','text','text'],rowIds:[crypto.randomUUID()],colIds:Array.from({length:4},()=>crypto.randomUUID()),rows:[['','','','']]};commit(x=>{if(!find(x,'sheets',s.id))x.sheets.unshift(structuredClone(s))},'کاربرگ ساخته شد');if(inHub||S.sheetProject&&!projectMatch(s,S.sheetProject))S.sheetProject=s.project||'-';S.sheet=s.id;if(inHub)go('sheets');else A.sheet(s.id)}},
+ sheetform(d){const t=d.title.trim();if(!t)throw Error('نام کاربرگ لازم است.');const inHub=page==='project';modal.close();if(d.id){if(page==='sheets'&&S.sheetMode!=='all')wbSelectScope(d.project||'-',d.id);commit(x=>{const s=find(x,'sheets',d.id);if(!s)return false;s.title=t;s.project=d.project||''},'تنظیمات کاربرگ ذخیره شد')}else{const s={id:crypto.randomUUID(),title:t,project:d.project||'',cols:['عنوان','وضعیت','مسئول','مهلت'],formats:['text','text','text','text'],rowIds:[crypto.randomUUID()],colIds:Array.from({length:4},()=>crypto.randomUUID()),rows:[['','','','']]};commit(x=>{if(!find(x,'sheets',s.id))x.sheets.unshift(structuredClone(s))},'کاربرگ ساخته شد');if(inHub||page==='sheets'&&S.sheetMode!=='all')wbSelectScope(s.project||'-',s.id);else S.sheet=s.id;if(inHub)go('sheets');else if(page==='sheets')render(true)}},
  colform(d){const id=S.sheet,n=d.name.trim();if(!n)throw Error('نام ستون لازم است.');const old=d.i===''?null:sheet().cols[d.i],cid=old===null?crypto.randomUUID():sheet().colIds[d.i]
   if(old!==null&&sheet().rows.some(r=>badCell({formats:{[d.i]:d.type}},d.i,r[d.i])))throw Error('بعضی مقدارهای این ستون با نوع انتخاب‌شده سازگار نیستند. اول آن‌ها را اصلاح کنید.')
   modal.close();commit(x=>{const s=find(x,'sheets',id);if(!s)return false;s.formats=s.cols.map((_,i)=>s.formats?.[i]||'text');if(old===null){s.colIds.push(cid);s.cols.push(n);s.formats.push(d.type);s.rows.forEach(r=>r.push(''))}else{const i=s.colIds.indexOf(cid);if(i<0||s.cols[i]!==old)return false;s.cols[i]=n;s.formats[i]=d.type}})},
@@ -1678,8 +1768,8 @@ document.addEventListener('change',e=>{
  if(t.closest('#dkimport')&&['file','project'].includes(t.name)){dkImportDraft=null;const form=t.form;$('#dk-import-preview',form).innerHTML='';$('button:not([type=button])',form).textContent='پیش‌نمایش';return}
  if(t.id==='owner'){S.owner=t.value;t.blur();render(true)}
  if(t.id==='project'){S.project=t.value;t.blur();render(true)}
- if(t.id==='sheet-project-filter'){if(window.SimbaWorkbook?.active()){t.value=S.sheetProject;if(t.nextElementSibling?.classList.contains('choose8'))choiceButton8(t.nextElementSibling,t);toast('پس از پایان ویرایش یا ذخیره کاربرگ، فیلتر را تغییر دهید.',null,true);return}S.sheetProject=t.value;S.sheet='';S.record=null;t.blur();render(true);return}
- if(t.id==='doc-project-filter'){const next=t.value,apply=()=>{S.docProject=next;S.doc='';S.edit=false;DK.folder='';DK.tab='all';DK.category='';DK.search='';DK.results=[];DK.panel='';DK.panelState=null;DK.seq++;t.blur();render(true)};if(window.SimbaNativeDocs?.active(S.doc)){window.SimbaNativeDocs.finish().then(ok=>{if(ok)apply();else if(t.isConnected){t.value=S.docProject;if(t.nextElementSibling?.classList.contains('choose8'))choiceButton8(t.nextElementSibling,t)}}).catch(fail)}else apply();return}
+ if(t.id==='sheet-project-filter'||t.id==='sheet-workbook-select'){const isProject=t.id==='sheet-project-filter',old=isProject?S.sheetProject:S.sheet;if(!wbCanNavigate()){t.value=old;if(t.nextElementSibling?.classList.contains('choose8'))choiceButton8(t.nextElementSibling,t);return}if(isProject){if(!wbScopeKnown(t.value))return;wbSelectScope(t.value);t.blur();render(true)}else A.sheet(t.value);return}
+ if(t.id==='doc-project-filter'){const next=t.value;dkSwitchScope('project',next).then(ok=>{if(ok===false&&t.isConnected){t.value=S.docProject;if(t.nextElementSibling?.classList.contains('choose8'))choiceButton8(t.nextElementSibling,t)}}).catch(fail);return}
  if(t.id==='docproject'){const id=S.doc,v=t.value;t.blur();commit(d=>{const x=find(d,'docs',id);if(!x)return false;x.project=v},'پروژهٔ سند عوض شد')}
  if(t.dataset.fontRole&&FONT_ROLES.includes(t.dataset.fontRole)){const k=t.dataset.fontRole;if((k!=='font'&&!t.value)||fontAllowed().some(([v])=>v===t.value)){ensureFontDraft()[k]=t.value;refreshFontSample()}return}
  if(t.name==='role')$('#rights').textContent=RIGHTS[t.value]
