@@ -126,3 +126,29 @@
 /* Native details retain their accessible open/closed state; only the caret rotates. */
 details>summary>.disclosure-chevron{flex:none;transform:rotate(0deg)!important;transition:none!important}
 details[open]>summary>.disclosure-chevron{transform:rotate(180deg)!important}
+
+/* V104: single identity moves into the fixed toolbar only when messages exist. */
+#view[data-page=chat] .chat104-identity-slot{min-width:0;flex:0 1 auto}
+#view[data-page=chat] .chat101-empty .chat104-identity-slot{flex:1}
+#view[data-page=chat] .chat104-identity-text{min-width:0;display:grid;gap:2px;text-align:center}
+#view[data-page=chat] .chat104-identity-text small{display:block;color:var(--accent);font-size:.84rem;line-height:1.55}
+#view[data-page=chat] .chat101:not(.chat101-empty)>.mvp101-bar{min-height:60px;padding:0 0 8px;gap:12px;border-bottom:1px solid var(--mvp101-line,var(--line))}
+#view[data-page=chat] .chat101:not(.chat101-empty) .chat101-hero{flex-direction:row;align-items:center;justify-content:flex-start;flex-wrap:nowrap;text-align:start;gap:8px;margin:0;padding:0}
+#view[data-page=chat] .chat101:not(.chat101-empty) .chat104-identity-text{text-align:start;gap:1px}
+#view[data-page=chat] .chat101:not(.chat101-empty) .chat104-identity-text h1{font-size:1.04rem;line-height:1.4;white-space:normal}
+#view[data-page=chat] .chat101:not(.chat101-empty) .chat104-identity-text small{font-size:.73rem;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+#view[data-page=chat] .chat101:not(.chat101-empty) .chat101-orb-slot,#view[data-page=chat] .chat101:not(.chat101-empty) .art101-orb{width:54px;height:54px}
+#view[data-page=chat] .chat101:not(.chat101-empty) .chat101-stage{gap:8px}
+#view[data-page=chat] .chat101:not(.chat101-empty):not(.chat-quick-open) #chat-hints{display:none}
+#view[data-page=chat] .mvp101-tools{gap:6px;flex:0 0 auto;align-content:center}
+#view[data-page=chat] .mvp101-tools .mvp101-search{padding-inline:10px;justify-content:flex-start}
+#view[data-page=chat] .mvp101-tools .mvp101-search svg{flex:none}
+#view[data-page=chat] .chat101-stage #history .msg .voice-player{width:min(252px,100%);min-width:0;max-width:100%}
+#view[data-page=chat] .chat101-stage #history .msg:has(.voice-player){min-width:min(310px,96%)}
+#view[data-page=chat] .chat101-stage #history .voice-track{min-width:0}
+#view[data-page=chat] .chat101-stage #history .voice-player audio{display:none}
+@media(min-width:821px){.app:has(.side [data-nav=alerts]) #view[data-page=chat] .mvp101-alert .count{display:none}}
+@media(min-width:821px){#view[data-page=chat] .chat101>.mvp101-bar{margin-bottom:0}#view[data-page=chat] .chat101:not(.chat101-empty){gap:9px}}
+@media(max-width:820px){#view[data-page=chat] .chat101:not(.chat101-empty)>.mvp101-bar{min-height:52px;padding-bottom:5px;gap:6px}#view[data-page=chat] .chat101:not(.chat101-empty) .chat101-hero{gap:5px}#view[data-page=chat] .chat101:not(.chat101-empty) .chat101-orb-slot,#view[data-page=chat] .chat101:not(.chat101-empty) .art101-orb{width:44px;height:44px}#view[data-page=chat] .chat101:not(.chat101-empty) .chat104-identity-text h1{font-size:.9rem}#view[data-page=chat] .chat101:not(.chat101-empty) .chat104-identity-text small{font-size:.67rem}#view[data-page=chat] .mvp101-tools{gap:3px}#view[data-page=chat] .mvp101-tools .mvp101-search{padding:5px;justify-content:center}#view[data-page=chat] .chat101-stage #history .msg:has(.voice-player){min-width:min(282px,96%)}}
+@media(max-width:360px){#view[data-page=chat] .chat101:not(.chat101-empty) .chat101-orb-slot,#view[data-page=chat] .chat101:not(.chat101-empty) .art101-orb{width:36px;height:36px}#view[data-page=chat] .mvp101-tools{gap:2px}#view[data-page=chat] .mvp101-tools>button,#view[data-page=chat] .mvp101-tools .chat-top-menu summary{width:36px;min-width:36px}}
+@media(max-height:600px){#view[data-page=chat] .chat101-empty .chat104-identity-text{gap:0}#view[data-page=chat] .chat101:not(.chat101-empty)>.mvp101-bar{min-height:44px;padding-bottom:4px}#view[data-page=chat] .chat101:not(.chat101-empty) .chat101-orb-slot,#view[data-page=chat] .chat101:not(.chat101-empty) .art101-orb{width:36px;height:36px}}
