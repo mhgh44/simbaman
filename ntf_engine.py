@@ -6,8 +6,8 @@ from psycopg.types.json import Jsonb
 import rpt_delivery as rptd
 TZ=ZoneInfo('Asia/Tehran')
 CHANNELS=('app','bale','push','desktop')
-EVENTS=('assignment','status','mention','comment','due','late','meeting','completed','document','sheet','report','reminder','generic','test','storage')
-KINDS=('personal','task','project','doc','sheet','meeting','storage')
+EVENTS=('assignment','status','mention','comment','due','late','meeting','completed','document','sheet','report','reminder','generic','test','storage','task_update','account')
+KINDS=('personal','task','project','doc','sheet','meeting','storage','account')
 MAX_ATTEMPTS=5
 REPORTS=('morning','unassigned','overdue','end_day','weekly','management')
 STATES=('pending','sending','accepted','delivered','read','retry','failed','uncertain','cancelled','disabled')
@@ -57,6 +57,7 @@ def ensure(c):
         chat text PRIMARY KEY,project text NOT NULL,owner bigint NOT NULL,enabled boolean NOT NULL DEFAULT false,
         verified bigint,created bigint NOT NULL);
     """)
+    c.execute("ALTER TABLE simba_ntf_event ADD COLUMN IF NOT EXISTS ack_channel text NOT NULL DEFAULT ''")
 def channels(c,uid,event):
     if event=='storage':
         import disk_notify
@@ -136,6 +137,7 @@ def authorized(c,uid,kind,eid,source_project=None):
     u=actor(c,uid)
     if not u:return False
     if kind=='storage':return u['role']=='owner' and eid==''
+    if kind=='account':return eid==''  # own, constant safe summary only
     import user_enforce as ue
     protected=ue.engaged(c,u)
     if kind=='personal':return eid=='' and not protected
@@ -166,6 +168,18 @@ def authorized(c,uid,kind,eid,source_project=None):
     if source_project is not None and source_project!=project:return False
     if project and not policy(c,u,'project',project,project=project):return False
     return policy(c,u,kind,eid,project)
+def action_authorized(c,e):
+    if e['entity_kind']=='account':
+        return actor(c,e['uid']) is not None and e['entity_id']=='' and e['source_project']=='' and e['dedupe'].startswith('action:account:') and e['text']=='اطلاعات حساب کاربری شما به‌روز شد.'
+    # These are constant personal acknowledgments, not snapshots of private data.
+    if e['entity_kind']=='personal' and e['entity_id']=='' and e['source_project']=='' and (e['dedupe'].startswith('action:reminder:legacy:') and e['text'] in ('یادآوری جدید برای شما ثبت شد.','یادآوری شما به‌روز شد.') or e['dedupe'].startswith('action:meeting-removal:') and e['text']=='یکی از جلسه‌های برنامه شما حذف یا لغو شد.'):
+        return actor(c,e['uid']) is not None
+    if not authorized(c,e['uid'],e['entity_kind'],e['entity_id'],e['source_project']):return False
+    if e['dedupe'].startswith('action:meeting:') and e['entity_kind']=='meeting':
+        import personal_notice
+        return personal_notice.meeting_recipient(c,e['uid'],e['entity_id'])
+    return True
+
 def entity_project(c,kind,eid):
     if kind=='project':return str(eid)
     if kind in ('task','doc','sheet'):
@@ -179,12 +193,14 @@ def url(kind,eid,event=None):
         k={'doc':'document','task':'task','project':'project','sheet':'workbook','meeting':'meeting'}[kind]
         if re.fullmatch(r'[A-Za-z0-9_:-]{1,128}',str(eid)):return base+k+'='+str(eid)
     return base+('notification='+str(event) if event else 'alerts')
-def publish(c,uid,event_type,entity_kind,entity_id,text,dedupe_key,urgent=False,targets=None,defer=False,source_project=None):
+def publish(c,uid,event_type,entity_kind,entity_id,text,dedupe_key,urgent=False,targets=None,defer=False,source_project=None,ack_channel=''):
     # This API is server-internal. No arbitrary text/entity request from UI.
     if not actor(c,uid):return None
     check(event_type in EVENTS and entity_kind in KINDS and isinstance(entity_id,str) and len(entity_id)<=128 and isinstance(text,str) and 0<len(text)<=1500 and isinstance(dedupe_key,str) and 0<len(dedupe_key)<=250 and type(urgent) is bool)
     check((event_type=='storage')==(entity_kind=='storage'))
-    check(entity_kind in ('personal','storage') and entity_id=='' or entity_kind not in ('personal','storage') and re.fullmatch(r'[A-Za-z0-9_:-]{1,128}',entity_id))
+    check((event_type=='account')==(entity_kind=='account') and ack_channel in ('','bale'))
+    if event_type=='account':check(text=='اطلاعات حساب کاربری شما به‌روز شد.' and dedupe_key.startswith('action:account:'))
+    check(entity_kind in ('personal','storage','account') and entity_id=='' or entity_kind not in ('personal','storage','account') and re.fullmatch(r'[A-Za-z0-9_:-]{1,128}',entity_id))
     if entity_kind=='storage' and (not authorized(c,uid,'storage','') or not channels(c,uid,'storage')):return None
     if source_project is None:source_project=entity_project(c,entity_kind,entity_id)
     if not defer and not authorized(c,uid,entity_kind,entity_id,source_project):return None
@@ -193,8 +209,8 @@ def publish(c,uid,event_type,entity_kind,entity_id,text,dedupe_key,urgent=False,
     if targets is not None:
         check(event_type=='test' and isinstance(targets,list) and len(targets)==1 and isinstance(targets[0],str))
         target=targets[0];check(c.execute('SELECT 1 FROM phone_subs WHERE uid=%s AND endpoint=%s',(uid,target)).fetchone())
-    row=c.execute("""INSERT INTO simba_ntf_event(uid,event_type,entity_kind,entity_id,text,created,urgent,dedupe,target_only,source_project)
-      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(uid,dedupe) DO NOTHING RETURNING id""",(uid,event_type,entity_kind,entity_id,text,now(),urgent,dedupe_key,target,source_project or '')).fetchone()
+    row=c.execute("""INSERT INTO simba_ntf_event(uid,event_type,entity_kind,entity_id,text,created,urgent,dedupe,target_only,source_project,ack_channel)
+      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(uid,dedupe) DO NOTHING RETURNING id""",(uid,event_type,entity_kind,entity_id,text,now(),urgent,dedupe_key,target,source_project or '',ack_channel)).fetchone()
     if not row:
         row=c.execute("SELECT id FROM simba_ntf_event WHERE uid=%s AND dedupe=%s",(uid,dedupe_key)).fetchone()
     if not defer:prepare(c,row['id'])
@@ -236,7 +252,7 @@ def prepare(c,event_id,ts=None):
     if origin=='' and actual and e['dedupe'].startswith('legacy:'):
         origin=actual;c.execute('UPDATE simba_ntf_event SET source_project=%s WHERE id=%s',(origin,event_id))
     scheduled=rptd.is_event(e)
-    if not (rptd.notification_authorized(c,e) if scheduled else authorized(c,e['uid'],e['entity_kind'],e['entity_id'],origin)):
+    if not (rptd.notification_authorized(c,e) if scheduled else action_authorized(c,dict(e,source_project=origin))):
         c.execute('UPDATE simba_ntf_event SET prepared=true,text=%s WHERE id=%s',('اعلان دیگر در دسترس نیست.',event_id));return
     enabled=rptd.delivery_channels(c,e) if scheduled else channels(c,e['uid'],e['event_type'])
     if e['event_type']=='report' and not scheduled:
@@ -245,6 +261,7 @@ def prepare(c,event_id,ts=None):
         r=c.execute('SELECT channels,enabled FROM simba_ntf_report WHERE uid=%s AND kind=%s',(e['uid'],kind)).fetchone()
         enabled=list(r['channels']) if r and r['enabled'] else []
     if e['target_only']:enabled=['push','desktop']
+    if e.get('ack_channel'):enabled=[ch for ch in enabled if ch!=e['ack_channel']]
     due=quiet_until(c,e['uid'],ts,e['urgent']) if not e['target_only'] else ts
     if 'app' in enabled and e['entity_kind']=='storage':
         insert_delivery(c,e,'app',state='delivered',due=ts)
@@ -281,7 +298,7 @@ def event_payload(c,uid,event_id):
         text=rptd.render_notification(c,e,'app')
         if not text:return None
     else:
-        if not authorized(c,uid,e['entity_kind'],e['entity_id'],e['source_project']):return None
+        if not action_authorized(c,e):return None
         text=report_text(c,uid,e['dedupe'].split(':')[1]) if e['event_type']=='report' and e['dedupe'].startswith('report:') else e['text']
     out=dict(id=e['id'],text=text,kind=e['entity_kind'],entity_id=e['entity_id'],event_type=e['event_type'],created=e['created'],url=url(e['entity_kind'],e['entity_id'],e['id']))
     if scheduled:out['scheduled_report']=True
@@ -305,16 +322,16 @@ def mark_read(c,uid,event):
     c.execute("UPDATE simba_ntf_outbox SET state='read',read_at=coalesce(read_at,%s) WHERE event=%s AND channel='app' AND state IN ('delivered','read')",(now(),event))
     c.execute("UPDATE events SET seen=1 WHERE uid=%s AND id=(SELECT legacy_id FROM simba_ntf_event WHERE id=%s AND uid=%s)",(uid,event,uid))
 def retry(c,uid,delivery):
-    r=c.execute("""SELECT o.*,e.uid,e.entity_kind,e.entity_id,e.source_project FROM simba_ntf_outbox o JOIN simba_ntf_event e ON e.id=o.event
+    r=c.execute("""SELECT o.*,e.uid,e.entity_kind,e.entity_id,e.source_project,e.dedupe,e.text,e.ack_channel FROM simba_ntf_outbox o JOIN simba_ntf_event e ON e.id=o.event
     WHERE o.id=%s AND e.uid=%s FOR UPDATE OF o""",(delivery,uid)).fetchone()
-    check(r and r['state']=='failed' and authorized(c,uid,r['entity_kind'],r['entity_id'],r['source_project']),'تلاش مجدد برای این اعلان مجاز نیست.')
+    check(r and r['state']=='failed' and action_authorized(c,r) and r['ack_channel']!=r['channel'],'تلاش مجدد برای این اعلان مجاز نیست.')
     c.execute("UPDATE simba_ntf_outbox SET state='retry',attempts=0,due=%s,error=NULL WHERE id=%s",(now(),delivery))
 def claim(c,channel,ts=None):
     ts=now() if ts is None else ts
     check(channel in ('bale','push','desktop','bale_group'))
     # Crash after external transmission is ambiguous: don't resend automatically.
     c.execute("UPDATE simba_ntf_outbox SET state='uncertain',error='نتیجه ارسال نامشخص است',lease=NULL WHERE channel=%s AND state='sending' AND started<%s",(channel,ts-120))
-    r=c.execute("""SELECT o.*,e.uid,e.entity_kind,e.entity_id,e.source_project,e.text,e.event_type,e.urgent,e.target_only,e.dedupe
+    r=c.execute("""SELECT o.*,e.uid,e.entity_kind,e.entity_id,e.source_project,e.text,e.event_type,e.urgent,e.target_only,e.dedupe,e.ack_channel
       FROM simba_ntf_outbox o JOIN simba_ntf_event e ON e.id=o.event
       WHERE o.channel=%s AND o.state IN ('pending','retry') AND o.due<=%s ORDER BY o.due,o.id FOR UPDATE OF o SKIP LOCKED LIMIT 1""",(channel,ts)).fetchone()
     if not r:return None
@@ -323,7 +340,7 @@ def claim(c,channel,ts=None):
     if r['event_type']=='report' and not scheduled:
         rr=c.execute("SELECT r.channels,r.enabled FROM simba_ntf_report r JOIN simba_ntf_event e ON e.uid=r.uid AND split_part(e.dedupe,':',2)=r.kind WHERE e.id=%s",(r['event'],)).fetchone()
         enabled=list(rr['channels']) if rr and rr['enabled'] else []
-    if not (rptd.notification_authorized(c,r,channel) if scheduled else authorized(c,r['uid'],r['entity_kind'],r['entity_id'],r['source_project'])) or (not r['target_only'] and channel not in enabled):
+    if not (rptd.notification_authorized(c,r,channel) if scheduled else action_authorized(c,r)) or (not r['target_only'] and channel not in enabled) or r['ack_channel']==channel:
         c.execute("UPDATE simba_ntf_outbox SET state='cancelled',error='دسترسی یا تنظیمات تغییر کرده است' WHERE id=%s",(r['id'],));return None
     due=quiet_until(c,r['uid'],ts,r['urgent']) if not r['target_only'] else ts
     if due>ts:
@@ -366,7 +383,16 @@ def deliver_once(connect,channel,provider):
             if scheduled:c.execute('SELECT pg_advisory_xact_lock(735126)')
             u=c.execute('SELECT id FROM users WHERE id=%s AND active=1 FOR SHARE',(job['uid'],)).fetchone()
             fresh=c.execute("SELECT 1 FROM simba_ntf_outbox WHERE id=%s AND state='sending' AND lease=%s",(job['id'],job['lease'])).fetchone()
-            send_job=(rptd.refresh_job(c,job) if scheduled else job if authorized(c,job['uid'],job['entity_kind'],job['entity_id'],job['source_project']) else None) if u and fresh else None
+            send_job=(rptd.refresh_job(c,job) if scheduled else job if action_authorized(c,job) else None) if u and fresh else None
+            if send_job and job['dedupe'].startswith('action:'):
+                # Revalidate preferences and quiet hours immediately before transport.
+                if channel not in channels(c,job['uid'],job['event_type']) or channel==job['ack_channel']:send_job=None
+                elif channel=='bale' and not c.execute('SELECT 1 FROM links WHERE uid=%s AND chat=%s',(job['uid'],job['target'])).fetchone():send_job=None
+                elif channel in ('push','desktop') and not c.execute('SELECT 1 FROM phone_subs WHERE uid=%s AND endpoint=%s',(job['uid'],job['target'])).fetchone():send_job=None
+                elif quiet_until(c,job['uid'],now(),job['urgent'])>now():
+                    due=quiet_until(c,job['uid'],now(),job['urgent'])
+                    c.execute("UPDATE simba_ntf_outbox SET state='pending',due=%s,lease=NULL,attempts=greatest(0,attempts-1) WHERE id=%s AND lease=%s",(due,job['id'],job['lease']))
+                    return True
             if send_job and job['entity_kind']=='storage':
                 import disk_notify
                 if not disk_notify.delivery_allowed(c,job):send_job=None
@@ -457,11 +483,15 @@ def reminder_set(c,uid,d):
         offset=0;n=max(a,ts+1)
     if d.get('id') is not None:
         check(type(d['id']) is int)
+        prior=c.execute('SELECT mode,absolute_ts,offset_min,recur_min,active FROM simba_ntf_reminder WHERE id=%s AND uid=%s AND task=%s FOR UPDATE',(d['id'],uid,tid)).fetchone();check(prior)
         r=c.execute("""UPDATE simba_ntf_reminder SET mode=%s,absolute_ts=%s,offset_min=%s,recur_min=%s,next_ts=%s,active=%s,last_ts=NULL,snooze_until=NULL
             WHERE id=%s AND uid=%s AND task=%s RETURNING id""",(mode,absolute,offset,recur,n,active,d['id'],uid,tid)).fetchone();check(r)
     else:
         check(c.execute('SELECT count(*) AS n FROM simba_ntf_reminder WHERE uid=%s AND task=%s AND active',(uid,tid)).fetchone()['n']<20)
         r=c.execute('INSERT INTO simba_ntf_reminder(uid,task,mode,absolute_ts,offset_min,recur_min,next_ts,active,created) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',(uid,tid,mode,absolute,offset,recur,n,active,ts)).fetchone()
+    if d.get('id') is None or dict(prior)!=dict(mode=mode,absolute_ts=absolute,offset_min=offset,recur_min=recur,active=active):
+        import personal_notice as pn
+        pn.reminder(c,uid,r['id'],actor=uid,task_id=tid,edited=d.get('id') is not None,modern=True)
     return r['id']
 def reminders(c,uid,tid=None):
     check(actor(c,uid))

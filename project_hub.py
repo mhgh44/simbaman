@@ -58,7 +58,7 @@ def get(db,u,pid):
 # Compatibility alias for caller's initial list spec.
 list_reminders=get
 
-def act(db,u,d):
+def act(db,u,d,channel='web'):
     """Create for self or cancel an exact self-owned reminder in an authorized project."""
     if not isinstance(d,dict):
         raise ValueError('invalid reminder request')
@@ -76,6 +76,8 @@ def act(db,u,d):
             raise ValueError('invalid period')
         # Caller cannot set recipient; identity comes solely from authenticated u.
         row=db.execute('INSERT INTO reminders(uid,text,ts,period,project) VALUES(%s,%s,%s,%s,%s) RETURNING id',(uid,title.strip(),ts,period,pid)).fetchone()
+        import personal_notice as pn
+        pn.reminder(db,uid,row['id'],actor=uid,channel=channel,project=pid)
         return {'ok':True,'id':row['id']}
     if action=='cancel':
         rid=_id(d.get('id'))

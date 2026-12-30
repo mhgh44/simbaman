@@ -72,7 +72,9 @@ def apply(c,uid,code,channel='assistant'):
         return apply_batch(c,uid,user,p,channel=channel)
     if p.get('action')=='reminder':
         if not now()<p['ts']:return 'زمان یادآوری گذشته است.'
-        c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s)',(uid,p['title'],p['ts']))
+        rid=c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s) RETURNING id',(uid,p['title'],p['ts'])).fetchone()['id']
+        import personal_notice as pn
+        pn.reminder(c,uid,rid,actor=uid,channel=channel)
         return 'یادآوری ثبت شد • '+p['title']
     obj=_approved_scope(c,[p])
     old=copy.deepcopy(obj)
@@ -193,7 +195,10 @@ def apply_batch(c,uid,user,plan,channel='assistant'):
             if obj!=old:
                 from arc import tasks as service
                 service.transition(c,dict(user,id=uid),old['tasks'],obj['tasks'],channel)
-            for p in reminders:c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s)',(uid,p['title'],p['ts']))
+            import personal_notice as pn
+            for p in reminders:
+                rid=c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s) RETURNING id',(uid,p['title'],p['ts'])).fetchone()['id']
+                pn.reminder(c,uid,rid,actor=uid,channel=channel)
     except (ValueError,PermissionError,ArcBad):
         return 'هیچ عملیاتی ثبت نشد؛ وضعیت، وابستگی یا دسترسی پروژه را بررسی کنید.'
     return '✅ پاسخ دستیار\n'+str(len(items))+' عملیات ثبت شد:\n'+'\n'.join(result)

@@ -577,10 +577,12 @@ def _execute(c,u,item,channel):
     if cmd=='reminder.create':
         if not now()<x['ts']:raise Conflict('زمان یادآوری گذشته است.')
         if x['project']:
-            out=project_hub.act(c,u,dict(action='create',project=x['project'],title=x['title'],ts=x['ts'],period=x['period']))
+            out=project_hub.act(c,u,dict(action='create',project=x['project'],title=x['title'],ts=x['ts'],period=x['period']),channel=channel)
             return dict(id=out['id'],kind='reminder')
         # Personal reminders use the same self-owned canonical table as existing flow.
         r=c.execute('INSERT INTO reminders(uid,text,ts,period) VALUES(%s,%s,%s,%s) RETURNING id',(u['id'],x['title'],x['ts'],x['period'])).fetchone()
+        import personal_notice as pn
+        pn.reminder(c,u['id'],r['id'],actor=u['id'],channel=channel)
         return dict(id=r['id'],kind='reminder')
     if cmd=='reminder.cancel':
         r=c.execute('DELETE FROM reminders WHERE id=%s AND uid=%s RETURNING id',(x['id'],u['id'])).fetchone()

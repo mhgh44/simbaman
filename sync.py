@@ -3,6 +3,7 @@ import ntf_engine
 import user_enforce as ue
 import voice_core
 import bale_status as bs
+import personal_notice as pn
 import urllib.error
 import bridge
 import assistant,flow,team_ai,project_hub,correlation_lab
@@ -73,7 +74,13 @@ def changed(c,old,new,actor,task_statuses=None,channel='unknown'):
             sender=c.execute('SELECT name FROM users WHERE id=%s',(actor,)).fetchone() if actor else None
             label=' '.join((sender['name'] or '').split())[:120] if sender else 'سیمبا'
             if channel=='automation':label='اتوماسیون سیمبا'
-            emit(c,uid,'وظیفه جدید برای شما از طرف '+(label or 'سیمبا')+' • '+t['title'],task=t['id'])
+            text='وظیفه جدید برای شما از طرف '+(label or 'سیمبا')+' • '+t['title']
+            if ntf_ready(c):pn.task(c,uid,t,'assignment',text,actor,channel)
+            else:emit(c,uid,text,task=t['id'])
+        elif not p and not uid and actor and ntf_ready(c):
+            pn.task(c,actor,t,'assignment','وظیفه جدید برای شما ثبت شد.',actor,channel)
+        elif p and uid and p.get('uid')==uid and p['state']==t['state'] and any(p.get(k)!=t.get(k) for k in ('title','due','level','body','tags','project','doc','sheet','remind','notifyBefore')) and ntf_ready(c):
+            pn.task(c,uid,t,'task_update','اطلاعات یکی از وظایف شما به‌روز شد.',actor,channel)
         if p and p['state']!=t['state']:
             recipients={uid,actor}
             if t['state']==2 and t.get('project'):
@@ -82,7 +89,12 @@ def changed(c,old,new,actor,task_statuses=None,channel='unknown'):
                     recipients.add(watcher['created_by'])
                     log_rule(c,t['project'],'notify',actor,'اعلان تکمیل برای سازنده ثبت شد',t['id'])
             for who in recipients:
-                emit(c,who,t['title']+' • '+['برای انجام','در حال انجام','انجام شده'][t['state']],task=t['id'])
+                if not who:continue
+                # Assignment and status in the same mutation: one notice for the new assignee.
+                if who==uid and p.get('uid')!=uid and t['state']!=2:continue
+                text=t['title']+' • '+['برای انجام','در حال انجام','انجام شده'][t['state']]
+                if ntf_ready(c):pn.task(c,who,t,'completed' if t['state']==2 else 'status',text,actor,channel)
+                else:emit(c,who,text,task=t['id'])
         key=t['id']
         offsets=t.get('notifyBefore',[])
         if not isinstance(offsets,list) or len(offsets)>12 or any(type(i)!=int or not 1<=i<=525600 for i in offsets) or len(set(offsets))!=len(offsets):raise ValueError()
@@ -285,7 +297,8 @@ def handle(c,u,path,d,check):
         check(now()<d['ts'] and 0<len(d['text'].strip())<=500)
         period=d.get('period',0)
         check(type(period)==int and period in (0,1,7) and type(d['ts'])==int and d['ts']<253402214400)
-        c.execute('INSERT INTO reminders(uid,text,ts,period) VALUES(%s,%s,%s,%s)',(uid,d['text'],d['ts'],period))
+        rid=c.execute('INSERT INTO reminders(uid,text,ts,period) VALUES(%s,%s,%s,%s) RETURNING id',(uid,d['text'],d['ts'],period)).fetchone()['id']
+        pn.reminder(c,uid,rid,actor=uid)
     elif path=='/bot':
         check(u['role']=='owner',403)
         token=d['token'].strip()

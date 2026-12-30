@@ -1,5 +1,5 @@
 (()=>{'use strict';
-const labels={assignment:'ارجاع',status:'تغییر وضعیت',mention:'منشن',comment:'نظر',due:'سررسید',late:'تأخیر',meeting:'جلسه',completed:'تکمیل کار',document:'تغییر سند',sheet:'تغییر کاربرگ',report:'گزارش دوره‌ای',reminder:'یادآوری',generic:'سایر اعلان‌ها',test:'آزمایش دستگاه',storage:'فضای ذخیره‌سازی'};
+const labels={account:'اطلاعات حساب',task_update:'به‌روزرسانی وظیفه',assignment:'ارجاع',status:'تغییر وضعیت',mention:'منشن',comment:'نظر',due:'سررسید',late:'تأخیر',meeting:'جلسه',completed:'تکمیل کار',document:'تغییر سند',sheet:'تغییر کاربرگ',report:'گزارش دوره‌ای',reminder:'یادآوری',generic:'سایر اعلان‌ها',test:'آزمایش دستگاه',storage:'فضای ذخیره‌سازی'};
 const channelLabels={app:'داخل برنامه',bale:'بله',push:'PWA',desktop:'مرورگر دسکتاپ'};
 const reportLabels={morning:'کارهای امروز',unassigned:'بدون مسئول',overdue:'عقب‌افتاده‌ها',end_day:'پایان روز',weekly:'خلاصه هفتگی',management:'مدیریتی'};
 const stateLabels={pending:'در صف',sending:'در حال ارسال',accepted:'پذیرفته‌شده',delivered:'تحویل‌شده',read:'خوانده‌شده',retry:'تلاش مجدد',failed:'ناموفق',uncertain:'نامشخص',cancelled:'لغوشده',disabled:'غیرفعال'};

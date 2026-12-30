@@ -87,7 +87,9 @@ def execute(c,u,r,act,current):
         if not result:raise PermissionError()
     elif t=='reminder':
         due=int(datetime.datetime.now(datetime.timezone.utc).timestamp())+act['minutes']*60
-        c.execute('INSERT INTO reminders(uid,text,ts,extra_task,project) VALUES(%s,%s,%s,%s,%s)',(act['uid'],act['text'],due,tid,p))
+        rid=c.execute('INSERT INTO reminders(uid,text,ts,extra_task,project) VALUES(%s,%s,%s,%s,%s) RETURNING id',(act['uid'],act['text'],due,tid,p)).fetchone()['id']
+        import personal_notice as pn
+        pn.reminder(c,act['uid'],rid,channel='automation',project=p,task_id=tid)
     elif t=='comment':
         import task_discussion
         task_discussion.action(c,u,{'op':'create','task':tid,'text':act['text'],'mentions':[]},channel='automation')

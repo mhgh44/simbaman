@@ -77,7 +77,7 @@ const stamp=t=>near(tehranDay(t))+'، '+clock(t)
 /* ========== وضعیت برنامه ========== */
 const ROLES={owner:'مالک',admin:'مدیر',manager:'سرپرست',member:'عضو',viewer:'مشاهده‌گر',guest:'مهمان'}
 const RIGHTS={owner:'مدیریت کامل تیم، مدیران و اتصال ربات',admin:'مدیریت اعضای عادی و همهٔ محتوا',manager:'افزودن، ویرایش و حذف محتوا',member:'ایجاد و ویرایش محتوا، بدون حذف',viewer:'فقط مشاهدهٔ محتوا',guest:'فقط مشاهدهٔ وظایف ارجاع‌شده به خودش'}
-const PAGES={reports:["گزارش‌ها","board"],disk:['فضای ذخیره‌سازی','disk'],home:['امروز','sun'],projects:['پروژه‌ها','folder'],project:['پروژه','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
+const PAGES={reports:["گزارش‌ها","board"],disk:['فضای ذخیره‌سازی','disk'],home:['پیشخوان','sun'],projects:['پروژه‌ها','folder'],project:['پروژه','folder'],tasks:['کارها','board'],calendar:['تقویم','calendar'],sheets:['کاربرگ‌ها','table'],docs:['اسناد','doc'],alerts:['صندوق','bell'],chat:['دستیار','chat'],team:['تیم','users'],prefs:['تنظیمات','settings']}
 const STATES=['برای انجام','در حال انجام','انجام شده'],LEVELS=['عادی','مهم','فوری']
 const TYPES={text:'متن (تشخیص خودکار)',number:'عدد',url:'پیوند'} // فقط همین سه قالب را سرور می‌پذیرد
 let me,people=[],projects=[],db,base,rev,write,del,manage,page='home',feed={notes:[],chat:[],pending:[],menu:[]}
@@ -155,13 +155,13 @@ async function api(url,data,method='POST'){
  if(r.ok)return r.json()
  const text={401:url==='/login'?'نام کاربری یا رمز صحیح نیست.':'نشست شما تمام شده است. دوباره وارد شوید.',403:'مجوز این کار را ندارید یا رمز قبلی اشتباه است.',400:url==='/state'&&projects.some(p=>p.restricted)?'ثبت نشد. در پروژهٔ خصوصی، مسئول باید عضو پروژه باشد و سند یا کاربرگ مرتبط هم در همان پروژه باشد.':'',409:url==='/project'?'پروژه‌ای با این نام وجود دارد.':url==='/team'?'این نام کاربری تکراری است یا عضو در یک پروژهٔ خصوصی کار دارد.':'اطلاعات هم‌زمان تغییر کرد. دوباره تلاش کنید.',410:'این لینک منقضی یا استفاده شده است.',413:'حجم اطلاعات بیش از حد مجاز است.',429:'یک دقیقهٔ دیگر دوباره تلاش کنید.',502:'ارتباط با بله برقرار نشد. توکن ربات را بررسی کنید.'}[r.status]||'ثبت نشد. مقدارهای واردشده را بررسی کنید.'
  if(r.status===401&&url!=='/login'){const expired=!!me||knownSession();markSession(false);clearDevice();login(expired?text:'')}
- throw Object.assign(Error(text),{status:r.status})
+ const detail=r.status===409&&url.startsWith('/api/v1/tasks/')?(await r.json().catch(()=>null))?.error:null;throw Object.assign(Error(text),{status:r.status,detail:typeof detail==='string'?detail:null})
 }
 const rebuild=()=>{db=structuredClone(base);for(const p of pending)p(db)}
 let entityVersions=new Map(),deletedVersions=new Map()
 async function pull(){
  const d=await api('/state?compact=1');if(me&&me.id===d.me.id&&d.rev<rev)return false
- const fresh=d.rev!==rev;if(lastUid&&lastUid!==d.me.id){pending=[];projectReminderCache.clear();dkReset();uxGroups=null;uxOwner=null;S.teamFilters={};S.peopleOpen=S.showCrew=S.showWeek=S.uxDates=false;S.uxTools=undefined;S.uxBaseFilters=false;S.hubView='all';S.hubId='';S.hubMine=false;S.docProject='';S.sheetProject=''}
+ const fresh=d.rev!==rev;if(lastUid&&lastUid!==d.me.id){pending=[];homeCal={key:'',seq:homeCal.seq+1,rows:[],notes:[],holidays:[]};S.homeAll=false;S.homeDay=S.week=today();projectReminderCache.clear();dkReset();uxGroups=null;uxOwner=null;S.teamFilters={};S.peopleOpen=S.showCrew=S.showWeek=S.uxDates=false;S.uxTools=undefined;S.uxBaseFilters=false;S.hubView='all';S.hubId='';S.hubMine=false;S.docProject='';S.sheetProject=''}
  if(lastUid!==d.me.id)deletedVersions.clear()
  lastUid=d.me.id
  entityVersions=new Map(d.value.tasks.map((t,i)=>[t.id,d.taskVersions?.[i]??d.versions?.[t.id]]))
@@ -248,7 +248,7 @@ async function flush(){
     if(e.status===409){
      const failed=pending.shift()
      await pull();render()
-     if(failed.arc)showUnsent(failed.arc);else toast(e.message,null,true)
+     if(failed.cycleId)toast(e.detail||'تغییر وضعیت ذخیره نشد؛ گردش کار یا وابستگی‌ها را در جزئیات کار بررسی کنید.',null,true);else if(failed.arc)showUnsent(failed.arc);else toast(e.message,null,true)
      continue
     }
     if(e.status===0){toast('ذخیره نشد؛ با برقراری اتصال دوباره ارسال می‌شود.',null,true);setTimeout(flush,6000);return}
@@ -295,7 +295,7 @@ async function poll(){
  if(linked&&f.linked&&$('#baleLink')){modal.close();toast('حساب بله متصل شد')}
  if(++tick%4===0&&!pending.length&&await pull()){remember();render()}
  else if(linked||dates||notesChanged&&['alerts','home'].includes(page))render()
- live();paintNav()
+ live();paintNav();if(page==='home')loadHomeAgenda()
 }
 let polling8=false
 async function refresh8(){
@@ -312,10 +312,13 @@ function fix(t,p={}){
  if(t.remind&&(!t.uid||!t.due))t.remind=''
  if(t.remind&&t.state!==2&&(['uid','due','remind'].some(k=>t[k]!==p[k])||p.state===2)&&Date.parse(t.due+'T'+t.remind+':00+03:30')<Date.now())t.remind=''
 }
-function patch(id,ch,msg){
+function patch(id,ch,msg,cycle=false){
  const t=task(id);if(!t||!write)return
  const old={remind:t.remind||''};for(const k in ch)old[k]=structuredClone(t[k])
- commit(d=>{const x=find(d,'tasks',id);if(!x)return false;const p={...x};Object.assign(x,structuredClone(ch));fix(x,p)},msg,msg&&(()=>patch(id,old,'')))
+ const expected=t.state;
+ const change=d=>{const x=find(d,'tasks',id);if(!x||cycle&&x.state!==expected)return false;const p={...x};Object.assign(x,structuredClone(ch));fix(x,p)}
+ if(cycle)change.cycleId=id;
+ commit(change,msg,msg&&(()=>patch(id,old,'')))
 }
 function create(o){
  const t={id:crypto.randomUUID(),body:'',state:0,level:0,due:'',doc:'',sheet:'',project:'',tags:'',steps:'',uid:null,...o}
@@ -345,8 +348,8 @@ const UX_NAV_SECTIONS=[
  ['پیگیری و ارتباط',['alerts','chat','reports']],
  ['مدیریت',['team','prefs','disk']]
 ];
-const uxNavLabel={home:'امروز و اولویت‌ها',tasks:'کارها و نماها',projects:'فضاهای پروژه',calendar:'تقویم و زمان‌بندی',docs:'اسناد و دانش',sheets:'کاربرگ‌ها',alerts:'صندوق اعلان‌ها',chat:'دستیار سیمبا',reports:'گزارش‌ها',team:'اعضای تیم',prefs:'تنظیمات حساب',disk:'فضای ذخیره‌سازی'};
-const uxNavAliases={tasks:'تسک وظیفه کانبان برد',projects:'پروژه فضای کاری',docs:'مستند دانش یادداشت',sheets:'شیت جدول داده',alerts:'اعلان یادآوری پیام',chat:'چت ربات هوش مصنوعی',prefs:'تنظیمات پروفایل حساب'};
+const uxNavLabel={home:'پیشخوان و برنامهٔ روز',tasks:'کارها و نماها',projects:'فضاهای پروژه',calendar:'تقویم و زمان‌بندی',docs:'اسناد و دانش',sheets:'کاربرگ‌ها',alerts:'صندوق اعلان‌ها',chat:'دستیار سیمبا',reports:'گزارش‌ها',team:'اعضای تیم',prefs:'تنظیمات حساب',disk:'فضای ذخیره‌سازی'};
+const uxNavAliases={home:'امروز برنامه روز پیشخوان',tasks:'تسک وظیفه کانبان برد',projects:'پروژه فضای کاری',docs:'مستند دانش یادداشت',sheets:'شیت جدول داده',alerts:'اعلان یادآوری پیام',chat:'چت ربات هوش مصنوعی',prefs:'تنظیمات پروفایل حساب'};
 function uxProject(){
  if(!me||me.role==='guest')return null;
  const id=page==='project'?S.hubId:page==='tasks'?S.project:page==='docs'?(find(db,'docs',S.doc)?.project||S.docProject):page==='sheets'?(find(db,'sheets',S.sheet)?.project||S.sheetProject):'';
@@ -400,7 +403,7 @@ function keepFocus(box,draw){
 let uxGroups=null,uxOwner=null
 function uxStatus(p){return !p.active?'off':!p.pending?'on':p.expires>Date.now()/1000?'wait':'past'}
 document.addEventListener('change',e=>{const k=e.target.dataset.userFilter;if(page==='team'&&['role','status','sort','group','project'].includes(k)){S.teamFilters={...S.teamFilters,[k]:e.target.value};S.peopleOpen=true;render(true);document.querySelector('[data-user-filter="'+k+'"]')?.focus({preventScroll:true})}})
-document.addEventListener('toggle',e=>{if(e.target.dataset?.uxState==='people')S.peopleOpen=e.target.open;if(e.target.matches?.('[data-reminders-fold]'))S.remindersOpen=e.target.open},true)
+document.addEventListener('toggle',e=>{if(e.target.dataset?.uxState==='people')S.peopleOpen=e.target.open;if(e.target.matches?.('[data-reminders-fold]'))S.remindersOpen=e.target.open;if(e.target.matches?.('.home-agenda-more'))S.homeAgendaMore=e.target.open?S.homeDay||today():'';if(e.target.matches?.('.home-done'))S.homeDoneOpen=e.target.open?S.homeDay||today():'';if(e.target.matches?.('.home-overdue-more'))S.homeOverdueOpen=e.target.open},true)
 async function uxDocSaved(id){
  try{
   await pull();remember();const tree=await loadDocTree(true,false);
@@ -440,6 +443,7 @@ function render(force){
    group.disabled=false
   }).catch(()=>{group.options[0].text='دسترسی به گروه‌ها ممکن نیست'})};details.addEventListener('toggle',loadGroups);loadGroups()}
  }
+ if(page==='home'){paintHomeAgenda();loadHomeAgenda()}
  if(page==='reports')window.SimbaReports?.mount($('#rpt-holder'));
  if(page==='disk')drawDisk(v);
  if(page==='calendar')window.SimbaCalendar?.mount($('#calendar-holder'),{me,projects,people,tasks:db.tasks,docs:db.docs,reminders:feed.pending,write,api,toast,day:S.day,openTask:(id,d)=>id?openPeek(id):newTask(0,d),openReminder:(d)=>A.reminder(d),openReminderList:()=>go('alerts')});
@@ -483,7 +487,7 @@ document.addEventListener('focusout',()=>setTimeout(()=>later&&render(),0))
 function go(p,push=true){
  if(!me||!allowed(p))return
  if(page==='docs'&&p!=='docs'&&window.SimbaNativeDocs?.active(S.doc)){window.SimbaNativeDocs.finish().then(ok=>{if(ok)go(p,push)});return}
- if(modal.open)modal.close();closePeek();page=p;S.q='';S.edit=false;S.cell=null;S.record=null
+ if(modal.open)modal.close();closePeek();if(page==='home'&&p!=='home'){homeCal={key:'',seq:homeCal.seq+1,rows:[],notes:[],holidays:[]}}page=p;if(p==='home')S.week=S.homeDay||today();S.q='';S.edit=false;S.cell=null;S.record=null
  if(push)try{history.pushState(null,'',p==='project'?'#project='+encodeURIComponent(S.hubId):'#'+p)}catch{}
  scrollTo(0,0);if(p==='project'){loadProjectReminders(S.hubId,true);loadHubDocTree(S.hubId,true)}if(p==='docs')loadDocTree(true,false).then(()=>{if(page==='docs'){if(window.SimbaNativeDocs?.active(S.doc))refreshDocChrome();else render(true)}});render(true)
 }
@@ -494,11 +498,13 @@ const head=(t,sub='',acts='')=>`<div class="head"><div><h1>${t}</h1>${sub?`<p>${
 const search=(ph='جست‌وجو')=>`<input type="search" id="search" value="${esc(S.q)}" placeholder="${ph}" aria-label="${ph}">`
 const has=s=>window.SimbaSearch?window.SimbaSearch.matches(s,S.q):String(s||'').toLowerCase().includes(S.q.trim().toLowerCase())
 const empty=(t,a='')=>`<div class="empty ux-empty"><span class="ux-empty-symbol" aria-hidden="true">${icon('search')}</span><p>${t}</p>${a?`<div class="ux-empty-actions">${a}</div>`:''}</div>`
-const check=t=>`<button type="button" class="check s${t.state} ${S.just===t.id?'just':''}" data-act="done:${t.id}" aria-label="${t.state===2?'بازگرداندن':'انجام شد'}: ${esc(t.title)}" ${write?'':'disabled'}>${icon('check')}</button>`
-const dueTag=t=>t.due?`<span class="task-due ${late(t)?'late':diff(t.due,today())<2&&t.state!==2?'soon':''}">${near(t.due)}</span>`:''
-function meta(t,who=true){
+const cycleNext=t=>(t.state+1)%3
+const cycleRecent=new Set()
+const check=t=>{const label='وضعیت '+t.title+': '+STATES[t.state]+'؛ تغییر به '+STATES[cycleNext(t)];return `<button type="button" class="check s${t.state} ${S.just===t.id?'just':''}" data-act="done:${t.id}" data-current-state="${t.state}" aria-label="${esc(label)}" title="${esc(label)}" ${write?'':'disabled'}>${icon('check')}</button>`}
+const dueTag=(t,full=false)=>t.due?`<span class="task-due ${late(t)?'late':diff(t.due,today())<2&&t.state!==2?'soon':''}">${full?esc(fa(t.due,{year:'numeric',month:'short',day:'numeric'})):near(t.due)}</span>`:''
+function meta(t,who=true,fullDue=false){
  const c=steps(t),pr=project(t.project),tags=(t.tags||'').split(/[,،]/).map(x=>x.trim()).filter(Boolean)
- return `<span class="meta">${pr&&page!=='projects'&&page!=='project'&&S.project!==String(pr.id)?`<span class="tagp" title="${esc(pr.title)}">${esc(pr.title)}</span>`:''}${tags.slice(0,2).map(x=>`<span class="pill" title="${esc(x)}" style="--h:${hue(x)}">${esc(x)}</span>`).join('')}${t.level?`<span class="pri${t.level}">${LEVELS[t.level]}</span>`:''}${dueTag(t)}${c.length?`<span class="prog">${icon('check')}${num(c.filter(x=>x.d).length)}/${num(c.length)}</span>`:''}${t.doc?icon('doc'):''}${t.sheet?icon('table'):''}${who&&ownerOf(t)?avatar(ownerOf(t),t.uid):''}</span>`
+ return `<span class="meta">${pr&&page!=='projects'&&page!=='project'&&S.project!==String(pr.id)?`<span class="tagp" title="${esc(pr.title)}">${esc(pr.title)}</span>`:''}${tags.slice(0,2).map(x=>`<span class="pill" title="${esc(x)}" style="--h:${hue(x)}">${esc(x)}</span>`).join('')}${t.level?`<span class="pri${t.level}">${LEVELS[t.level]}</span>`:''}${dueTag(t,fullDue)}${c.length?`<span class="prog">${icon('check')}${num(c.filter(x=>x.d).length)}/${num(c.length)}</span>`:''}${t.doc?icon('doc'):''}${t.sheet?icon('table'):''}${who&&ownerOf(t)?avatar(ownerOf(t),t.uid):''}</span>`
 }
 const drag=t=>write?`data-drag="${t.id}"`:''
 const row=t=>`<div class="trow ${t.state===2?'done':''}" data-flip="${t.id}" data-act="task:${t.id}" ${drag(t)}>${check(t)}<button type="button" class="ttl" data-act="task:${t.id}" dir="auto">${esc(t.title)}</button>${meta(t)}</div>`
@@ -507,8 +513,8 @@ const group=(t,a,extra='')=>a.length?`<section class="group"><h2>${t} <small>${n
 const bars=(a,max=9)=>`<span class="bars" aria-hidden="true">${a.slice(0,max).map(t=>`<i class="${t.state===2?'d':'l'+t.level}"></i>`).join('')}</span>`
 function week(act,sel){
  const s=shift(S.week,-wk(S.week))
- return `<div class="week">${ibtn('week:-7','هفتهٔ قبل','right')}${WD.map((n,i)=>{const d=shift(s,i),a=db.tasks.filter(t=>t.due===d),open=a.filter(t=>t.state!==2).length
- return `<button type="button" class="day ${d===today()?'now':''} ${i===6?'off':''}" data-act="${act}:${d}" data-drop="day:${d}" aria-pressed="${sel===d}" aria-label="${longDay(d)}، ${num(open)} کار باز"><span class="uxDayLong">${n}</span><span class="uxDayShort" aria-hidden="true">${n[0]}</span><b>${num(jd(d))}</b>${bars(a.sort((x,y)=>x.state-y.state))}</button>`}).join('')}${ibtn('week:7','هفتهٔ بعد','left')}</div>`
+ return `<div class="week">${ibtn('week:-7','هفتهٔ قبل','right')}${WD.map((n,i)=>{const d=shift(s,i),a=db.tasks.filter(t=>t.due===d&&(act!=='homeday'||homeTeam()||String(t.uid)===String(me.id))),open=a.filter(t=>t.state!==2).length
+ return `<button type="button" class="day ${d===today()?'now':''} ${i===6?'off':''}" data-act="${act}:${d}" data-drop="day:${d}" aria-pressed="${sel===d}" aria-label="${longDay(d)}، ${num(open)} کار باز" ${act==='homeday'?'data-home-week-label="'+esc(longDay(d)+'، '+num(open)+' کار باز')+'"':''}><span class="uxDayLong">${n}</span><span class="uxDayShort" aria-hidden="true">${n[0]}</span><b>${num(jd(d))}</b>${bars(a.sort((x,y)=>x.state-y.state))}${act==='homeday'?`<small class="home-week-event" data-home-week-day="${d}" hidden></small>`:''}</button>`}).join('')}${ibtn('week:7','هفتهٔ بعد','left')}</div>`
 }
 
 /* ========== دانش سازمانی: درخت، ناوبری و عملیات اسناد ========== */
@@ -861,24 +867,71 @@ function uxTaskFilterSummary(){
  if(!chips.length)return '';
  return '<div class="ux-filter-summary" role="group" aria-label="فیلترهای فعال"><span class="ux-filter-label">فیلترهای فعال</span>'+chips.map(([key,label])=>'<button type="button" class="ux-filter-chip" data-act="uxfilterclear:'+key+'" aria-label="'+esc('حذف فیلتر '+label)+'"><bdi dir="auto">'+esc(label)+'</bdi>'+icon('x')+'</button>').join('')+'<button type="button" class="ux-filter-reset" data-act="uxfilterclear:all">پاک کردن همه</button></div>';
 }
+/* Dashboard agenda: authorized calendar rows only, distinct occurrences, no duplicate task list. */
+let homeCal={key:'',seq:0,loaded:0,loading:false,error:'',rows:[],notes:[],holidays:[]};
+const homeCompact=matchMedia('(max-width:620px)');homeCompact.addEventListener('change',()=>{if(page==='home')paintHomeAgenda()});
+const homeTeam=()=>!!S.homeAll&&me?.role!=='guest';
+const homeMinute=ts=>{const [h,m]=latin(clock(ts/1000)).split(':').map(Number);return h*60+m};
+function homeRange(){const d=S.homeDay||today(),lo=S.showWeek?shift(d,-wk(d)):d;return [lo,S.showWeek?shift(lo,6):d]}
+function homeCalendarKey(){const [lo,hi]=homeRange();return JSON.stringify([me?.id,me?.role,feed.guard_epoch,rev,homeTeam(),lo,hi])}
+function homeCalendarData(){return homeCal.key===homeCalendarKey()?homeCal:null}
+function homeDayItems(d,calendar=homeCalendarData()){
+ const events=[],seen=new Set(),add=(k,x)=>{if(!seen.has(k)){seen.add(k);events.push(x)}};
+ for(const r of feed.pending||[]){const ts=Number(r.ts);if(Number.isFinite(new Date(ts*1000).getTime())&&tehranDay(ts)===d)add('r:'+r.id,{kind:'reminder',id:String(r.id),title:r.text,time:clock(ts),sort:homeMinute(ts*1000),meta:r.personal?'یادآوری شخصی':'یادآوری کار'})}
+ if(calendar&&!calendar.error){
+  for(const m of calendar.rows){const st=Date.parse(m.start),en=Date.parse(m.end);if(!Number.isFinite(st)||!Number.isFinite(en)||en<=st)continue;const first=isoDay(new Date(st)),last=isoDay(new Date(en-1));if(d<first||d>last)continue;
+   const time=first===d?clock(st/1000):'ادامه',end=isoDay(new Date(en))===d?clock(en/1000):last>d?'ادامه در روز بعد':'';
+   const org=typeof m.organization==='string'?m.organization:'',external=Array.isArray(m.external_participants)?m.external_participants.length:0;
+   add('m:'+m.id+':'+m.anchor,{kind:'meeting',id:String(m.id),anchor:String(m.anchor),title:m.title,time:time+(end?' تا '+end:''),sort:first===d?homeMinute(st):0,meta:[project(m.project)?.title,org,external?num(external)+' مهمان بیرونی':''].filter(Boolean).join(' · ')})
+  }
+  for(const n of calendar.notes){if(n.day!==d||String(n.creator)!==String(me.id))continue;const t=typeof n.time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(n.time)?n.time:'';add('n:'+n.id,{kind:'note',id:String(n.id),title:n.title,time:t?digits(t):'بدون ساعت',sort:t?Number(t.slice(0,2))*60+Number(t.slice(3)):0,meta:'یادداشت شخصی'})}
+  for(const h of calendar.holidays){if(h.date===d)add('h:'+d,{kind:'holiday',id:d,title:h.title||'تعطیل',time:'تمام روز',sort:0,meta:'تقویم'})}
+ }
+ return events.sort((a,b)=>a.sort-b.sort||a.kind.localeCompare(b.kind)||String(a.id).localeCompare(String(b.id)))
+}
+function homeAgendaRow(x){const labels={meeting:'جلسه',reminder:'یادآوری',note:'یادداشت',holiday:'تعطیل'},icons={meeting:'calendar',reminder:'bell',note:'doc',holiday:'sun'},action=x.kind==='meeting'?'homeMeeting:'+x.id+':'+x.anchor:x.kind==='note'?'homeNote:'+x.id:x.kind==='reminder'?'homeReminder:'+x.id:'';
+ const content=`<span class="home-event-icon ${x.kind}" aria-hidden="true">${icon(icons[x.kind])}</span><span class="home-event-text"><strong dir="auto">${esc(x.title||labels[x.kind])}</strong><small>${labels[x.kind]}${x.meta?' · '+esc(x.meta):''}</small></span><time>${esc(x.time)}</time>`;
+ return action?`<button type="button" class="home-event" data-act="${esc(action)}" aria-label="${esc(labels[x.kind]+'، '+x.title+'، '+x.time)}">${content}${icon('left')}</button>`:`<div class="home-event">${content}</div>`
+}
+function homeAgendaPartition(items,d){const kinds=['meeting','reminder','note'],limit=homeCompact.matches?(items.some(x=>x.kind==='note')?3:2):4,from=d===today()?homeMinute(Date.now()):0,picked=new Set(),upcoming=items.filter(x=>x.sort>=from);for(const k of kinds){const x=upcoming.find(x=>x.kind===k)||items.find(x=>x.kind===k);if(x&&picked.size<limit)picked.add(x)}for(const x of [...upcoming,...items]){if(picked.size>=limit)break;picked.add(x)}return [items.filter(x=>picked.has(x)),items.filter(x=>!picked.has(x))]}
+function homeAgendaHTML(){const d=S.homeDay||today(),c=homeCalendarData(),items=homeDayItems(d,c),[preview,rest]=homeAgendaPartition(items,d),loading=!c||c.loading&&!c.loaded,error=c?.error||'';return (loading?'<p class="home-agenda-state" role="status">در حال دریافت برنامهٔ تقویم…</p>':error?`<div class="home-agenda-state" role="alert"><span>برنامهٔ تقویم دریافت نشد.</span>${btn('homeAgendaRetry','تلاش دوباره','refresh','line-btn')}</div>`:'')+preview.map(homeAgendaRow).join('')+(rest.length?`<details class="home-agenda-more" ${S.homeAgendaMore===d?'open':''}><summary>${num(rest.length)} رویداد دیگر</summary>${rest.map(homeAgendaRow).join('')}</details>`:'')+(!items.length&&!loading&&!error?'<p class="home-agenda-state">برای این روز رویداد ثبت نشده است.</p>':'')}
+function homeOverdueRow(t){return `<div class="trow home-overdue-row" data-flip="${t.id}" data-act="task:${t.id}" ${drag(t)}>${check(t)}<button type="button" class="ttl" data-act="task:${t.id}" dir="auto">${esc(t.title)}</button>${meta(t,true,true)}</div>`}
+function homeOverdue(tasks,selected){const list=[...tasks].sort((a,b)=>(b.due===selected)-(a.due===selected)||byDue(a,b)),limit=homeCompact.matches?2:3;return `<section class="home-overdue" aria-labelledby="homeOverdueTitle"><div class="row home-overdue-head"><h2 id="homeOverdueTitle">کارهای عقب‌افتادهٔ انجام‌نشده <span data-home-overdue-count>${num(list.length)}</span></h2><small>موعد گذشته، تکمیل نشده</small></div>${list.length?list.slice(0,limit).map(homeOverdueRow).join(''):'<p class="home-overdue-empty">کار عقب‌افتاده‌ای ندارید.</p>'}${list.length>limit?`<details class="home-overdue-more" ${S.homeOverdueOpen?'open':''}><summary>${num(list.length-limit)} کار عقب‌افتادهٔ دیگر</summary>${list.slice(limit).map(homeOverdueRow).join('')}</details>`:''}</section>`}
+function homeSummary(dayAll,over,next){const c=homeCalendarData(),ready=!!c&&!c.error&&(!c.loading||c.loaded>0),items=homeDayItems(S.homeDay||today(),c),counts={meeting:items.filter(x=>x.kind==='meeting').length,reminder:items.filter(x=>x.kind==='reminder').length,note:items.filter(x=>x.kind==='note').length};
+ const stats=[['todo','برای انجام',dayAll.filter(t=>t.state===0).length],['doing','در حال انجام',dayAll.filter(t=>t.state===1).length],['done','تکمیل‌شده',dayAll.filter(t=>t.state===2).length],['meeting','جلسه',ready?counts.meeting:c?.error?'—':'…'],['reminder','یادآوری فعال',counts.reminder],['note','یادداشت',ready?counts.note:c?.error?'—':'…']];
+ return `<section class="home-overview" aria-label="خلاصهٔ روز"><div class="home-overview-head"><div><h2>خلاصهٔ روز</h2><p>بر اساس مهلت کارها · ساعت تهران</p></div>${btn('homeCalendar','تقویم این روز','calendar','line-btn')}</div><div class="home-metrics">${stats.map(([k,label,value])=>`<div class="home-metric ${k}" ${k==='note'&&!c?.notesSupported?'hidden':''}><span>${label}</span><b data-home-count="${k}">${typeof value==='number'?num(value):value}</b></div>`).join('')}</div>${(S.homeDay||today())===today()?`<div class="home-summary-links">${btn('uxjump:ahead',num(next.length)+' پیش رو','','line-btn')}</div>`:''}</section>`
+}
+function paintHomeAgenda(){if(page!=='home'||!me)return;const main=$('#homeAgendaBody');if(!main)return;const c=homeCalendarData(),items=homeDayItems(S.homeDay||today(),c),ready=!!c&&!c.error&&(!c.loading||c.loaded>0);
+ const more=!!main.querySelector('.home-agenda-more[open]');keepFocus(main,()=>{main.innerHTML=homeAgendaHTML();if(more&&main.querySelector('.home-agenda-more'))main.querySelector('.home-agenda-more').open=true});
+ for(const k of ['meeting','reminder','note']){const el=$('[data-home-count="'+k+'"]');if(el){el.textContent=k==='reminder'||ready?num(items.filter(x=>x.kind===k).length):c?.error?'—':'…';if(k==='note')el.closest('.home-metric').hidden=!c?.notesSupported}}
+ for(const el of $$('[data-home-week-day]')){const d=el.dataset.homeWeekDay,events=homeDayItems(d,c),count=events.length,button=el.closest('.day');el.textContent=count?num(count)+' رویداد':'';el.hidden=!count;button?.setAttribute('aria-label',(button.dataset.homeWeekLabel||'')+(count?'، '+num(count)+' رویداد تقویم':'')+(!ready?'، برنامهٔ تقویم هنوز دریافت نشده':'') )}
+}
+async function loadHomeAgenda(force=false){if(page!=='home'||!me||document.hidden)return;const key=homeCalendarKey(),old=homeCal.key===key?homeCal:null;if(!force&&old&&(old.loading||Date.now()-old.loaded<30000))return;const seq=homeCal.seq+1,[from,to]=homeRange(),scope=homeTeam()?'team':'personal';homeCal={key,seq,loaded:old?.loaded||0,loading:true,error:'',rows:old?.rows||[],notes:old?.notes||[],notesSupported:old?.notesSupported||false,holidays:old?.holidays||[]};paintHomeAgenda();
+ try{const r=await api('/calendar-data?'+new URLSearchParams({from,to,scope}));if(!Array.isArray(r.rows))throw Error('پاسخ تقویم معتبر نبود.');if(homeCal.seq!==seq||!me||page!=='home'||homeCalendarKey()!==key)return;
+  homeCal.rows=r.rows;homeCal.notes=Array.isArray(r.notes)?r.notes:[];homeCal.notesSupported=Array.isArray(r.notes);homeCal.holidays=Array.isArray(r.config?.holidays)?r.config.holidays:[];
+ }catch(e){if(homeCal.seq!==seq||!me||page!=='home'||homeCalendarKey()!==key)return;homeCal.error='دریافت ناموفق';homeCal.rows=[];homeCal.notes=[];homeCal.holidays=[]}
+ finally{if(homeCal.seq===seq&&me&&page==='home'&&homeCalendarKey()===key){homeCal.loading=false;homeCal.loaded=Date.now();paintHomeAgenda()}}
+}
+function homeFocus(selector){const e=$(selector);if(e){e.tabIndex=-1;e.focus({preventScroll:true});e.scrollIntoView({block:'start'})}}
+
 const VIEW={
  reports(){return '<div id="rpt-holder"></div>'},
  disk(){return headerDisk()},
 home(){
- const n=today(),selected=S.homeDay||n,all=S.homeAll&&me.role!=='guest',mine=db.tasks.filter(t=>(all||t.uid===me.id)&&t.state!==2).sort(byDue)
+ const n=today(),selected=S.homeDay||n,all=homeTeam(),scoped=db.tasks.filter(t=>all||String(t.uid)===String(me.id)),dayAll=scoped.filter(t=>t.due===selected),mine=scoped.filter(t=>t.state!==2).sort(byDue)
  const over=mine.filter(late),now=mine.filter(t=>t.due===n),next=mine.filter(t=>t.due>n),free=mine.filter(t=>!t.due),orphans=db.tasks.filter(t=>!t.uid&&!t.owner&&t.state!==2)
  const line=!mine.length?'کار بازی در این نما وجود ندارد.':[now.length?num(now.length)+' کار برای امروز':'برای امروز کاری ندارید',over.length?num(over.length)+' کار عقب‌افتاده':''].filter(Boolean).join(' و ')
  const one=selected!==n,dayTasks=mine.filter(t=>t.due===selected)
- const list=one?group(longDay(selected),dayTasks)||empty('برای این روز کاری ثبت نشده است.'):(group('عقب‌افتاده',over)+group('امروز',now)+(!now.length?'<p class="today-empty">برای امروز کاری ثبت نشده است.</p>':'')+group('پیش رو',next)+group('بدون مهلت',free))
-
- const rem=[...feed.pending].filter(r=>r.ts>=Date.now()/1000).sort((a,b)=>a.ts-b.ts).slice(0,4)
+ const list=one?group(longDay(selected),dayTasks.filter(t=>!late(t)))||(dayTasks.length?'<p class="today-empty">کارهای عقب‌افتادهٔ این روز در بخش بالا نمایش داده شده‌اند.</p>':empty('برای این روز کاری ثبت نشده است.')):(group('امروز',now)+(!now.length?'<p class="today-empty">برای امروز کاری ثبت نشده است.</p>':'')+group('پیش رو',next)+group('بدون مهلت',free))
+ 
+ const rem=[...feed.pending].filter(r=>r.ts>=Date.now()/1000&&tehranDay(r.ts)!==selected).sort((a,b)=>a.ts-b.ts).slice(0,4)
  const notes=feed.notes.filter(x=>!x.seen).slice(0,3)
  const team=me.role==='guest'?'':`<details class="today-panel uxFold" ${S.showCrew?'open':''} data-ux-state="showCrew"><summary>فعالیت تیم <small>${num(active().length)} نفر</small></summary>${active().map(p=>{const a=db.tasks.filter(t=>t.uid===p.id&&t.state!==2),doing=a.filter(t=>t.state===1);return `<div class="member"><div class="row"><span class="line">${avatar(p.name,p.id)}<b>${esc(p.name)}</b></span><small>${a.length?num(a.length)+' کار باز':'بدون کار باز'}</small></div>${doing[0]?`<small>${esc(doing[0].title)}${doing.length>1?' و '+num(doing.length-1)+' کار دیگر':''}</small>`:''}${bars(a,14)}</div>`}).join('')}</details>`
- const viewDay=one?longDay(selected):'امروز'
- return `<header class="ux-day"><div class="ux-date" aria-hidden="true"><i></i><b>${num(jd(selected))}</b></div><div><h1>${viewDay}${one?'':' <small>'+longDay(n)+'</small>'}</h1><p class="uxLineSm">${one?num(dayTasks.length)+' کار باز':esc(line)}</p><p class="uxLineLg">${one?num(dayTasks.length)+' کار باز':(all?'تمام تیم':'کارهای من')+' · '+num(mine.length)+' کار باز'}</p></div><div class="uxStats" ${one?'hidden':''}>${[['late','عقب‌افتاده',over.length],['now','امروز',now.length],['ahead','پیش رو',next.length]].map(([k,t,n])=>`<button type="button" class="uxStat" data-act="uxjump:${k}" ${!n?'disabled':''}><b>${num(n)}</b><span>${t}</span></button>`).join('')}</div><div class="home-mobile-tools">${ibtn('palette','جست‌وجو','search')}${btn('go:alerts','','bell','ic','aria-label="اعلان‌ها" data-nav="alerts"')}</div></header>
+ const doneDay=dayAll.filter(t=>t.state===2),viewDay='پیشخوان'
+ return `<header class="ux-day"><div class="ux-date" aria-hidden="true"><i></i><b>${num(jd(selected))}</b></div><div><h1>${viewDay} <small>${esc(longDay(selected))}</small></h1><p class="uxLineSm">${one?num(dayTasks.length)+' کار باز':esc(line)}</p><p class="uxLineLg">${one?num(dayTasks.length)+' کار باز':(all?'تمام تیم':'کارهای من')+' · '+num(mine.length)+' کار باز'}</p></div><div class="uxStats" ${one?'hidden':''}>${[['late','عقب‌افتاده',over.length],['now','امروز',now.length],['ahead','پیش رو',next.length]].map(([k,t,n])=>`<button type="button" class="uxStat" data-act="uxjump:${k}" ${!n?'disabled':''}><b>${num(n)}</b><span>${t}</span></button>`).join('')}</div><div class="home-mobile-tools">${ibtn('palette','جست‌وجو','search')}${btn('go:alerts','','bell','ic','aria-label="اعلان‌ها" data-nav="alerts"')}</div></header>
  <div class="ux-scope">${me.role!=='guest'?seg('دامنه کارها',[['homeall:mine','کارهای من',!all],['homeall:all','همهٔ تیم',all]]):''}<span class="line">${one?btn('uxnow','امروز','','line-btn'):''}${btn('uxweek','هفته','calendar','line-btn','aria-controls="weekRow" aria-expanded="'+!!S.showWeek+'"')}</span></div>
  <div id="weekRow" class="ux-week" ${S.showWeek?'':'hidden'}>${week('homeday',selected)}</div>
- <div class="today-layout"><div class="today-main">${write?`<form class="today-quick" id="homequick"><input name="text" required maxlength="400" autocomplete="off" aria-label="کار جدید" placeholder="کار جدید برای ${esc(selected===n?'امروز':longDay(selected))}…"><button class="primary" type="submit">${icon('plus')} افزودن</button></form>`:''}<div class="today-list">${list}</div>${orphans.length&&!all&&!one?group('بدون مسئول',orphans.slice(0,5)):''}</div><div class="today-side"><section class="today-panel"><div class="row"><h2>یادآوری‌ها</h2>${ibtn('reminder:'+selected,'افزودن یادآوری','plus')}</div>${rem.map(r=>`<div class="today-reminder"><b>${esc(r.text)}</b><small>${stamp(r.ts)}</small></div>`).join('')||'<p class="today-empty">یادآوری فعالی ندارید.</p>'}${btn('go:alerts','مشاهدهٔ یادآوری‌ها','bell','line-btn')}</section><section class="today-panel"><div class="row"><h2>تازه‌ها</h2>${notes.length?`<small>${num(notes.length)} جدید</small>`:''}</div>${notes.map(r=>`<div class="today-note"><b>${esc(r.text.slice(0,180))}</b><small>${stamp(r.ts)}</small></div>`).join('')||'<p class="today-empty">اعلان تازه‌ای ندارید.</p>'}${btn('go:alerts','دیدن همهٔ اعلان‌ها','bell','line-btn')}</section>${team}</div></div>`
+ ${homeOverdue(over,selected)}${homeSummary(dayAll,over,next)}<div class="today-layout"><section class="today-panel home-agenda" aria-label="برنامهٔ روز"><div class="row home-agenda-head"><h2>برنامهٔ روز</h2><small>ساعت تهران</small></div><div id="homeAgendaBody">${homeAgendaHTML()}</div></section><div class="today-main">${write?`<form class="today-quick" id="homequick"><input name="text" required maxlength="400" autocomplete="off" aria-label="کار جدید" placeholder="کار جدید برای ${esc(selected===n?'امروز':longDay(selected))}…"><button class="primary" type="submit">${icon('plus')} افزودن</button></form>`:''}<div class="today-list">${list}${doneDay.length?`<details class="home-done" ${S.homeDoneOpen===selected?'open':''}><summary>کارهای تکمیل‌شدهٔ این روز · ${num(doneDay.length)}</summary>${doneDay.map(row).join('')}</details>`:''}</div>${orphans.length&&!all&&!one?group('بدون مسئول',orphans.slice(0,5)):''}</div><div class="today-side"><section class="today-panel"><div class="row"><h2>یادآوری‌های پیش رو</h2>${ibtn('reminder:'+selected,'افزودن یادآوری','plus')}</div>${rem.map(r=>`<div class="today-reminder"><b>${esc(r.text)}</b><small>${stamp(r.ts)}</small></div>`).join('')||'<p class="today-empty">یادآوری فعالی در روزهای دیگر ندارید.</p>'}${btn('go:alerts','مشاهدهٔ یادآوری‌ها','bell','line-btn')}</section><section class="today-panel"><div class="row"><h2>تازه‌ها</h2>${notes.length?`<small>${num(notes.length)} جدید</small>`:''}</div>${notes.map(r=>`<div class="today-note"><b>${esc(r.text.slice(0,180))}</b><small>${stamp(r.ts)}</small></div>`).join('')||'<p class="today-empty">اعلان تازه‌ای ندارید.</p>'}${btn('go:alerts','دیدن همهٔ اعلان‌ها','bell','line-btn')}</section>${team}</div></div>`
 },
 tasks(){
  const n=today(),names=[...new Set(db.tasks.map(ownerOf).filter(Boolean))]
@@ -944,7 +997,7 @@ alerts(){
  const p=feed.pending,n=feed.notes.filter(x=>S.note==='all'||!x.seen),unread=feed.notes.some(x=>!x.seen)
  const st={queued:'در صف بله',sent:'در بله هم ارسال شد',failed:'ارسال به بله ناموفق بود',sending:'در حال ارسال به بله'}
  const item=x=>`<div data-ux-note class="note ${x.seen?'':'new'}"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)}${st[x.status]?' · '+st[x.status]:''}</small></div><div class="line">${x.task&&task(x.task)?btn('opennote:'+x.id+':'+x.task,'باز کردن','','line-btn'):''}${btn('snooze:'+x.id,'یک ساعت بعد')}${x.status==='failed'&&!x.task&&feed.linked?btn('retry:'+x.id,'ارسال دوباره'):''}${x.seen?'':ibtn('seen:'+x.id,'خواندم','check')}</div></div>`
- const pendingPanel=p.length?`<details class="ux-reminders-fold group" data-reminders-fold ${S.remindersOpen?'open':''}><summary><h2>یادآوری‌های پیش رو <small>${num(p.length)}</small></h2>${icon('down')}</summary><div class="ux-reminders-list">${p.map(x=>`<div class="note"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${{1:'هر روز',7:'هر هفته'}[x.period]||'یک‌بار'}</small></div>${x.personal?btn('cancel:'+x.id,'لغو'):''}</div>`).join('')}</div></details>`:''
+ const pendingPanel=p.length?`<details class="ux-reminders-fold group" data-reminders-fold ${S.remindersOpen?'open':''}><summary><h2>یادآوری‌های پیش رو <small>${num(p.length)}</small></h2>${icon('down')}</summary><div class="ux-reminders-list">${p.map(x=>`<div class="note" data-reminder-id="${esc(x.id)}"><i class="dot"></i><div><p dir="auto">${esc(x.text)}</p><small>${stamp(x.ts)} · ${{1:'هر روز',7:'هر هفته'}[x.period]||'یک‌بار'}</small></div>${x.personal?btn('cancel:'+x.id,'لغو'):''}</div>`).join('')}</div></details>`:''
  const groups=[['خوانده‌نشده',n.filter(x=>!x.seen)],['امروز',n.filter(x=>x.seen&&tehranDay(x.ts)===today())],['پیش‌تر',n.filter(x=>x.seen&&tehranDay(x.ts)!==today())]]
  const content=groups.filter(([,items])=>items.length).map(([caption,items])=>`<section class="uxInbox"><h2>${caption} <small>${num(items.length)}</small></h2>${items.map(item).join('')}</section>`).join('')||'<div class="empty ux-empty"><span class="ux-empty-symbol" aria-hidden="true">'+icon('bell')+'</span><h2>چیز تازه‌ای ندارید</h2><p>'+(S.note==='new'?'همه را خوانده‌اید.':'ارجاع‌ها و یادآوری‌ها اینجا می‌آیند.')+'</p>'+btn('reminder','یادآوری جدید','plus','line-btn')+'</div>'
  return `<div class="narrow">${head('صندوق','',btn('reminder','یادآوری جدید','plus','primary'))}<div class="bar">${seg('نمایش',[['note:all','همه',S.note==='all'],['note:new','خوانده‌نشده',S.note==='new']])}<span class="push">${unread?btn('read','همه را خواندم','check'):''}</span></div>${content}${pendingPanel}</div>`
@@ -954,7 +1007,7 @@ alerts(){
   const controls=feed.restricted?'':'<button class="line-btn ai-proposals-open" type="button">پیشنهادها</button>'+own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):'')
   const compact=controls?'<details class="chat-top-menu"><summary aria-label="تنظیمات دستیار" title="تنظیمات دستیار">'+icon('more')+'</summary><div class="chat-top-panel">'+controls+'</div></details>':''
   return `<div class="narrow chat-screen ${S.chatQuick?'chat-quick-open':''}">${head('دستیار',feed.restricted?'حالت خواندنی · فقط داده‌های مجاز':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها','<div class="chat-desktop-actions line">'+controls+'</div>'+compact)}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${feed.restricted?'':ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')+'<button type="button" class="ic" data-act="imageocr" title="استخراج متن تصویر" aria-label="استخراج متن تصویر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg></button>'}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به دستیار"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></div>`
- },
+ }, 
 team(){
  const f=S.teamFilters||{},counts=new Map()
  for(const t of db.tasks)if(t.state!==2&&t.uid)counts.set(t.uid,(counts.get(t.uid)||0)+1)
@@ -1437,15 +1490,20 @@ const A={
 
  jump(id){modal.close();openPeek(id)},
  create(){const o=parseQuick($('#pq').value);modal.close();if(o.title)create({uid:me.id,...o})},
- done(id){const t=task(id);S.just=id;patch(id,{state:t.state===2?0:2},t.state===2?'دوباره باز شد':'انجام شد')},
+ done(id){const t=task(id);if(!t||!write||Number(this.dataset.currentState)!==t.state||cycleRecent.has(id)||pending.some(op=>op.cycleId===id))return;cycleRecent.add(id);setTimeout(()=>cycleRecent.delete(id),350);const state=cycleNext(t);if(state===2)S.just=id;patch(id,{state},'وضعیت: '+STATES[state],true)},
  set(k,v){const s={state:STATES,level:LEVELS}[k][v];patch(S.peek,{[k]:+v},(k==='state'?'وضعیت: ':'اولویت: ')+s)},
  due(id){pickDate(this,task(id).due,v=>patch(id,{due:v},v?'مهلت: '+near(v):'مهلت برداشته شد'))},
  uncheck(i){patch(S.peek,{steps:packSteps(steps(task(S.peek)).filter((_,n)=>n!=i))},'مورد حذف شد')},
  async del(k,id){const n=find(db,k,id)?.title,kind={tasks:'task',docs:'document',sheets:'sheet'}[k];if(!n)return;const ok=kind&&window.SimbaRelations?.confirmRemoval?await SimbaRelations.confirmRemoval({kind,id},n,'حذف'):await ask('«'+n+'» حذف شود؟','حذف');if(ok&&find(db,k,id)){if(modal.open)modal.close();remove(k,id)}},
  goto(k,id){const kind=k==='doc'?'docs':'sheets',x=find(db,kind,id);if(!x)return;if(k==='doc'){if(modal.classList.contains('palette'))modal.close();DK.search='';DK.tab='all';return dkOpenNode(id)}S.sheet=id;if(S.sheetProject&&!projectMatch(x,S.sheetProject))S.sheetProject='';go(kind)},
  week(n){S.week=shift(S.week,+n);if(page==='home')S.homeDay=shift(S.homeDay||today(),+n);render(true)},
- homeday(d){S.homeDay=d;render(true)},
+ homeday(d){S.homeDay=S.week=d;render(true)},
  homeall(v){S.homeAll=v==='all';render(true)},
+ homeAgendaRetry(){return loadHomeAgenda(true)},
+ homeCalendar(){const d=S.homeDay||today(),scope=homeTeam()?'team':'personal';S.day=d;go('calendar');window.SimbaCalendar?.navigate?.(d,scope)},
+ async homeMeeting(id,anchor){if(!/^[a-f0-9]{32}$/.test(id)||!/^\d{4}-\d{2}-\d{2}$/.test(anchor))return;const d=S.homeDay||today();S.day=d;go('calendar');return window.SimbaCalendar?.open(id+':'+anchor)},
+ async homeNote(id){const d=S.homeDay||today(),scope=homeTeam()?'team':'personal';S.day=d;go('calendar');if(window.SimbaCalendar?.navigate)await window.SimbaCalendar.navigate(d,scope);return window.SimbaCalendar?.openNote?.(id)},
+ homeReminder(id){if(!(feed.pending||[]).some(r=>String(r.id)===id))return;S.remindersOpen=true;go('alerts');homeFocus('[data-reminder-id="'+CSS.escape(id)+'"]')},
  pick(d){if(page==='home'){S.quick=d;go('tasks')}else{S.quick=S.quick===d?'all':d;S.uxDates=false;render(true)}},
  uxreset(){S.teamFilters={};S.q='';render(true)},
  async uxmember(id){
@@ -1463,9 +1521,9 @@ const A={
  uxgoto(id){modal.close();openPeek(id)},
  uxhub(k){S.hubView=k;render(true)},
  uxauto(id){const p=project(id);if(p&&(manage||del&&p.created_by===me.id)&&['owner','admin','manager'].includes(me.role))window.SimbaAutomation?.open(p.id,db.tasks.filter(x=>String(x.project)===String(p.id)),people.filter(x=>x.active),db.sheets.filter(x=>String(x.project)===String(p.id)),db.docs.filter(x=>String(x.project)===String(p.id)),me.id)},
- uxjump(k){S.homeDay=S.week=today();render(true);const h=$$('.today-list .group>h2').find(x=>x.textContent.startsWith(({late:'عقب‌افتاده',now:'امروز',ahead:'پیش رو'})[k]));if(h){h.tabIndex=-1;h.focus({preventScroll:true});h.scrollIntoView({block:'center'})}},
+ uxjump(k){if(k==='late'){homeFocus('#homeOverdueTitle');return}S.homeDay=S.week=today();render(true);const h=$$('.today-list .group>h2').find(x=>x.textContent.startsWith(({late:'عقب‌افتاده',now:'امروز',ahead:'پیش رو'})[k]));if(h){h.tabIndex=-1;h.focus({preventScroll:true});h.scrollIntoView({block:'center'})}},
  uxnow(){S.homeDay=S.week=today();render(true)},
- uxweek(){S.showWeek=!S.showWeek;render(true)},
+ uxweek(){S.showWeek=!S.showWeek;if(S.showWeek)S.week=S.homeDay||today();render(true)},
  uxdates(){S.uxDates=!S.uxDates;render(true)},
  uxbasefilters(){S.uxBaseFilters=!S.uxBaseFilters;render(true)},
  uxsearchtasks(){S.uxBaseFilters=true;render(true);$('#view #search')?.focus()},

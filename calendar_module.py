@@ -15,6 +15,12 @@ def ensure(c):
     CREATE TABLE IF NOT EXISTS cal_exceptions(
       series text NOT NULL REFERENCES cal_meetings(id), anchor date NOT NULL,
       payload jsonb, canceled boolean NOT NULL DEFAULT false, PRIMARY KEY(series,anchor));
+    CREATE TABLE IF NOT EXISTS cal_notes(
+      id text PRIMARY KEY, creator bigint NOT NULL, day date NOT NULL,
+      title text NOT NULL, body text NOT NULL, clock text NOT NULL DEFAULT '',
+      rev bigint NOT NULL DEFAULT 1, deleted boolean NOT NULL DEFAULT false,
+      created bigint NOT NULL, changed bigint NOT NULL);
+    CREATE INDEX IF NOT EXISTS cal_notes_owner_day ON cal_notes(creator,day) WHERE NOT deleted;
     CREATE TABLE IF NOT EXISTS cal_work_config(id integer PRIMARY KEY CHECK(id=1), body jsonb NOT NULL, rev bigint NOT NULL);
     CREATE TABLE IF NOT EXISTS cal_due_cursor(id integer PRIMARY KEY CHECK(id=1), stamp bigint NOT NULL);
     CREATE INDEX IF NOT EXISTS cal_meeting_creator ON cal_meetings(creator) WHERE NOT deleted;
@@ -53,6 +59,55 @@ def wall(d,t):
     x=naive.replace(tzinfo=TZ,fold=0)
     if x.astimezone(dt.timezone.utc).astimezone(TZ).replace(tzinfo=None)!=naive:return None
     return x
+def external_contacts(data):
+    org=string(data.get('organization',''),200)
+    rows=data.get('external_participants',[])
+    if not isinstance(rows,list) or len(rows)>50:raise ValueError('invalid external participants')
+    out=[]; seen=set()
+    for x in rows:
+        if not isinstance(x,dict) or not set(x)<= {'name','organization'}:raise ValueError('invalid external participant')
+        name=string(x.get('name',''),160,True);company=string(x.get('organization',''),200)
+        key=(' '.join(name.split()).casefold(),' '.join(company.split()).casefold())
+        if key in seen:raise ValueError('duplicate external participant')
+        seen.add(key);out.append(dict(name=name,organization=company))
+    return org,out
+
+def note_view(r):
+    return dict(id=r['id'],creator=r['creator'],day=r['day'].isoformat(),title=r['title'],body=r['body'],time=r['clock'],rev=r['rev'],editable=True)
+
+def get_note(c,u,id):
+    a=actor(c,u)
+    r=c.execute('SELECT * FROM cal_notes WHERE id=%s AND creator=%s AND NOT deleted',(idstr(id),a['id'])).fetchone()
+    if not r:raise PermissionError('note unavailable')
+    n=note_view(r);n['editable']=a['role'] in WRITERS;return n
+
+def note_action(c,a,d,now):
+    if a['role'] not in WRITERS:raise PermissionError('note write unavailable')
+    op=d['op'];id=idstr(d.get('id'))
+    r=c.execute('SELECT * FROM cal_notes WHERE id=%s FOR UPDATE',(id,)).fetchone()
+    if r and (r['creator']!=a['id'] or r['deleted']):raise PermissionError('note unavailable')
+    if op=='note_delete':
+        if not r:raise PermissionError('note unavailable')
+        if type(d.get('rev')) is not int or d['rev']!=r['rev']:raise ValueError('note changed; refresh')
+        c.execute('UPDATE cal_notes SET deleted=true,rev=rev+1,changed=%s WHERE id=%s',(now,id))
+        return dict(ok=True,id=id,rev=r['rev']+1)
+    n=d.get('note')
+    if not isinstance(n,dict) or not set(n)<= {'title','body','day','time'}:raise ValueError('invalid note')
+    day=date(n.get('day'));title=string(n.get('title',''),200,True);body=string(n.get('body',''),10000);clock=n.get('time','')
+    if not isinstance(clock,str) or clock and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',clock):raise ValueError('invalid time')
+    vals=(day,title,body,clock)
+    if r:
+        if d.get('rev') is None and vals==(r['day'],r['title'],r['body'],r['clock']):return dict(ok=True,id=id,rev=r['rev'])
+        if type(d.get('rev')) is not int or d['rev']!=r['rev']:raise ValueError('note changed; refresh')
+        c.execute('UPDATE cal_notes SET day=%s,title=%s,body=%s,clock=%s,changed=%s,rev=rev+1 WHERE id=%s',(*vals,now,id))
+        return dict(ok=True,id=id,rev=r['rev']+1)
+    if d.get('rev') is not None:raise PermissionError('note unavailable')
+    # Serialize identical client IDs before insert; no duplicates on retried requests.
+    c.execute('INSERT INTO cal_notes(id,creator,day,title,body,clock,created,changed) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',(id,a['id'],*vals,now,now))
+    r=c.execute('SELECT * FROM cal_notes WHERE id=%s',(id,)).fetchone()
+    if not r or r['creator']!=a['id'] or r['deleted'] or vals!=(r['day'],r['title'],r['body'],r['clock']):raise PermissionError('note unavailable')
+    return dict(ok=True,id=id,rev=r['rev'])
+
 def normalize(c,a,data):
     if not isinstance(data,dict):raise ValueError('invalid meeting')
     start=timestamp(data.get('start'));end=timestamp(data.get('end'))
@@ -84,7 +139,8 @@ def normalize(c,a,data):
         if not isinstance(rule,dict) or rule.get('mode','calendar')!='calendar':raise ValueError('invalid recurrence')
         rule=task_schedule.normalize_rule(rule,start.date().isoformat())
         # Saturday-start weekly rule implemented in next_anchor below.
-    return dict(title=string(data.get('title',''),200,True),description=string(data.get('description',''),5000),
+    org,external=external_contacts(data)
+    return dict(organization=org,external_participants=external,title=string(data.get('title',''),200,True),description=string(data.get('description',''),5000),
         start=start.isoformat(),end=end.isoformat(),duration=duration,scope=scope,project=p,participants=sorted(participants),
         reminders=sorted(remind,reverse=True),location=string(data.get('location',''),500),link=link,docs=docs,
         decisions=string(data.get('decisions',''),5000),rule=rule)
@@ -112,6 +168,7 @@ def meeting_access(c,uid,id):
     try:return bool(get_meeting(c,{'id':uid},id))
     except (ValueError,TypeError,PermissionError):return False
 def view_row(c,a,r,anchor,p):
+    p=dict(p);p.setdefault('organization','');p.setdefault('external_participants',[])
     if p['docs']:
         import doc_tree
         allowed={n['id'] for n in doc_tree.get(c,a)['nodes'] if n['kind']=='document' and n['status']=='active'}
@@ -189,9 +246,15 @@ def get(c,u,lo,hi,scope='personal',project=None,members=None):
             rows.append(view_row(c,a,r,anchor,p))
     rows.sort(key=lambda x:(timestamp(x['start']).timestamp(),x['id'],x['anchor']))
     if len(rows)>5000:raise ValueError('range too dense')
-    return dict(rows=rows,config=config(c))
+    notes=[]
+    if scope!='project' and (not members or a['id'] in members):
+        for r in c.execute('SELECT * FROM cal_notes WHERE creator=%s AND NOT deleted AND day BETWEEN %s AND %s ORDER BY day,clock,id LIMIT 5001',(a['id'],lo,hi)):
+            n=note_view(r);n['editable']=a['role'] in WRITERS;notes.append(n)
+        if len(notes)>5000:raise ValueError('range too dense')
+    return dict(rows=rows,notes=notes,config=config(c))
 def act(c,u,d):
     a=actor(c,u);op=d.get('op');now=int(time.time())
+    if op in ('note_save','note_delete'):return note_action(c,a,d,now)
     if op=='business_day':
         return dict(date=business_due(config(c),date(d.get('date')),integer(d.get('days'),-3660,3660)).isoformat())
     if op=='settings':
@@ -215,6 +278,8 @@ def act(c,u,d):
         if op!='save':raise ValueError('id required')
         p=normalize(c,a,d.get('meeting'));id=uuid.uuid4().hex
         c.execute('INSERT INTO cal_meetings(id,creator,payload,created,changed) VALUES(%s,%s,%s,%s,%s)',(id,a['id'],Jsonb(p),now,now))
+        import personal_notice as pn
+        pn.meeting(c,a['id'],p,None,id,1,a['id'])
         return dict(ok=True,id=id,rev=1)
     r=c.execute('SELECT * FROM cal_meetings WHERE id=%s FOR UPDATE',(idstr(id),)).fetchone()
     if not r or not visible(c,a,r) or not editable(a,r):raise PermissionError('meeting unavailable')
@@ -225,8 +290,23 @@ def act(c,u,d):
         anchor=date(d.get('anchor'))
         if anchor not in anchors(r['payload'],r['cutoff'],anchor):raise ValueError('invalid occurrence')
     else:anchor=None
+    before=r['payload']
+    if mode=='one' and r['payload']['rule']:
+        prior_exception=c.execute('SELECT payload,canceled FROM cal_exceptions WHERE series=%s AND anchor=%s',(id,anchor)).fetchone()
+        if prior_exception:before=None if prior_exception['canceled'] else prior_exception['payload'] or before
+    if before is not None:
+        before=dict(before);before.setdefault('organization','');before.setdefault('external_participants',[])
     if op=='save':
-        p=normalize(c,a,d.get('meeting'))
+        incoming=d.get('meeting')
+        if not isinstance(incoming,dict):raise ValueError('invalid meeting')
+        previous=r['payload']
+        if mode=='one':
+            e=c.execute('SELECT payload FROM cal_exceptions WHERE series=%s AND anchor=%s',(id,anchor)).fetchone()
+            if e and e['payload'] is not None:previous=e['payload']
+        incoming=dict(incoming)
+        for k,default in [('organization',''),('external_participants',[])]:
+            if k not in incoming:incoming[k]=previous.get(k,default)
+        p=normalize(c,a,incoming)
         # Series scope cannot be moved; cross-scope exceptions would leak access.
         if (p['scope'],p['project'])!=(r['payload']['scope'],r['payload']['project']):raise ValueError('scope cannot change')
     if mode=='one':
@@ -259,6 +339,10 @@ def act(c,u,d):
                 if any(x['anchor'] not in allowed for x in overrides):raise ValueError('existing exceptions conflict with changed schedule')
             c.execute('UPDATE cal_meetings SET payload=%s WHERE id=%s',(Jsonb(p),id))
     c.execute('UPDATE cal_meetings SET rev=rev+1,changed=%s WHERE id=%s',(now,id))
+    import personal_notice as pn
+    ref=(new if mode=='future' and op=='save' else id)+(':'+anchor.isoformat() if mode=='one' else '')
+    if op=='delete' or before!=p or mode=='future':
+        pn.meeting(c,r['creator'],p if op=='save' else None,before,ref,r['rev']+1,a['id'],scope_key=id+(':'+anchor.isoformat() if anchor else ''))
     return dict(ok=True,id=new if mode=='future' and op=='save' else id,rev=1 if mode=='future' and op=='save' else r['rev']+1)
 def run_due(c,publish,now=None):
     now=int(time.time()) if now is None else integer(now,0,2**63-1)

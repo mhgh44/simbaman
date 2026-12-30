@@ -47,7 +47,9 @@ def schedule(c,uid,t):
         if when<=now:return 'این ساعت گذشته است. یک زمان آینده انتخاب کنید.'
     else:return 'مثلاً بنویسید «یادم بنداز فردا ساعت ۹ جلسه» یا «یادآوری ۲۰ دقیقه دیگر تماس»'
     if len(title)>500:return 'متن یادآوری را کوتاه‌تر کنید.'
-    c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s)',(uid,title,int(when.timestamp())))
+    rid=c.execute('INSERT INTO reminders(uid,text,ts) VALUES(%s,%s,%s) RETURNING id',(uid,title,int(when.timestamp()))).fetchone()['id']
+    import personal_notice as pn
+    pn.reminder(c,uid,rid,actor=uid)
     return 'یادآوری ثبت شد • '+title+' • '+when.strftime('%Y-%m-%d ساعت %H:%M')+' به وقت تهران'
 def query(t):
     if t in ('/tasks','کارهای من','وظایف من','کارام','خلاصه','گزارش','چه کارهایی دارم','کارام چیه'):return 'all'

@@ -20,12 +20,18 @@ def decode_photo(value):
 
 def save(db,u,d):
     if d=={'remove':True}:
-        db.execute('DELETE FROM user_avatars WHERE uid=%s',(u['id'],))
+        if db.execute('DELETE FROM user_avatars WHERE uid=%s',(u['id'],)).rowcount:
+            import personal_notice as pn
+            pn.account(db,u['id'])
         return {}
     if set(d)!={'jpeg'}:raise ValueError('invalid arguments')
     photo=decode_photo(d['jpeg'])
     version=secrets.token_hex(12)
-    db.execute('INSERT INTO user_avatars(uid,photo,version) VALUES(%s,%s,%s) ON CONFLICT(uid) DO UPDATE SET photo=excluded.photo,version=excluded.version',(u['id'],photo,version))
+    changed=db.execute('INSERT INTO user_avatars(uid,photo,version) VALUES(%s,%s,%s) ON CONFLICT(uid) DO UPDATE SET photo=excluded.photo,version=excluded.version WHERE user_avatars.photo IS DISTINCT FROM excluded.photo RETURNING version',(u['id'],photo,version)).fetchone()
+    if changed:
+        import personal_notice as pn
+        pn.account(db,u['id'])
+    else:version=db.execute('SELECT version FROM user_avatars WHERE uid=%s',(u['id'],)).fetchone()['version']
     return {'version':version}
 
 def get(db,u,uid):

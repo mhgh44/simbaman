@@ -5,3 +5,16 @@
 
 /* Dense month: keep action targets at WCAG minimum without inflating entire grid. */
 .cl-date{min-inline-size:28px;min-block-size:28px}.cl-event,.cl-day>button:not(.cl-date):not(.cl-event){min-inline-size:var(--target-min,24px);min-block-size:var(--target-min,24px)}
+
+/* Private dated notes and meeting guests without accounts. */
+.cl-external{display:grid;gap:12px;border:1px solid var(--line);border-radius:var(--r2);padding:14px}
+.cl-external h3,.cl-external p{margin:0}
+.cl-external-list{display:grid;gap:8px}.cl-external-list:empty{display:none}
+.cl-external-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end}
+.cl-external-row button{min-height:44px}.cl-external>[data-cal=external-add]{justify-self:start}
+.cl-note-form{display:grid;gap:14px}.cl-note-form>p{margin:0}
+.cl-note-time{display:grid;gap:6px;align-content:start}.cl-note-time .cl-label{display:flex;flex-direction:row;align-items:center;justify-content:space-between}
+.cl-note-time input[type=checkbox]{width:20px;height:20px;min-height:0}
+.cl-note-form textarea{resize:vertical;min-height:120px}
+.cl-event.note{--event:#98752f!important;border-inline-start-color:#98752f}.cl-event-legend .note i{background:#98752f}
+@media(max-width:620px){.cl-external-row{grid-template-columns:minmax(0,1fr)}.cl-external-row button{justify-self:end}.cl-external{padding:10px}}

@@ -1,5 +1,6 @@
 import bridge
 import profile_avatar
+import personal_notice as pn
 import flow
 import threading,phone
 import sync,local_llm,ntf_engine,pwa_device,ai_tool_routes
@@ -208,7 +209,7 @@ class App(BaseHTTPRequestHandler):
                 db.rollback();return self.send(None,403)
             except (ValueError,TypeError,KeyError,OverflowError):
                 db.rollback();return self.send(None,400)
-        if path in ('/calendar-data','/calendar-meeting','/calendar-action'):
+        if path in ('/calendar-data','/calendar-meeting','/calendar-note','/calendar-action'):
             from urllib.parse import parse_qs
             q=parse_qs(urlsplit(self.path).query)
             try:
@@ -218,6 +219,8 @@ class App(BaseHTTPRequestHandler):
                     result=calendar_module.get(db,u,lo,hi,q.get('scope',['personal'])[0],int(project) if project else None,[int(x) for x in members.split(',')] if members else [])
                 elif path=='/calendar-meeting' and self.command=='GET':
                     result=calendar_module.get_meeting(db,u,q.get('id',[''])[0])
+                elif path=='/calendar-note' and self.command=='GET':
+                    result=calendar_module.get_note(db,u,q.get('id',[''])[0])
                 elif path=='/calendar-action' and self.command=='POST':
                     result=calendar_module.act(db,u,d);db.commit()
                 else:return self.send(None,404)
@@ -660,14 +663,16 @@ class App(BaseHTTPRequestHandler):
             return self.send({})
         if path=='/profile':
             check(validstr(d['name'],60))
+            profile_before=db.execute('SELECT name,salt,digest FROM users WHERE id=%s FOR UPDATE',(u['id'],)).fetchone()
             db.execute('UPDATE users SET name=%s WHERE id=%s',(d['name'].strip(),u['id']))
             if d.get('password'):
-                check(12<=len(d['password'])<=128 and secrets.compare_digest(derive(d['old'],u['salt']),u['digest']),403)
+                check(12<=len(d['password'])<=128 and secrets.compare_digest(derive(d['old'],profile_before['salt']),profile_before['digest']),403)
                 salt=secrets.token_bytes(16)
                 db.execute('DELETE FROM simba_hooks WHERE uid=%s',(u['id'],))
                 db.execute('DELETE FROM grants WHERE uid=%s',(u['id'],))
                 db.execute('UPDATE users SET salt=%s,digest=%s,invite=NULL,expires=NULL WHERE id=%s',(salt,derive(d['password'],salt),u['id']))
                 db.execute('DELETE FROM sessions WHERE uid=%s AND token!=%s',(u['id'],token))
+            if profile_before['name']!=d['name'].strip() or d.get('password'):pn.account(db,u['id'])
             db.commit()
             return self.send({})
         check(manage and path=='/team',403)
@@ -681,7 +686,7 @@ class App(BaseHTTPRequestHandler):
             uid=db.execute('INSERT INTO users(username,name,role) VALUES(%s,%s,%s) RETURNING id',(username,name,d['role'])).fetchone()['id']
         else:
             uid=d['id']
-            t=db.execute('SELECT * FROM users WHERE id=%s',(uid,)).fetchone()
+            t=db.execute('SELECT * FROM users WHERE id=%s FOR UPDATE',(uid,)).fetchone()
             check(t and t['role'] in roles,403)
             if op=='edit':
                 check(d['role'] in roles and validstr(d['name'],60),403)
@@ -695,6 +700,7 @@ class App(BaseHTTPRequestHandler):
                     db.execute('DELETE FROM grants WHERE uid=%s',(uid,))
                     db.execute('DELETE FROM sessions WHERE uid=%s',(uid,))
                     db.execute("UPDATE events SET status='local' WHERE uid=%s AND task IS NOT NULL AND status='queued'",(uid,))
+                if d['role']!=t['role'] or d['name'].strip()!=t['name']:pn.account(db,uid)
             elif op=='signout':
                 db.execute('DELETE FROM sessions WHERE uid=%s',(uid,))
                 db.execute('DELETE FROM simba_hooks WHERE uid=%s',(uid,))
@@ -709,6 +715,7 @@ class App(BaseHTTPRequestHandler):
                 db.execute('DELETE FROM sessions WHERE uid=%s',(uid,))
             elif op=='enable':
                 db.execute('UPDATE users SET active=1 WHERE id=%s',(uid,))
+                if not t['active']:pn.account(db,uid)
             elif op=='revoke':
                 db.execute('UPDATE users SET invite=NULL,expires=NULL WHERE id=%s',(uid,))
             else:check(op=='invite' and t['active'],400)

@@ -251,6 +251,11 @@ def safe_feed(c,u):
     for r in c.execute("SELECT id,text,ts,seen,status,task FROM events WHERE uid=%s AND side='note' AND task IS NOT NULL AND NOT dismissed ORDER BY id DESC LIMIT 1000",(uid,)):
         if task(c,u,r['task']):notes.append(dict(r))
         if len(notes)>=100:break
+    # Account and constant personal action confirmations are safe in this feed.
+    import ntf_engine
+    for r in c.execute("""SELECT e.id,e.text,e.ts,e.seen,e.status,e.task,n.id AS notification_id FROM events e JOIN simba_ntf_event n ON n.legacy_id=e.id AND n.uid=e.uid WHERE e.uid=%s AND e.side='note' AND e.task IS NULL AND NOT e.dismissed AND (n.entity_kind='account' OR n.entity_kind='personal' AND (n.dedupe LIKE 'action:reminder:legacy:%%' OR n.dedupe LIKE 'action:meeting-removal:%%')) ORDER BY e.id DESC LIMIT 100""",(uid,)):
+        if ntf_engine.event_payload(c,uid,r['notification_id']):notes.append({k:v for k,v in r.items() if k!='notification_id'})
+    notes=sorted(notes,key=lambda r:r['id'],reverse=True)[:100]
     import protected_assistant as pa
     history=pa.chat_page(c,uid)
     for r in c.execute("SELECT id,text,ts,period,project,task,extra_task FROM reminders WHERE uid=%s ORDER BY ts LIMIT 1000",(uid,)):
