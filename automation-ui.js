@@ -67,7 +67,7 @@ function triggerExtra(v={}){
  }}
  trigger.onchange=()=>triggerExtra();triggerExtra(def);
  let logic=select({and:'همه شروط (AND)',or:'حداقل یک شرط (OR)'},def.condition?.or?'or':'and');
- frm.append(field('نام قانون',name),field('توضیح',desc),field('وقتی…',trigger),trigSettings,conds);
+ frm.append(field('نام قانون',name),field('توضیح',desc),E('h3','۱. وقتی'),field('رویداد آغازگر',trigger),trigSettings,E('h3','۲. اگر این شرط‌ها برقرار بود'),conds);
   let rows=[],arows=[];
   function predicateEditor(obj={}){
    let row=E('div',null,'aut-form-row'),f=select({state:'وضعیت',level:'اولویت',has_doc:'سند دارد',uid:'مسئول',due:'موعد', 'record.text':'مقدار متنی فیلد','record.number':'مقدار عددی فیلد','record.date':'مقدار تاریخ فیلد','record.bool':'مقدار بله/خیر فیلد'},obj.field||'state'),ops=E('span'),box=E('div'),op,read=()=>null;
@@ -93,7 +93,7 @@ function triggerExtra(v={}){
    (obj.and||obj.or||[]).forEach(add);container.append(kind,items,B('افزودن شرط',()=>add()));if(depth<3)container.append(B('افزودن گروه',()=>add({and:[]})));return {node:container,get:()=>children.length?{[kind.value]:children.map(x=>x.get())}:{}}
   }
   let ruleConditions=groupEditor(def.condition?.and||def.condition?.or?def.condition:Object.keys(def.condition||{}).length?{and:[def.condition]}:{and:[]});conds.append(ruleConditions.node);
-  frm.append(E('h3','سپس مراحل زیر اجرا شوند'),acts);
+  frm.append(E('h3','۳. آنگاه به‌ترتیب اجرا کن'),acts);acts.classList.add('uxSteps');
   function addAction(a={}){
    let row=E('div',null,'aut-form-row'),ty=select(Object.fromEntries(Object.entries(A)),a.type||'task.create'),fields=E('div'),read;
    function refresh(initial={}){fields.replaceChildren();

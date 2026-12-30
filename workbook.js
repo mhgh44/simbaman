@@ -184,6 +184,16 @@ function conditionStyle(s,r,f){
  return '';
 }
 const width=(s,f)=>Math.max(100,Math.min(600,Number(s.config.widths?.[f.id]||f.settings?.width||190)));
+function compactGrid(s){
+ const cards=s.uxCards??matchMedia('(max-width:700px)').matches
+ const toggle='<div class="uxWbMode">'+btn('uxcards',cards?'نمای جدول کامل':'نمای رکوردها','','aria-pressed="'+cards+'"')+'</div>'
+ if(!cards)return toggle+renderTable(s)
+ const ff=visibleFields(s).slice(0,3)
+ return toggle+'<div class="uxRecords">'+(rows(s).map((r,i)=>{
+  const title=ff[0]?shown(s,r,ff[0]):''
+  return '<button type="button" data-wb="record" data-r="'+e(r.id)+'"><strong dir="auto">'+e(title||'رکورد '+fa(s.offset+i+1))+'</strong>'+ff.slice(1).map(f=>'<span>'+e(f.name||f.label||'')+' <bdi>'+e(shown(s,r,f)??'—')+'</bdi></span>').join('')+'</button>'
+ }).join('')||'<p>رکوردی برای نمایش وجود ندارد.</p>')+'</div>'
+}
 function renderTable(s){
  const ff=visibleFields(s),rr=rows(s),fixed=new Set(s.config.freeze||[]),dense=s.config.density==='compact',groupFields=s.groups.map(id=>fieldBy(s,id)).filter(Boolean);
  let sticky=58;
@@ -298,7 +308,7 @@ function render(s){
  if(!current(s))return;const h=s.h,wasGrid=!!document.activeElement?.closest?.('td[data-r]')&&h.contains(document.activeElement),grid=$('.wb-gridwrap',h),scroll=grid&&!s.resetScroll?[grid.scrollLeft,grid.scrollTop]:null,input=$('[data-change=search]',h),searching=input===document.activeElement,sel=searching?[input.selectionStart,input.selectionEnd]:null;
  if(!s.data){h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa"><div class="wb-loading" role="status">'+e(s.error||'در حال بارگذاری کاربرگ…')+(s.error?btn('reload','تلاش دوباره','refresh'):'')+'</div><p class="wb-status" role="status"></p></section>';return}
  const kind=getView(s)?.kind||'grid',total=s.data.total;
- h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa">'+toolbar(s)+(kind==='grid'?renderTable(s):kind==='form'?formHTML(s):renderCards(s,kind))+'<footer class="wb-footer"><span class="wb-count">'+fa(total)+' رکورد'+(total&&kind!=='form'?' · '+fa(s.offset+1)+' تا '+fa(Math.min(total,s.offset+rows(s).length)):'')+'</span><span class="wb-status" role="status" aria-live="polite"></span>'+(kind!=='form'?'<div class="wb-pages">'+icon('prev','صفحه قبلی','chevron',s.offset?'':'disabled')+'<select data-change="limit" aria-label="تعداد رکورد در صفحه">'+opt([[50,'۵۰ ردیف'],[100,'۱۰۰ ردیف'],[200,'۲۰۰ ردیف']],s.limit)+'</select>'+icon('next','صفحه بعدی','back',s.offset+s.limit<total?'':'disabled')+'</div>':'')+'</footer></section>';
+ h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa">'+toolbar(s)+(kind==='grid'?compactGrid(s):kind==='form'?formHTML(s):renderCards(s,kind))+'<footer class="wb-footer"><span class="wb-count">'+fa(total)+' رکورد'+(total&&kind!=='form'?' · '+fa(s.offset+1)+' تا '+fa(Math.min(total,s.offset+rows(s).length)):'')+'</span><span class="wb-status" role="status" aria-live="polite"></span>'+(kind!=='form'?'<div class="wb-pages">'+icon('prev','صفحه قبلی','chevron',s.offset?'':'disabled')+'<select data-change="limit" aria-label="تعداد رکورد در صفحه">'+opt([[50,'۵۰ ردیف'],[100,'۱۰۰ ردیف'],[200,'۲۰۰ ردیف']],s.limit)+'</select>'+icon('next','صفحه بعدی','back',s.offset+s.limit<total?'':'disabled')+'</div>':'')+'</footer></section>';
  s.resetScroll=false;
  if(scroll){const g=$('.wb-gridwrap',h);if(g){g.scrollLeft=scroll[0];g.scrollTop=scroll[1]}}
  if(searching){const inp=$('[data-change=search]',h);inp.focus({preventScroll:true});try{inp.setSelectionRange(...sel)}catch{}}
@@ -306,7 +316,7 @@ function render(s){
  mark(s,wasGrid&&!searching);
 }
 function mark(s,focus=true){
- if(!s.focus)return;const a=s.anchor||s.focus,f=s.focus;
+ if(!s.focus||$('.uxRecords',s.h))return;const a=s.anchor||s.focus,f=s.focus;
  $$('.wb-grid td[data-r]',s.h).forEach(td=>{const r=+td.dataset.r,c=+td.dataset.c,selected=r>=Math.min(a[0],f[0])&&r<=Math.max(a[0],f[0])&&c>=Math.min(a[1],f[1])&&c<=Math.max(a[1],f[1]),active=r===f[0]&&c===f[1];td.classList.toggle('wb-selected',selected);td.classList.toggle('wb-active',active);td.tabIndex=active?0:-1;td.setAttribute('aria-selected',String(selected))});
  const td=$('td[data-r="'+f[0]+'"][data-c="'+f[1]+'"]',s.h);if(td&&focus){td.focus({preventScroll:true});td.scrollIntoView({block:'nearest',inline:'nearest'})}
 }
@@ -587,7 +597,7 @@ function bind(s){
   const b=ev.target.closest('[data-wb]');if(!b)return;const a=b.dataset.wb;
   if(['calprev','calnext','caltoday'].includes(a)){const {start,end}=wbRange(s);if(a==='caltoday'){s.calCursor=wbTodayISO();if(s.calMode==='undated')s.calMode='month'}else if(start)s.calCursor=a==='calprev'?wbShift(start,-1):end;s.offset=0;load(s);return}
   try{
-   if(a==='reload')await load(s);else if(a==='next'){s.offset+=s.limit;s.anchor=s.focus=null;await load(s)}else if(a==='prev'){s.offset=Math.max(0,s.offset-s.limit);s.anchor=s.focus=null;await load(s)}
+   if(a==='uxcards'){s.uxCards=!(s.uxCards??matchMedia('(max-width:700px)').matches);s.focus=s.anchor=null;render(s);$('[data-wb="uxcards"]',s.h)?.focus({preventScroll:true})}else if(a==='reload')await load(s);else if(a==='next'){s.offset+=s.limit;s.anchor=s.focus=null;await load(s)}else if(a==='prev'){s.offset=Math.max(0,s.offset-s.limit);s.anchor=s.focus=null;await load(s)}
    else if(a==='collapse'){const k=b.dataset.group;s.collapsed.has(k)?s.collapsed.delete(k):s.collapsed.add(k);render(s)}
    else if(a==='addrow'){if(writable(s)){const ff=fields(s).filter(f=>canEdit(s,f)&&f.settings?.required);if(ff.length){dialog(s,'رکورد جدید','<div class="wb-record-fields">'+fields(s).filter(f=>canEdit(s,f)).map(f=>'<label>'+e(f.label)+fieldInput(s,f,fieldDefault(f))+'</label>').join('')+'</div>'+foot('ایجاد رکورد'),async f=>{const values={};for(const col of fields(s)){const inp=f.elements[col.id];if(inp&&!inp.disabled)values[col.id]=await valueForInput(s,col,inp)}await action(s,'addrow',{values})})}else await action(s,'addrow',{values:{}})}}
    else if(a==='newfield')fieldDialog(s);else if(a==='field')fieldMenu(s,fieldBy(s,b.dataset.f));else if(a==='record')await recordDialog(s,b.dataset.r);

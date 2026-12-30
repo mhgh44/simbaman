@@ -154,12 +154,27 @@ async function openAccessAdmin(){
  function editor(kind,item){
   const name=el('input'),desc=el('textarea'),base=el('select'),perm=el('div','usr-access-perms');
   name.maxLength=120;name.value=item?.name||'';desc.maxLength=500;desc.value=item?.description||'';desc.rows=2;
-  for(const k of ['manager','member','viewer','guest'])base.append(new Option(roles[k],k));base.value=item?.base_role||'member';base.disabled=!!item;
+  const allowed=new Set(data.certified_actions||[]),bases=new Set(data.certified_bases||[]);
+  for(const k of ['manager','member','viewer','guest'])if(bases.has(k)||item?.base_role===k)base.append(new Option(roles[k],k));base.value=item?.base_role||'member';base.disabled=!!item;
   let chosen=new Set(item?.actions||data.native_ceilings[base.value]||[]);
-  function perms(){perm.replaceChildren();if(kind!=='role')return;for(const k of data.native_ceilings[base.value]||[]){const c=el('input');c.type='checkbox';c.checked=chosen.has(k);c.onchange=()=>c.checked?chosen.add(k):chosen.delete(k);const l=el('label','usr-transfer-row');l.append(c,el('span','',actions[k]||k));perm.append(l)}}
+  function perms(){perm.replaceChildren();if(kind!=='role')return;
+   if(!item){chosen=new Set([...chosen].filter(k=>allowed.has(k)));chosen.add('view')}
+   const legacy=!bases.has(base.value)||[...chosen].some(k=>!allowed.has(k))||!chosen.has('view')||(!chosen.has('edit')&&(chosen.has('assign')||chosen.has('status')))
+   perm.append(el('small','',legacy?'پیش‌نویس غیرقابل تخصیص است. نقش پایه و مجوزها را بررسی کنید.':'مشاهده الزامی است. فقط مجوزهای قابل تخصیص این نقش نمایش داده می‌شوند.'))
+   for(const k of data.native_ceilings[base.value]||[]){if(!allowed.has(k)&&!chosen.has(k))continue;
+    const c=el('input');c.type='checkbox';c.checked=chosen.has(k);const blocked=['status','assign'].includes(k)&&!chosen.has('edit')&&!c.checked
+    c.disabled=(k==='view'&&c.checked)||blocked;c.dataset.permission=k
+    c.onchange=()=>{
+     if(c.checked)chosen.add(k);else chosen.delete(k)
+     if(k==='edit'&&!c.checked){chosen.delete('assign');chosen.delete('status')}
+     if(k==='assign'||k==='status'||k==='edit'||k==='view'||!allowed.has(k)){
+      perms();perm.querySelector('[data-permission="'+k+'"]')?.focus({preventScroll:true})
+     }
+    }
+    const l=el('label','usr-transfer-row');l.append(c,el('span','',(actions[k]||k)+(blocked?' · نیازمند ویرایش':allowed.has(k)?'':' · غیرقابل تخصیص')));perm.append(l)}}
   base.onchange=()=>{chosen=new Set(data.native_ceilings[base.value]);perms()};perms();
   content.replaceChildren(label('نام',name),label('توضیح',desc));if(kind==='role')content.append(label('نقش پایه',base),perm)
-  const buttons=el('div','usr-actions');buttons.append(b('بازگشت',render),b('ذخیره',()=>{if(!name.value.trim())return setStatus(m,'نام لازم است.',true);const d={kind,op:item?'edit':'create',name:name.value,description:desc.value};if(item)Object.assign(d,{id:item.id,revision:item.revision});if(kind==='role')Object.assign(d,{base_role:base.value,actions:[...chosen]});confirm(d,'تعریف '+(kind==='role'?'نقش پیش‌نویس':'گروه')+' ذخیره شود؟')},'primary'));content.append(buttons)
+  const buttons=el('div','usr-actions');buttons.append(b('بازگشت',render),b('ذخیره',()=>{if(!name.value.trim())return setStatus(m,'نام لازم است.',true);const d={kind,op:item?'edit':'create',name:name.value,description:desc.value};if(item)Object.assign(d,{id:item.id,revision:item.revision});if(kind==='role'&&(chosen.has('assign')||chosen.has('status'))&&!chosen.has('edit'))return setStatus(m,'برای ارجاع یا تغییر وضعیت باید مجوز ویرایش فعال باشد.',true);if(kind==='role')Object.assign(d,{base_role:base.value,actions:[...chosen]});confirm(d,'تعریف '+(kind==='role'?'نقش پیش‌نویس':'گروه')+' ذخیره شود؟')},'primary'));content.append(buttons)
  }
  function members(g){content.replaceChildren(el('h3','',g.name));const list=el('div','usr-access-perms');for(const uid of g.members){const u=data.users.find(x=>x.id===uid);if(!u)continue;const row=el('div','usr-row');row.append(el('span','',u.name),b('حذف عضویت',()=>confirm({kind:'group',op:'remove_member',id:g.id,revision:g.revision,uid},'عضویت '+u.name+' حذف شود؟')));list.append(row)}content.append(list);
   const sel=el('select');for(const u of data.users)if(u.active===1&&!g.members.includes(u.id)&&!['owner','admin'].includes(u.role))sel.append(new Option(u.name,String(u.id)));content.append(label('عضو جدید',sel));const bar=el('div','usr-actions');bar.append(b('بازگشت',render),b('افزودن عضو',()=>{if(sel.value)confirm({kind:'group',op:'add_member',id:g.id,revision:g.revision,uid:Number(sel.value)},'عضو انتخابی اضافه شود؟')},'primary'));content.append(bar)
