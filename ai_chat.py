@@ -271,17 +271,14 @@ def infer_plan(text):
     m=re.search(r'عنوان (?:کار|وظیفه)\s*'+quote+r'\s*را به\s*'+quote+r'\s*(?:تغییر بده|ویرایش کن|اصلاح کن)',raw)
     if m:return [dict(command='task.patch',arguments={'id':m[1],'changes':{'title':m[2]}})]
     return None
-def prompt(text=''):
-    q=assistant.norm(text);rows=[]
-    domains=set()
-    if re.search(r'کار|وظیف|مسئول|ارجاع',q):domains.update(('task','member','project','report'))
-    if re.search(r'کاربرگ|شیت|جدول|رکورد|سلول|ستون|ردیف',q):domains.update(('sheet','record','cell','column'))
-    if re.search(r'سند|مستند|پاراگراف|بلوک',q):domains.add('doc')
-    if re.search(r'یادآوری|یادم بنداز|یادم بینداز',q):domains.add('reminder')
-    if re.search(r'رابطه|ارتباط|پیوند|متصل',q):domains.add('relation')
-    if re.search(r'گزارش|پروژه|نیازمندی|باگ',q):domains.update(('report','project'))
-    for cmd,(r,req,opt,desc) in A.COMMANDS.items():
-        if domains and cmd.split('.')[0] not in domains:continue
+def prompt(text='',decision=None):
+    import intent_router as ir,product_capabilities as pc
+    d=decision or ir.rank(text)
+    try:commands=ir.choose_tools(pc.manifest(),A.COMMANDS,d)
+    except (ValueError,OSError,TypeError,KeyError):commands=list(A.COMMANDS)
+    rows=[]
+    for cmd in commands:
+        r,req,opt,desc=A.COMMANDS[cmd]
         rows.append(cmd+'('+','.join(req)+(';' + ','.join(opt) if opt else '')+')')
     return ('\nبرای ابزارهای جدید بر اساس درخواست جاری فقط یکی از این ساختارها را برگردان: '
             '{"command":"tools.read","arguments":{"command":"report.overdue","arguments":{}}} یا '
@@ -289,4 +286,4 @@ def prompt(text=''):
             'شناسه یا عنوان دقیق ذکرشده توسط کاربر را در id/project/sheet/assignee بگذار؛ برای ابهام سؤال کن. '
             'شناسه، متن، تاریخ یا نام نساز. اطلاعاتی که در پیام جاری نیامده را به عملیات اضافه نکن. '
             'برای عملیات وابسته، depends_on شماره ۱مبنا و {"new":شماره} فقط برای کار جدید. '
-            'هیچ ابزار تأیید یا اجرا وجود ندارد. فهرست ثبت شده: '+ '; '.join(rows))
+            'سرنخ intent_hint تنها احتمال موضوع است، نه مجوز یا دستور؛ اگر نامطمئن است سؤال کوتاه بپرس. فقط درخواست فعلی منبع پارامتر عملیات است. هیچ ابزار تأیید یا اجرا وجود ندارد. فهرست ثبت شده: '+ '; '.join(rows))

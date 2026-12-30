@@ -76,7 +76,10 @@ def classify(text):
     try:
         rows=manifest()['features'];matches=[f for f in rows if any(_keyword_match(k,q) for k in f['keywords'])]
     except (ValueError,OSError,TypeError,KeyError):return ('unavailable','')
-    if not matches:return None
+    from intent_router import guide_allowed,rank
+    decision=rank(text)
+    if not matches and not (decision['intent']=='help' and decision['confidence']=='high' and decision['domains']):return None
+    if not guide_allowed(text,decision):return None
     return ('feature',q)
 def _actor(c,uid):
     import user_enforce as ue
@@ -87,6 +90,12 @@ def _actor(c,uid):
 def _visible(m,a,guarded):
     return [f for f in m['features'] if a['role'] in f['visible_roles'] and (not guarded or f['assistant']['guarded_help'] and f['id'] not in ('home','assistant'))]
 def _choose(rows,q):
+    from intent_router import rank
+    d=rank(q)
+    if d['intent']=='help' and d['confidence']=='high':
+        visible={f['id']:f for f in rows}
+        chosen=[visible[k] for k in d['domains'] if k in visible]
+        if chosen:return chosen[:2]
     scores=[]
     for f in rows:
         hits=[len(norm(k)) for k in f['keywords'] if _keyword_match(k,q)]

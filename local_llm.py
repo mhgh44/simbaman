@@ -44,9 +44,9 @@ def claim(connect):
         lease=secrets.token_hex(16)
         c.execute("UPDATE simba_local_llm_queue SET state='running',started=%s,lease=%s,attempts=attempts+1 WHERE id=%s",(now,lease,r['id']))
         return dict(r,lease=lease)
-def predict(text,context=None):
-    prompt=PROMPT.read_text().replace('{now}',dt.datetime.now(TZ).isoformat(timespec='seconds'))+ai_chat.prompt(text)
-    data=dict(messages=[dict(role='system',content=prompt),dict(role='user',content=json.dumps(dict(protocol='simba.dialogue.v1',message=text,context=context or []),ensure_ascii=False))],temperature=0,max_tokens=256,chat_template_kwargs=dict(enable_thinking=False))
+def predict(text,context=None,intent_hint=None,decision=None):
+    prompt=PROMPT.read_text().replace('{now}',dt.datetime.now(TZ).isoformat(timespec='seconds'))+ai_chat.prompt(text,decision)
+    data=dict(messages=[dict(role='system',content=prompt),dict(role='user',content=json.dumps(dict(protocol='simba.dialogue.v1',message=text,context=context or [],intent_hint=intent_hint or {}),ensure_ascii=False))],temperature=0,max_tokens=256,chat_template_kwargs=dict(enable_thinking=False))
     req=urllib.request.Request('http://127.0.0.1:8899/v1/chat/completions',json.dumps(data,ensure_ascii=False).encode(),{'Content-Type':'application/json'})
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=100) as r:
         obj=json.loads(r.read(65536))
@@ -194,8 +194,12 @@ def run_once(connect,predictor=predict,synthesizer=synthesize):
             if ue.engaged(c,job['uid']) or job['created']<=local_memory.access_cutoff(c,job['uid']):
                 deliver(connect,job,None,True);return True
             context=local_memory.context(c,job['uid'],job['id'])
+            import intent_router as ir
+            decision=ir.rank(job['body'])
+            intent_hint=ir.hints(c,job['uid'],job['body'],decision)
+            context=ir.relevant_context(context,job['body'],decision)
         if predictor is predict:
-            result=predictor(job['body'],context)
+            result=predictor(job['body'],context,intent_hint,decision)
         else:
             import inspect
             try:inspect.signature(predictor).bind(job['body'],context)
