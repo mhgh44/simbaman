@@ -1,4 +1,4 @@
-const version='simba-shell-48',files=['/offline.html','/offline.js','/offline-store.js','/style.css?v=9','/modern.css?v=7','/assets/simba-192.png','/assets/simba-96.png','/assets/vazirmatn.woff2']
+const version='simba-shell-49',files=['/offline.html','/offline.js','/offline-store.js','/style.css?v=9','/modern.css?v=7','/assets/simba-192.png','/assets/simba-96.png','/assets/vazirmatn.woff2']
 self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(files))))
 self.addEventListener('message',e=>{if(e.data==='activate-update')e.waitUntil(self.skipWaiting());else if(e.data?.type==='pwa-version'&&e.ports?.[0])e.ports[0].postMessage({version})})
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('simba-shell-')&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))

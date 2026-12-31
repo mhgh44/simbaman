@@ -377,6 +377,8 @@ def field_setting(db,u,sid,fields,d):
                 if n in graph:visit(n,path|{k})
         for k in graph:visit(k,set())
     return settings
+def gantt_field_referenced(db,sid,fid):
+    return bool(db.execute("SELECT 1 FROM wb_view WHERE sheet=%s AND kind='gantt' AND (config->>'ganttStart'=%s OR config->>'ganttEnd'=%s) LIMIT 1",(sid,fid,fid)).fetchone())
 def configs_refs(db,sid,fid):
     out=[]
     for r in db.execute("SELECT sheet,field,type,settings FROM wb_field"):
@@ -454,6 +456,12 @@ def validate_view_config(fields,kind,config,previous=None):
     # newly introduced/edited advanced references must validate.
     previous=previous or {}
     fm={f['id']:f for f in fields}
+    if kind=='gantt':
+        start,end=config.get('ganttStart'),config.get('ganttEnd')
+        if not isinstance(start,str) or not isinstance(end,str) or not start or not end or start==end:
+            raise ValueError('دو ستون متفاوت تاریخ شروع و پایان لازم است.')
+        if any(key not in fm or fm[key]['type'] not in ('date','datetime') for key in (start,end)):
+            raise ValueError('شروع و پایان باید از ستون‌های تاریخ یا تاریخ و ساعت انتخاب شوند.')
     def changed(key):
         return key in config and config[key]!=previous.get(key)
     for key in ('groupField','cardTitle','cardImage'):
@@ -508,7 +516,7 @@ def action(db,u,d):
         return {'ok':True}
     if a=='view_save':
         name=d['name'].strip();kind=d.get('kind','grid');config=d.get('config') or {}; vid=d.get('view') or new_id()
-        if not name or len(name)>120 or kind not in ('grid','form','kanban','calendar','gallery') or not isinstance(config,dict) or len(json.dumps(config))>24000:raise ValueError('invalid view')
+        if not name or len(name)>120 or kind not in ('grid','form','kanban','calendar','gallery','gantt') or not isinstance(config,dict) or len(json.dumps(config))>24000:raise ValueError('invalid view')
         if d.get('shared') and u['role'] not in DELETE:raise PermissionError()
         old_view=db.execute('SELECT kind,config FROM wb_view WHERE id=%s AND sheet=%s AND owner=%s',(vid,sid,u['id'])).fetchone() if d.get('view') else None
         if d.get('view') and not old_view:raise PermissionError()
@@ -607,6 +615,7 @@ def action(db,u,d):
         if fid:
             i,old=fmap[fid]
             if d.get('expectedType') and d['expectedType']!=old['type']:return {'error':'نوع ستون تغییر کرده؛ دوباره بررسی کنید.'}
+            if t not in ('date','datetime') and gantt_field_referenced(db,sid,fid):return {'error':'ابتدا ستون تاریخ نمای گانت را تغییر دهید.'}
             if t!=old['type'] or settings!=old['settings']:
                 preview=field_preview(db,u,sid,fields,s,d)
                 if preview.get('errors'):return dict(preview,error='داده ناسازگار وجود دارد؛ تغییری ثبت نشد.')
@@ -651,6 +660,7 @@ def action(db,u,d):
     if a=='field_delete':
         if u['role'] not in DELETE:raise PermissionError()
         fid=ident(d['field']);i,f=fmap[fid]
+        if gantt_field_referenced(db,sid,fid):return {'error':'ابتدا ستون تاریخ نمای گانت را تغییر دهید.'}
         if len(fields)<2 or configs_refs(db,sid,fid):return {'error':'ستون آخر یا ستون دارای وابستگی قابل حذف نیست.'}
         s['colIds'].pop(i);s['cols'].pop(i);s['formats'].pop(i)
         for r in s['rows']:r.pop(i)

@@ -126,14 +126,25 @@ function wbCanNavigate(){
 }
 function wbFilterChooser(){
  const list=$('#sheet-workbook-list'),query=$('#sheet-workbook-search')?.value||'';if(!list)return
- let any=false;for(const group of list.querySelectorAll('[data-wb-group]')){let show=false;for(const entry of group.querySelectorAll('[data-wb-entry]')){entry.hidden=!choiceMatch8(entry.dataset.wbQuery||'',query);if(!entry.hidden)show=true}group.hidden=!show;any||=show}const empty=list.querySelector('[data-wb-empty]');if(empty)empty.hidden=any
+ let any=false
+ for(const group of list.querySelectorAll('[data-wb-group]')){let show=false
+  for(const node of group.querySelectorAll('[data-wb-node]')){
+   const entry=node.querySelector('[data-wb-entry]');const base=choiceMatch8(entry?.dataset.wbQuery||'',query)
+   let child=false;for(const view of node.querySelectorAll('[data-wb-tree-view]')){const match=base||choiceMatch8(view.textContent||'',query);view.hidden=!match;child||=match}
+   node.hidden=!(base||child);show||=!node.hidden
+  }group.hidden=!show;any||=show
+ }const empty=list.querySelector('[data-wb-empty]');if(empty)empty.hidden=any
 }
 function wbReleaseDeepLink(){if(location.hash.startsWith('#workbook='))try{history.replaceState(null,'','#sheets')}catch{}}
-function wbClosePicker(focus=false){const picker=$('[data-wb-view-picker][open]');S.wbViewOpen=false;S.wbPickerQuery='';if(!picker)return;picker.open=false;if(focus)picker.querySelector('summary')?.focus({preventScroll:true})}
-document.addEventListener('toggle',e=>{if(e.target.matches?.('[data-wb-view-picker]')&&e.target.isConnected){S.wbViewOpen=e.target.open;if(!e.target.open){S.wbPickerQuery='';const field=$('#sheet-workbook-search',e.target);if(field)field.value='';wbFilterChooser()}}},true)
+function wbSetPicker(open,focus=false){
+ S.wbViewOpen=!!open;const tree=$('#wb-tree-holder'),layout=$('#wb-layout'),toggle=$('[data-act=wbtreetoggle]');if(!tree||!layout)return
+ tree.hidden=!open;layout.classList.toggle('wb-tree-open',!!open);toggle?.setAttribute('aria-expanded',String(!!open))
+ if(!open){S.wbPickerQuery='';const field=$('#sheet-workbook-search');if(field)field.value='';wbFilterChooser()}
+ if(focus)(open?$('#sheet-workbook-search'):toggle)?.focus({preventScroll:true})
+}
+function wbClosePicker(focus=false){wbSetPicker(false,focus)}
 document.addEventListener('input',e=>{if(e.target.id==='sheet-workbook-search'){S.wbPickerQuery=e.target.value;wbFilterChooser()}})
-document.addEventListener('pointerdown',e=>{const picker=$('[data-wb-view-picker][open]');if(picker&&!picker.contains(e.target))wbClosePicker()},true)
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('[data-wb-view-picker][open]')&&!document.querySelector('dialog[open]')){e.preventDefault();e.stopPropagation();wbClosePicker(true)}},true)
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&page==='sheets'&&S.wbViewOpen&&e.target.closest?.('#wb-tree-holder')&&!document.querySelector('dialog[open]')){e.preventDefault();e.stopPropagation();wbClosePicker(true)}},true)
 
 
 const preferredProject=kind=>{const id=page==='project'?S.hubId:page===kind?({tasks:S.project,docs:S.docProject,sheets:S.sheetProject})[kind]:'';return project(id)?String(id):''}
@@ -513,7 +524,7 @@ function render(force){
  if(page==='docs'){enhanceChoice8(v,'#docproject,#doc-project-filter,#dk-category');loadDocTree();dkPresence();if(DK.panel)dkLoadPanel(DK.panel);if(dkCurrent()){dkRestoreCommentDraft();dkLoadComments()}}
  if(page==='sheets')wbFilterChooser();
  if(page==='project'){loadProjectReminders(S.hubId);loadHubDocTree(S.hubId);const p=project(S.hubId);if(p)window.SimbaTaskPlanning?.mountProject($('#task-planning-project'),{project:p,me,people,tasks:db.tasks,docs:db.docs,sheets:db.sheets,pickDate,onChange:async()=>{await pull();render(true)}})}
- if(page==='sheets'&&$('#workbook-holder')&&window.SimbaWorkbook){window.SimbaWorkbook.mount($('#workbook-holder'),{sheetId:S.sheet,recordId:S.record,write,del,api,people,me,sheets:db.sheets,toast,refresh:async()=>{await pull()}})}
+ if(page==='sheets'&&$('#workbook-holder')&&window.SimbaWorkbook){window.SimbaWorkbook.mount($('#workbook-holder'),{sheetId:S.sheet,recordId:S.record,write,del,api,people,me,sheets:db.sheets,toast,treeHolder:()=>$('#sheet-workbook-list [data-wb-tree-views]'),filterTree:wbFilterChooser,refresh:async()=>{await pull()}})}
  // Related information uses stable entity identifiers, independent of title/order.
  const relRef=page==='project'&&project(S.hubId)?{kind:'project',id:String(S.hubId)}:
   page==='sheets'&&S.sheet&&find(db,'sheets',S.sheet)?{kind:'sheet',id:String(S.sheet)}:null;
@@ -1223,14 +1234,15 @@ sheets(){
  const projectControl=!all?'<label class="ux-wb-control"><span>پروژه</span><select id="sheet-project-filter" aria-label="پروژه کاربرگ‌ها">'+opts(projectOptions,S.sheetProject)+'</select></label>':''
  const sorted=[...visible].sort((a,b)=>wbScopeLabel(wbScopeOf(a)).localeCompare(wbScopeLabel(wbScopeOf(b)),'fa')||String(a.title).localeCompare(String(b.title),'fa'))
  const groups=new Map();for(const x of sorted){const k=wbScopeOf(x);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x)}
- const entries=[...groups].map(([k,items])=>'<section data-wb-group class="ux-wb-picker-group">'+(all?'<h3>'+esc(wbScopeLabel(k))+'</h3>':'')+items.map(x=>'<button type="button" class="ux-wb-entry" data-wb-entry data-wb-query="'+esc(x.title+' '+wbScopeLabel(k)+' '+entityCode('sheets',x.id)+' '+projectCode(x.project))+'" data-act="sheet:'+esc(x.id)+'" aria-current="'+(x.id===S.sheet?'true':'false')+'"><span dir="auto">'+esc(x.title)+' '+codeChip(entityCode('sheets',x.id))+'</span>'+(x.id===S.sheet?icon('check'):'')+'</button>').join('')+'</section>').join('')
+ const entries=[...groups].map(([k,items])=>'<section data-wb-group class="ux-wb-picker-group">'+(all?'<h3>'+esc(wbScopeLabel(k))+'</h3>':'')+items.map(x=>'<div class="ux-wb-sheet-node" data-wb-node><button type="button" class="ux-wb-entry" data-wb-entry data-wb-query="'+esc(x.title+' '+wbScopeLabel(k)+' '+entityCode('sheets',x.id)+' '+projectCode(x.project))+'" data-act="sheet:'+esc(x.id)+'" aria-current="'+(x.id===S.sheet?'true':'false')+'">'+icon('table')+'<span class="wb-sheet-name"><span dir="auto">'+esc(x.title)+'</span>'+codeChip(entityCode('sheets',x.id))+'</span>'+(x.id===S.sheet?icon('check'):'')+'</button>'+(x.id===S.sheet?'<div class="wb-tree-views" data-wb-tree-views></div>':'')+'</div>').join('')+'</section>').join('')
  const selectedProject=selected?wbScopeOf(selected):S.sheetProject,projectName=wbScopeLabel(selectedProject),projectText=selectedProject==='-'?'بدون پروژه':'پروژه: '+projectName
  const projectPart=selectedProject!=='-'&&project(selectedProject)?btn('scope:'+selectedProject,esc(projectText),'','ux-wb-small-project','aria-label="'+esc('باز کردن '+projectText)+'"'):'<small class="ux-wb-small-project">'+esc(projectText)+'</small>'
- const picker='<details class="ux-wb-view-picker" data-wb-view-picker '+(S.wbViewOpen?'open':'')+'><summary title="تنظیم نما" aria-label="تنظیم نما و انتخاب کاربرگ">'+icon('filter')+'<span>تنظیم نما</span></summary><div class="ux-wb-view-panel"><h2>تنظیم نما</h2>'+mode+projectControl+'<label class="ux-wb-control"><span>انتخاب کاربرگ</span><input id="sheet-workbook-search" aria-label="جست‌وجوی کاربرگ" type="search" value="'+esc(S.wbPickerQuery||'')+'" placeholder="نام کاربرگ یا پروژه…" autocomplete="off"></label><div id="sheet-workbook-list" class="ux-wb-picker-list" role="region" aria-label="کاربرگ‌های مجاز">'+entries+'<small data-wb-empty '+(entries?'hidden':'')+'>کاربرگی پیدا نشد.</small></div></div></details>'
- const actions='<div class="ux-sheet-actions">'+(selected?'<details class="ux-sheet-menu ux-page-menu"><summary aria-label="عملیات کاربرگ">'+icon('more')+'</summary><div class="ux-page-menu-options">'+(write?btn('sheetedit','تنظیمات کاربرگ','settings','line-btn'):'')+'</div></details>':'')+(write?btn('sheetnew','کاربرگ جدید','plus','primary'):'')+picker+'</div>'
+ const picker='<button type="button" class="ic line-btn wb-tree-toggle" data-act="wbtreetoggle" aria-label="نمایش یا بستن فهرست کاربرگ‌ها" title="فهرست کاربرگ‌ها" aria-controls="wb-tree-holder" aria-expanded="'+String(!!S.wbViewOpen)+'">'+icon('more')+'</button>'
+ const tree='<aside id="wb-tree-holder" class="wb-workbook-tree" aria-label="درخت کاربرگ‌ها" '+(S.wbViewOpen?'':'hidden')+'><div class="wb-tree-tools"><div class="wb-tree-heading"><strong>کاربرگ‌ها</strong>'+(write?btn('sheetnew','کاربرگ جدید','plus','line-btn wb-tree-new','aria-label="کاربرگ جدید"'):'')+'</div>'+mode+projectControl+'<label class="wb-tree-find">'+icon('search')+'<input id="sheet-workbook-search" aria-label="جست‌وجوی کاربرگ یا نما" type="search" value="'+esc(S.wbPickerQuery||'')+'" placeholder="نام کاربرگ، پروژه یا نما…" autocomplete="off"></label></div><div id="sheet-workbook-list" class="ux-wb-picker-list wb-tree-list" role="region" aria-label="کاربرگ‌های مجاز">'+entries+'<small data-wb-empty '+(entries?'hidden':'')+'>کاربرگی پیدا نشد.</small></div></aside>'
+ const actions='<div class="ux-sheet-actions">'+(selected?'<details class="ux-sheet-menu ux-page-menu"><summary aria-label="عملیات کاربرگ">'+icon('settings')+'</summary><div class="ux-page-menu-options">'+(write?btn('sheetedit','تنظیمات کاربرگ','settings','line-btn'):'')+'</div></details>':'')+(write?btn('sheetnew','کاربرگ جدید','plus','line-btn','aria-label="کاربرگ جدید"'):'')+picker+'</div>'
  const header='<header class="ux-wb-header ux-wb-compact"><div class="ux-wb-heading"><div class="ux-wb-title"><h1 dir="auto">'+esc(selected?.title||'کاربرگ‌ها')+' '+codeChip(entityCode('sheets',selected?.id))+'</h1>'+((selected||!all)?projectPart:'')+'</div>'+actions+'</div></header>'
- if(!selected)return header+empty(all?'هنوز کاربرگی ندارید.':'در این پروژه کاربرگی وجود ندارد.')
- return header+'<div id="workbook-holder" aria-live="polite"></div>'+linked('sheet',selected.id)
+ return '<section class="wb-workspace">'+header+'<div id="wb-layout" class="wb-layout '+(S.wbViewOpen?'wb-tree-open':'')+'"><div class="wb-main">'+(selected?'<div id="workbook-holder" aria-live="polite"></div>'+linked('sheet',selected.id):empty(all?'هنوز کاربرگی ندارید.':'در این پروژه کاربرگی وجود ندارد.'))+'</div>'+tree+'</div></section>'
+
 },
 
 docs(){return dkView()
@@ -1917,8 +1929,9 @@ const A={
  async docedit(){if(!dkCanEdit(dkCurrent()))return;if(S.edit&&!await window.SimbaNativeDocs.finish())return;S.edit=!S.edit;render(true);dkPresence(true)},
  docnew(){if(modal.classList.contains('palette'))modal.close();return dkNewDocument()},
 
+ wbtreetoggle(){if(!wbCanNavigate())return;wbSetPicker(!S.wbViewOpen,true)},
  wbmode(mode){if(!['project','all'].includes(mode)||!wbCanNavigate()||S.sheetMode===mode)return;const x=find(db,'sheets',S.sheet);if(mode==='project'){if(x&&wbScopeKnown(wbScopeOf(x)))wbSelectScope(wbScopeOf(x),x.id);else{S.sheetMode='project';wbNormalizeScope()}}else S.sheetMode='all';wbReleaseDeepLink();S.wbViewOpen=true;S.wbPickerQuery='';render(true)},
- sheet(id){const x=find(db,'sheets',id);if(!x||!wbCanNavigate()||!wbVisibleSheets().some(v=>v.id===x.id))return;S.sheet=id;S.record=null;S.cell=null;S.cq='';S.rows=200;wbReleaseDeepLink();wbClosePicker();render(true);document.querySelector('[data-wb-view-picker] summary')?.focus({preventScroll:true})},morerows(){S.rows+=300;render(true)},
+ sheet(id){const x=find(db,'sheets',id);if(!x||!wbCanNavigate()||!wbVisibleSheets().some(v=>v.id===x.id))return;S.sheet=id;S.record=null;S.cell=null;S.cq='';S.rows=200;wbReleaseDeepLink();S.wbPickerQuery='';render(true);document.querySelector('[data-wb-entry][aria-current=true]')?.focus({preventScroll:true})},morerows(){S.rows+=300;render(true)},
  sheetnew(){pop('کاربرگ جدید',form('sheetform',field('نام کاربرگ','title','','required maxlength="300" autofocus placeholder="مثلاً: بانک باگ‌ها"')+`<label>پروژه<select name="project">${opts(projectList(),page==='sheets'&&S.sheetMode==='all'?'':preferredProject('sheets'))}</select></label>`,'ساخت کاربرگ'))},
  sheetedit(){const s=sheet();pop('تنظیمات کاربرگ',form('sheetform',`<input type="hidden" name="id" value="${s.id}">`+field('نام کاربرگ','title',s.title,'required maxlength="300"')+`<label>پروژه<select name="project">${opts(projectList(),s.project)}</select></label>`,'ذخیره')+(del?btn('del:sheets:'+s.id,'حذف کاربرگ','trash','danger'):''))},
  addrow(){const id=S.sheet,rid=crypto.randomUUID();S.cq='';commit(d=>{const s=find(d,'sheets',id);if(!s)return false;s.rowIds.push(rid);s.rows.push(s.cols.map(()=>''))});S.rows=Math.max(S.rows,sheet().rows.length);render(true);selectCell(sheet().rows.length-1,0)},

@@ -208,3 +208,123 @@
 .wb-history{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}
 .wb-history .wb-btn{min-width:36px;min-height:36px;padding:5px}
 @media(max-width:820px){.wb-history .wb-btn{min-width:40px;min-height:40px}.wb-history{gap:2px}}
+
+/* WB121: production workbook workspace, doc-like drop-down tree, real API controls. */
+#view[data-page=sheets] .wb-workspace{min-width:0;display:block}
+#view[data-page=sheets] .wb-workspace .ux-wb-header{padding:0 0 8px;margin:0 0 8px;gap:0}
+#view[data-page=sheets] .wb-workspace .ux-wb-heading{align-items:center;min-height:44px}
+#view .wb-workspace .ux-wb-title h1{font-size:clamp(1.05rem,2vw,1.3rem);line-height:1.55}
+#view .wb-workspace .ux-sheet-actions{display:flex;align-items:center;gap:5px;flex-shrink:0;min-width:0}
+#view .wb-workspace .ux-sheet-actions .wb-tree-toggle,#view .wb-workspace .ux-sheet-menu>summary{width:36px;height:36px;min-width:36px;min-height:36px;padding:5px;border:1px solid var(--line);border-radius:8px;color:var(--sub)}
+#view .wb-workspace .ux-sheet-actions .wb-tree-toggle[aria-expanded=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+#view .wb-workspace .ux-sheet-actions>.line-btn{min-height:36px;padding:5px 8px;white-space:nowrap}
+.wb-layout{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:0;min-width:0}
+.wb-layout.wb-tree-open{grid-template-columns:minmax(0,1fr) minmax(210px,250px);gap:12px}
+.wb-main{min-width:0;grid-column:1;grid-row:1}
+#view .wb-workbook-tree{grid-column:2;grid-row:1;min-width:0;position:sticky;top:8px;max-height:calc(100dvh - 100px);display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:hidden;animation:wbTreeDrop .18s ease-out}
+#view .wb-workbook-tree[hidden],#view .wb-workbook-tree [hidden],#view .wb-record-search [hidden],.wb-dialog [hidden],#view .wb-shell [hidden]{display:none!important}
+@keyframes wbTreeDrop{from{clip-path:inset(0 0 100% 0);opacity:0}to{clip-path:inset(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){#view .wb-workbook-tree{animation:none}}
+.wb-tree-tools{display:grid;gap:8px;padding:10px;border-bottom:1px solid var(--line);min-width:0}
+.wb-tree-heading{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.wb-tree-heading strong{font-size:.92rem}.wb-tree-heading .wb-tree-new{padding:3px;min-width:32px;min-height:32px}
+.wb-tree-heading .wb-tree-new>span{display:none}
+#view .wb-tree-tools .seg{flex-wrap:wrap;width:100%;margin:0;min-width:0;gap:2px}
+#view .wb-tree-tools .seg button{flex:1;min-width:0;padding:4px 5px;font-size:.73rem;white-space:nowrap;min-height:32px}
+#view .wb-tree-tools .ux-wb-control{font-size:.75rem}
+#view .wb-tree-tools .ux-wb-control select{min-height:36px;width:100%;font-size:.8rem}
+#view .wb-tree-find,.wb-menu-find{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding-inline:8px;color:var(--sub);min-width:0;background:var(--paper)}
+#view .wb-tree-find input,.wb-menu-find input{border:0;box-shadow:none;background:transparent;min-width:0;width:100%;height:34px;padding:3px 0;font:inherit;font-size:.78rem}
+#view .wb-tree-find:focus-within,.wb-menu-find:focus-within{border-color:var(--accent)}
+#view .wb-tree-find svg,.wb-menu-find svg{width:16px;height:16px;flex:none}
+#view .wb-tree-list{border:0;max-height:none;min-height:0;overflow:auto;overscroll-behavior:contain;padding:7px;scrollbar-width:thin}
+#view .wb-tree-list .ux-wb-picker-group{padding:0}
+#view .wb-tree-list .ux-wb-entry{display:flex;align-items:center;gap:7px;justify-content:flex-start;padding:7px;min-height:36px;font-size:.82rem;min-width:0}
+#view .wb-tree-list .ux-wb-entry span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#view .wb-tree-list .ux-wb-entry>svg:last-child{margin-inline-start:auto}
+.wb-tree-views{display:grid;gap:2px;margin:4px 15px 7px 0;padding-inline-start:6px;border-inline-start:1px solid var(--line)}
+#view .wb-tree-view{display:flex;justify-content:flex-start;align-items:center;gap:6px;background:transparent;border:0;border-radius:7px;width:100%;min-width:0;padding:6px 7px;min-height:32px;font-size:.78rem;color:var(--sub);text-align:start}
+#view .wb-tree-view svg{flex:none;width:16px;height:16px}
+#view .wb-tree-view span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+#view .wb-tree-view small{font-size:.67rem}
+#view .wb-tree-view[aria-current=page]{background:var(--tint);color:var(--accent);font-weight:650}
+#view .wb-tree-view:hover{background:var(--tint);color:var(--ink)}
+/* two toolbar rows total: title above, real view and controls below; filter only when requested. */
+#view .wb-shell{display:flex;flex-direction:column;container-type:inline-size;overflow:visible;isolation:auto;min-width:0;border-radius:10px}
+#view .wb-shell .wb-tool{display:flex;position:relative;align-items:center;flex-wrap:nowrap;gap:5px;padding:5px 8px;min-height:44px;min-width:0;border-radius:10px 10px 0 0}
+#view .wb-shell .wb-viewbox{flex:0 1 200px;min-width:80px;max-width:235px;gap:3px;padding:0}
+#view .wb-shell .wb-viewbox>svg{flex:none;width:17px}
+#view .wb-shell .wb-viewbox select{flex:1;min-width:0;max-width:none;min-height:34px;padding-inline:2px}
+#view .wb-shell .wb-viewbox .wb-btn{min-width:30px;width:30px;min-height:34px;padding:3px}
+#view .wb-toolbar-direct{display:flex;align-items:center;gap:2px;flex:none}
+#view .wb-toolbar-direct .wb-btn{min-width:34px;width:34px;min-height:34px;padding:4px}
+#view .wb-tool-spacer{flex:1 1 0;min-width:0}
+#view .wb-shell .wb-filter-toggle{min-width:32px;min-height:34px;padding:4px 6px}
+#view .wb-shell .wb-filter-badge{font-size:.69rem;color:var(--accent);border-radius:4px;background:var(--tint);padding-inline:3px;min-width:16px}
+#view .wb-shell .wb-record-search{display:flex;align-items:center;gap:4px;flex:none;min-width:0;max-width:100%}
+#view .wb-shell .wb-record-search .wb-icon{min-width:32px;width:32px;height:34px;min-height:34px;padding:4px}
+#view .wb-shell .wb-search{max-width:160px;width:160px;min-width:0;min-height:34px;flex:0 1 160px;padding:1px 5px;border-radius:7px}
+#view .wb-shell .wb-search input{min-width:0;width:100%;min-height:30px}
+#view .wb-shell .wb-tool-menu{position:relative;flex:none;z-index:25}
+#view .wb-shell .wb-tool-menu>summary{min-width:32px;width:32px;height:34px;min-height:34px;padding:4px;border:0}
+#view .wb-shell .wb-tool-menu-options{min-width:205px;inset-inline-start:auto;inset-inline-end:0;top:calc(100% + 6px);max-height:min(65dvh,420px);overflow:auto}
+#view .wb-shell .wb-tool-menu-options .wb-btn{justify-content:flex-start;width:100%;white-space:normal}
+#view .wb-shell .wb-history .wb-btn{min-width:32px;width:32px;min-height:34px;padding:4px}
+#view .wb-shell .wb-tool [data-wb=addrow]{min-height:34px;padding:5px 8px;flex:none;margin:0}
+#view .wb-shell .wb-view-content{min-width:0;flex:1;overflow:hidden;background:var(--paper)}
+#view .wb-shell .wb-gridwrap{max-height:calc(100dvh - 205px);min-height:200px}
+#view .wb-shell .wb-footer{border-radius:0 0 10px 10px}
+#view .wb-shell .wb-filter-strip{background:var(--paper);border-bottom:1px solid var(--line);padding:7px 9px;min-width:0;max-height:38dvh;overflow:auto;display:grid;gap:7px}
+#view .wb-filter-head{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+#view .wb-filter-head strong{display:flex;align-items:center;gap:5px;font-size:.82rem;font-weight:650;color:var(--sub)}
+#view .wb-filter-head>small{font-size:.73rem;color:var(--sub)}
+#view .wb-filter-strip .wb-filtergroup{padding:5px 8px;border-color:var(--line);border-radius:8px;min-width:0}
+#view .wb-filter-strip .wb-filtergroup .wb-filtergroup{margin-inline-start:7px;background:var(--paper)}
+#view .wb-filter-strip .wb-conditionlist{gap:5px;margin-bottom:4px}
+#view .wb-filter-strip .wb-condition{gap:5px;padding:3px 0}
+#view .wb-filter-strip :is(input,select){min-height:32px;padding:4px 6px;font-size:.8rem;min-width:0}
+#view .wb-filter-strip .wb-btn{min-height:30px;font-size:.75rem}
+#view .wb-filter-strip .wb-filtergroup>.wb-inline{gap:4px;flex-wrap:wrap}
+#view .wb-filter-strip .wb-filtergroup>.wb-inline .wb-btn{border:1px solid var(--line)}
+.wb-dialog .wb-menu-find{margin-bottom:5px}
+.wb-dialog .wb-menu-find input{min-height:36px;width:100%}
+.wb-dialog .wb-columns>div{gap:9px;padding:6px 2px;grid-template-columns:minmax(0,1fr) 70px 86px}
+.wb-dialog .wb-columns label{display:flex;align-items:center;gap:6px;min-width:0;white-space:normal}
+.wb-dialog .wb-columns input[type=checkbox]{width:16px;height:16px;min-height:16px;flex:none;margin:0;accent-color:var(--accent)}
+.wb-dialog .wb-columns input[type=number]{min-height:33px;padding:5px}
+@container(max-width:850px){#view .wb-shell .wb-toolbar-direct{display:none}#view .wb-shell .wb-viewbox{flex-basis:160px}}
+@container(max-width:600px){#view .wb-shell .wb-tool{gap:3px;padding-inline:5px}#view .wb-shell .wb-viewbox{flex:1 1 105px;max-width:170px}#view .wb-shell .wb-viewbox>svg{display:none}#view .wb-shell .wb-viewbox .wb-btn{min-width:25px;width:25px}#view .wb-shell .wb-filter-toggle>span,#view .wb-shell [data-wb=addrow]>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#view .wb-shell .wb-filter-toggle{padding:3px 5px;min-width:30px}#view .wb-shell .wb-history{gap:0}#view .wb-shell .wb-history .wb-btn{width:29px;min-width:29px;padding:3px}#view .wb-shell .wb-tool-searching .wb-history{display:none}#view .wb-shell .wb-search{width:min(120px,28cqi);flex-basis:min(120px,28cqi)}#view .wb-shell .wb-tool-searching .wb-viewbox{max-width:110px}#view .wb-filter-head>small{display:none}}
+@container(max-width:330px){#view .wb-shell .wb-history{display:none}#view .wb-shell .wb-tool-searching .wb-filter-toggle{display:none!important}#view .wb-shell .wb-tool-searching .wb-viewbox{min-width:64px}}
+@media(max-width:900px){.wb-layout.wb-tree-open{grid-template-columns:minmax(0,1fr);gap:9px}#view .wb-workbook-tree{position:static;grid-column:1;grid-row:1;max-height:45dvh}.wb-layout.wb-tree-open .wb-main{grid-column:1;grid-row:2}.wb-tree-tools{gap:6px;padding:8px}#view .wb-tree-list{padding:5px}#view .wb-tree-tools .ux-wb-control select{min-height:34px}}
+@media(max-width:560px){#view .wb-workspace .ux-sheet-actions>.line-btn>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#view .wb-workspace .ux-sheet-actions>.line-btn{min-width:36px;padding:5px}#view .wb-workspace .ux-wb-heading{gap:4px}#view .wb-shell .wb-gridwrap{max-height:56dvh;min-height:170px}#view .wb-shell .wb-tool-menu-options{min-width:170px;max-width:min(220px,70vw)}#view .wb-filter-strip .wb-condition{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px}#view .wb-filter-strip .wb-condition>input{grid-column:span 2;grid-row:2}#view .wb-filter-strip .wb-condition>button{grid-column:3;grid-row:1}#view .wb-filter-strip .wb-filtergroup .wb-filtergroup{margin-inline-start:3px;padding:4px}}
+
+/* Real Gantt: 28-day paginated timeline, real start/end fields, no fabricated dates. */
+.wb-gantt-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.wb-gantt-settings[hidden]{display:none!important}
+.wb-gantt-controls{display:flex;align-items:center;gap:5px;padding:8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.wb-gantt-controls strong{font-size:.84rem;min-width:120px;flex:1;text-align:center}
+.wb-gantt-caption{padding:6px 9px;margin:0;font-size:.75rem;color:var(--sub);line-height:1.55}
+.wb-gantt-scroll{max-height:calc(100dvh - 270px);min-height:180px;max-width:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.wb-gantt-chart{--gn-day:32px;--gn-label:180px;min-width:calc(var(--gn-label) + 28 * var(--gn-day));width:max-content;background:var(--paper)}
+.wb-gantt-head,.wb-gantt-row{display:grid;grid-template-columns:var(--gn-label) calc(28 * var(--gn-day));min-width:0;border-bottom:1px solid var(--line);align-items:stretch}
+.wb-gantt-head{position:sticky;top:0;z-index:5;background:var(--paper);min-height:37px}
+.wb-gantt-label{min-width:0;position:sticky;inset-inline-start:0;z-index:3;display:flex;align-items:center;justify-content:flex-start;gap:5px;padding:7px 8px;background:var(--paper);border:0;border-inline-end:1px solid var(--line);border-radius:0;text-align:start;font-size:.81rem;color:var(--ink)}
+.wb-gantt-label span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-gantt-head .wb-gantt-label{z-index:6;font-size:.76rem;color:var(--sub);background:var(--bg)}
+.wb-gantt-ticks,.wb-gantt-track{display:grid;grid-template-columns:repeat(28,var(--gn-day));align-items:center;min-height:37px}
+.wb-gantt-ticks time{min-height:37px;display:grid;place-content:center;text-align:center;font-size:.75rem;border-inline-end:1px solid var(--line);color:var(--sub);background:var(--bg)}
+.wb-gantt-ticks time small{font-size:.59rem;line-height:1.1}
+.wb-gantt-ticks .wb-gantt-today{background:var(--tint);color:var(--accent);font-weight:700}
+.wb-gantt-track{min-height:39px;background:repeating-linear-gradient(to left,transparent 0,transparent calc(var(--gn-day) - 1px),var(--line) calc(var(--gn-day) - 1px),var(--line) var(--gn-day))}
+#view .wb-gantt-bar{height:27px;align-self:center;display:flex;align-items:center;justify-content:flex-start;border-radius:6px;min-width:0;overflow:hidden;padding:4px 6px;margin-inline:2px;color:var(--accent);font-size:.75rem;font-weight:650;background:var(--tint);border:1px solid color-mix(in srgb,var(--accent) 44%,var(--line));text-align:start}
+.wb-gantt-bar span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-gantt-issue,.wb-gantt-out{grid-column:1/-1;font-size:.75rem;color:var(--sub);padding-inline:9px;min-width:0}
+.wb-gantt-issue{color:var(--amber)}
+.wb-gantt-empty{padding:24px;min-height:160px;display:grid;place-content:center;justify-items:center;gap:8px;color:var(--sub);text-align:center}
+.wb-gantt-empty strong{color:var(--ink)}.wb-gantt-empty p{margin:0;font-size:.82rem}
+@media(max-width:560px){.wb-gantt-settings{grid-template-columns:minmax(0,1fr)}.wb-gantt-chart{--gn-label:132px;--gn-day:29px}.wb-gantt-controls{padding:6px;gap:3px}.wb-gantt-controls strong{font-size:.72rem;min-width:100px}.wb-gantt-scroll{max-height:55dvh}.wb-gantt-label{padding:6px;font-size:.76rem}.wb-gantt-caption{font-size:.71rem}}
+
+/* Project-scoped human-readable codes retained in workbook library. */
+#view .wb-tree-list .ux-wb-entry .wb-sheet-name{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;flex:1}
+#view .wb-tree-list .ux-wb-entry .wb-sheet-name>span{display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+#view .wb-tree-list .ux-wb-entry .entity-code-chip{align-self:flex-start;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:.67rem}
