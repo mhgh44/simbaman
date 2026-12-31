@@ -39,79 +39,79 @@ async function drafts(uid){
 if('serviceWorker' in navigator){
  // A waiting worker is origin-wide, but reloading is tab-local. A first
  // uncontrolled load already received the latest network HTML; do not reload it.
- const sw=navigator.serviceWorker,marker='simba.pwa.last-reload';
- let reg,request=null,reloading=false,box=null,attempting=false,retry=0,timer=0,epoch=0,used=false;
- const interacted=e=>{if(e.isTrusted&&!e.target?.closest?.('.uxUpdate')){used=true;epoch++}};
+ const sw=navigator.serviceWorker,marker='simba.pwa.last-reload',idleMs=12000;
+ let reg,request=null,reloading=false,attempting=false,retry=0,timer=0,epoch=0,lastInteraction=0,builderPage='',observed=sw.controller;
+ const interacted=e=>{if(e.isTrusted){epoch++;lastInteraction=Date.now();if(typeof page!=='undefined'&&page==='reports')builderPage=page}};
  for(const type of ['pointerdown','keydown','input','change'])addEventListener(type,interacted,true);
  function dirtyFields(){return [...document.querySelectorAll('input:not([type=hidden]),textarea,select')].some(x=>{
-   if(x.disabled||!x.getClientRects().length||x.closest('.uxUpdate'))return false;
+   if(x.disabled||!x.getClientRects().length)return false;
    if(x.type==='file')return !!x.files?.length;
    if(x.type==='checkbox'||x.type==='radio')return x.checked!==x.defaultChecked;
    if(x.tagName==='SELECT')return [...x.options].some(o=>o.selected!==o.defaultSelected)&&[...x.options].some(o=>o.defaultSelected);
    return x.value!==x.defaultValue;
  })}
- async function safe(auto){
+ async function safe(){
   const before=epoch;
   try{
-   if(document.hidden||!navigator.onLine||auto&&used)return false;
+   if(document.hidden||!navigator.onLine||Date.now()-lastInteraction<idleMs)return false;
    if(typeof pending==='undefined'||typeof flushing==='undefined'||typeof page==='undefined')return false;
    if(pending.length||flushing||syncingDrafts||down||document.querySelector('dialog[open],.wb-editing')||dirtyFields())return false;
-   if(document.activeElement?.isContentEditable||window.SimbaWebVoice?.active?.()||window.SimbaWorkbook?.active?.()||window.SimbaKanban?.active?.()||window.SimbaNativeDocs?.active?.(S.doc))return false;
-   // Reports and other builders may hold in-memory state not represented by
-   // inputs. A user who interacted there should leave the builder explicitly.
-   if(used&&['reports','chat'].includes(page))return false;
-   if(typeof SimbaOffline==="undefined")return false;const stored=await SimbaOffline.load();for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(queueKey(""))&&readLocal(k)?.length)return false;}
+   const focused=document.activeElement;
+   if(focused?.isContentEditable||focused?.matches?.('input:not([type=hidden]):not(:disabled),textarea:not(:disabled),select:not(:disabled)')||window.SimbaWebVoice?.active?.()||window.SimbaWebVoice?.pendingFor?.(me?.id)?.length||window.SimbaWorkbook?.active?.()||window.SimbaKanban?.active?.()||window.SimbaNativeDocs?.active?.(S.doc))return false;
+   // Reports can have in-memory configuration not represented by input values.
+   if(builderPage&&page!==builderPage)builderPage='';
+   if(builderPage===page)return false;
+   // Keep an active assistant request or unsent voice retry intact on this tab.
+   if(typeof chat109Send!=='undefined'&&chat109Send||typeof chat115BusyUid!=='undefined'&&chat115BusyUid===me?.id||typeof chat115ImageUid!=='undefined'&&chat115ImageUid===me?.id)return false;
+   if(page==='chat'&&typeof feed!=='undefined'&&['pending','running'].includes(feed.assistant_work))return false;
+   if(typeof SimbaOffline==='undefined')return false;const stored=await SimbaOffline.load();for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith(queueKey(''))&&readLocal(k)?.length)return false;}
    if(stored?.queue?.length)return false;
-   return epoch===before&&!document.hidden&&navigator.onLine;
+   return epoch===before&&!document.hidden&&navigator.onLine&&Date.now()-lastInteraction>=idleMs;
   }catch{return false}
  }
- function removeNotice(){box?.remove();box=null}
- function notice(ready=false){
-  if(box?.isConnected)return
-  box=document.createElement('div');box.className='uxUpdate';box.setAttribute('role','status');
-  const b=document.createElement('button'),later=document.createElement('button');
-  b.id='pwa-update';b.type='button';b.className='pwa-update';b.textContent=ready?'تازه‌سازی نسخه جدید':'نسخه تازه آماده است';
-  b.onclick=async()=>{await new Promise(r=>setTimeout(r,30));if(!await safe(false)){toast('ابتدا فرم، ویرایش یا تغییرات آفلاین را ذخیره یا ببندید.');return}if(ready)await maybeReload();else await activate(false)};
-  later.type='button';later.textContent='بعداً';later.onclick=()=>{box.hidden=true;used=true};box.append(b,later);document.body.prepend(box)
- }
+ const diagnostics=new Set();function diagnostic(stage,e){if(!navigator.onLine||diagnostics.has(stage))return;diagnostics.add(stage);console.warn('[Simba PWA] '+stage+': '+(e?.name||'update unavailable'))}
  function workerVersion(worker){return new Promise(resolve=>{let ch=new MessageChannel(),done=false;const finish=v=>{if(done)return;done=true;clearTimeout(t);ch.port1.close();resolve(typeof v==='string'?v:'unknown')},t=setTimeout(()=>finish('unknown'),350);ch.port1.onmessage=e=>finish(e.data?.version);try{worker.postMessage({type:'pwa-version'},[ch.port2])}catch{finish('unknown')}})}
  function alreadyReloaded(version){try{const prior=JSON.parse(sessionStorage.getItem(marker)||'null');return prior?.version===version&&Date.now()-prior.at<120000}catch{return true}}
+ function schedule(delay){clearTimeout(timer);if(reloading||document.hidden||!navigator.onLine)return;timer=setTimeout(inspect,delay??Math.min(8000,900+retry++*500))}
  async function maybeReload(){
-  if(!request||reloading)return;
-  if(!request.hadController){request=null;removeNotice();return}
-  if(!await safe(false)){removeNotice();notice(true);return}
-  if(alreadyReloaded(request.version)){request=null;removeNotice();return}
-  try{sessionStorage.setItem(marker,JSON.stringify({version:request.version,at:Date.now()}))}catch{request=null;removeNotice();return}
-  reloading=true;removeNotice();location.reload()
+  const target=request;if(!target||target.resolving||reloading||!sw.controller||sw.controller===target.prior)return;
+  if(!target.hadController){request=null;retry=0;return}
+  if(!await safe()){if(request===target)schedule();return}
+  if(request!==target||reloading)return;
+  if(alreadyReloaded(target.version)){request=null;retry=0;return}
+  try{sessionStorage.setItem(marker,JSON.stringify({version:target.version,at:Date.now()}))}catch{request=null;return}
+  reloading=true;clearTimeout(timer);location.reload()
  }
- async function activate(auto){
+ async function activate(){
   if(attempting||request||!reg?.waiting)return;attempting=true;
   const worker=reg.waiting,prior=sw.controller;
   try{
-   if(!await safe(auto)){notice();return}
+   if(!await safe())return;
    const version=await workerVersion(worker);
-   if(reg.waiting!==worker||!await safe(auto)){if(reg.waiting)notice();return}
-   if(auto&&prior&&alreadyReloaded(version)){notice();return}
-   request={worker,prior,hadController:!!prior,version};removeNotice();
-   // Only this tab records a reload request; no storage or session mutation.
+   if(reg.waiting!==worker||!await safe())return;
+   request={worker,prior,hadController:!!prior,version};
    worker.postMessage('activate-update');
-   setTimeout(()=>{if(request?.worker===worker&&!reloading&&reg.waiting===worker){request=null;notice()}},8000)
-  }finally{attempting=false}
+   setTimeout(()=>{if(request?.worker===worker&&!reloading&&sw.controller===prior){request=null;diagnostic('activation timeout');schedule()}},8000)
+  }catch(e){if(request?.worker===worker)request=null;diagnostic('activation',e)}finally{attempting=false}
  }
  function inspect(){
-  clearTimeout(timer);
-  if(!reg?.waiting){if(!request)removeNotice();return}
-  if(request||attempting)return;
-  if(!used&&retry++<15){activate(true).finally(()=>{if(reg?.waiting&&!request&&!used)timer=setTimeout(inspect,900)})}
-  else notice()
+  clearTimeout(timer);if(reloading||document.hidden||!navigator.onLine)return;
+  if(request){if(sw.controller&&sw.controller!==request.prior)maybeReload();return}
+  if(!reg?.waiting||attempting)return;
+  activate().finally(()=>{if(reg?.waiting&&!request&&!reloading)schedule()})
  }
- sw.addEventListener('controllerchange',()=>{if(request&&sw.controller&&sw.controller!==request.prior)maybeReload();else if(!reg?.waiting)removeNotice()});
+ sw.addEventListener('controllerchange',()=>{
+  const prior=observed,current=sw.controller;observed=current;
+  if(request&&current&&current!==request.prior){const target=request;if(target.worker!==current){target.worker=current;target.resolving=true;workerVersion(current).then(v=>{if(request!==target)return;target.version=v;target.resolving=false;maybeReload()})}else maybeReload();return}
+  // Another tab may activate the worker. First control of a fresh page needs no reload.
+  if(!request&&prior&&current&&current!==prior){const target={worker:current,prior,hadController:true,version:'unknown',resolving:true};request=target;workerVersion(current).then(v=>{if(request!==target)return;target.version=v;target.resolving=false;maybeReload()})}
+ });
  sw.register('/sw.js',{updateViaCache:'none'}).then(r=>{
   reg=r;const watch=()=>{const w=reg.installing;if(w)w.addEventListener('statechange',()=>{if(w.state==='installed'||w.state==='activated')inspect()})};
-  watch();reg.addEventListener('updatefound',watch);inspect();if(navigator.onLine)reg.update().catch(()=>{});
- }).catch(()=>{});
- addEventListener('online',()=>{retry=0;if(!request)inspect();else if(sw.controller!==request.prior)maybeReload()});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){retry=0;if(!request)inspect()}});
+  watch();reg.addEventListener('updatefound',watch);inspect();if(navigator.onLine)reg.update().catch(e=>diagnostic('check',e));
+ }).catch(e=>diagnostic('registration',e));
+ addEventListener('online',()=>{retry=0;inspect();reg?.update().catch(e=>diagnostic('check',e))});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else{retry=0;inspect()}});
  navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='alerts'&&me)go('alerts');else if(me&&e.data?.alertId)openAlert(e.data.alertId,true);else if(me&&e.data?.notificationId){if(/^[0-9]+$/.test(String(e.data.notificationId))){location.hash='#notification='+e.data.notificationId;go('alerts',false);window.SimbaNotifications?.openEvent(String(e.data.notificationId))}}})
 }
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e})

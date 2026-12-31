@@ -376,7 +376,7 @@ form .choose8,#modal .choose8{width:100%}
  .project-content-filter{min-height:44px}
 }
 
-.pwa-update{position:fixed;z-index:90;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink);padding:10px 14px;box-shadow:0 6px 20px #0002}.offline{padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}.offline .panel{display:grid;gap:8px;margin-block:12px;padding:12px;border-radius:12px}.offline input,.offline select{width:100%;min-width:0}
+.offline{padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}.offline .panel{display:grid;gap:8px;margin-block:12px;padding:12px;border-radius:12px}.offline input,.offline select{width:100%;min-width:0}
 
 /* Shared density tokens; preserve palette, theme and user font. */
 :root{--space-1:4px;--space-2:8px;--space-row:10px;--space-3:12px;--space-4:16px;--space-6:24px;--control-compact:32px;--control-regular:38px;--target-min:24px;--target-touch:44px;--motion-fast:140ms}
@@ -401,8 +401,6 @@ body .side .find{background:var(--paper);margin:4px 0 12px}
 :is(#view,#peek,.side) :is(.primary,.line-btn,.ic){border-radius:9px}
 :is(#view,#peek) :is(input,textarea,button,select,summary,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 :is(#view,#peek) button[aria-expanded=true].line-btn{color:var(--accent);border-color:var(--ux-border);background:var(--ux-wash)}
-.uxUpdate:not([hidden]){position:relative;display:flex;align-items:center;justify-content:center;gap:16px;background:var(--ux-wash);padding:4px 16px;border-bottom:1px solid var(--line)}
-.uxUpdate #pwa-update{position:static;inset:auto;transform:none;margin:0;box-shadow:none;background:transparent;color:var(--accent);border:none;z-index:auto}
 .ux-day,.ux-scope{display:flex;align-items:center;gap:16px;min-width:0}
 .ux-day{margin-block:4px 24px}
 .ux-day h1{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -760,7 +758,6 @@ body .side .find{background:var(--paper);margin:4px 0 12px}
  #view .uxInbox .note small{line-height:1.5}
  #view .ux-day .home-mobile-tools .ic{width:40px}
  #view .uxStats{display:none}
- .uxUpdate:not([hidden]){padding-top:calc(4px + env(safe-area-inset-top))}
  #view .uxPeople .uxFold>summary{font-size:.86rem}
 }
 

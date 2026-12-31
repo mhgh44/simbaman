@@ -313,8 +313,12 @@ let chatPages={uid:null,expanded:false,more:false,loading:false,error:false};
 const chatIds=rows=>rows.filter(x=>Number.isSafeInteger(x.id)&&x.id>0);
 function mergeChatRows(rows){const byId=new Map();for(const x of chatIds(rows))byId.set(x.id,x);return [...byId.values()].sort((a,b)=>a.id-b.id)}
 function chatFeed(f){if(chatPages.uid!==me?.id||feed.guard_epoch!==f.guard_epoch||!!feed.restricted!==!!f.restricted)chatPages={uid:me?.id,expanded:false,more:false,loading:false,error:false};const recent=chatIds(f.chat||[]);if(chatPages.expanded){const cutoff=recent[0]?.id??Infinity;const older=chatIds(feed.chat||[]).filter(x=>x.id<cutoff&&!x.ephemeral);f.chat=mergeChatRows([...older,...recent])}else chatPages.more=!!f.chat_more;return f}
-function chatAnchor(h){if(!h)return null;const top=h.getBoundingClientRect().top,el=[...h.querySelectorAll('[data-msg-id]')].find(x=>x.getBoundingClientRect().bottom>=top);return {id:el?.dataset.msgId,offset:el?el.getBoundingClientRect().top-top:0,top:h.scrollTop,stick:h.scrollHeight-h.scrollTop-h.clientHeight<80}}
-function restoreChat(h,a){if(!h||!a)return;if(a.stick){h.scrollTop=h.scrollHeight;return}const el=a.id?h.querySelector('[data-msg-id="'+CSS.escape(a.id)+'"]'):null;if(el)h.scrollTop+=el.getBoundingClientRect().top-h.getBoundingClientRect().top-a.offset;else h.scrollTop=a.top}
+const chat115VisibleTop=h=>h.getBoundingClientRect().top+(parseFloat(getComputedStyle(h).scrollPaddingTop)||0);
+function chat115FocusSnapshot(h){const el=document.activeElement,msg=el?.closest?.('.msg[data-msg-id]');if(!h||!msg||!h.contains(msg))return null;const selector=el===msg?'':el.matches('.voice-play')?'.voice-play':el.matches('.voice-seek')?'.voice-seek':el.matches('summary')?'summary':el.dataset.act?'[data-act="'+CSS.escape(el.dataset.act)+'"]':'';return {id:msg.dataset.msgId,selector}}
+function chat115AlignFocus(h,el){if(!h||!el?.isConnected||!h.contains(el)||document.activeElement!==el)return;const delta=chat115VisibleTop(h)-el.getBoundingClientRect().top;if(delta>0)h.scrollTo({top:Math.max(0,h.scrollTop-delta-4),behavior:'instant'})}
+function chat115RestoreFocus(h,snap){if(!h||!snap)return;const current=document.activeElement;if(current&&current!==document.body&&current.isConnected&&!h.contains(current))return;const msg=h.querySelector('[data-msg-id="'+CSS.escape(snap.id)+'"]'),el=(snap.selector&&msg?.querySelector(snap.selector))||msg;if(!el)return;el.focus({preventScroll:true});chat115AlignFocus(h,el);requestAnimationFrame(()=>chat115AlignFocus(h,el))}
+function chatAnchor(h){if(!h)return null;const top=chat115VisibleTop(h),el=[...h.querySelectorAll('[data-msg-id]')].find(x=>x.getBoundingClientRect().bottom>=top);return {id:el?.dataset.msgId,offset:el?el.getBoundingClientRect().top-top:0,top:h.scrollTop,stick:h.scrollHeight-h.scrollTop-h.clientHeight<80}}
+function restoreChat(h,a){if(!h||!a)return;if(a.stick){h.scrollTop=h.scrollHeight;return}const el=a.id?h.querySelector('[data-msg-id="'+CSS.escape(a.id)+'"]'):null;if(el)h.scrollTop+=el.getBoundingClientRect().top-chat115VisibleTop(h)-a.offset;else h.scrollTop=a.top}
 async function loadOlderChat(){if(!me||page!=='chat'||!chatPages.more||chatPages.loading)return;const before=chatIds(feed.chat||[])[0]?.id;if(!before)return;const uid=me.id,state=chatPages;state.expanded=true;state.loading=true;state.error=false;live(true);try{const p=await api('/chat-history?before='+encodeURIComponent(before));if(chatPages!==state||me?.id!==uid)return;feed.chat=mergeChatRows([...(p.messages||[]),...feed.chat]);state.more=!!p.has_more}catch(e){state.error=true}finally{state.loading=false;if(chatPages===state&&page==='chat')live(true)}}
 function chatHints(){return (Array.isArray(feed.menu)?feed.menu.flat():[]).filter(x=>typeof x==='string').map(x=>btn('say:'+x,esc(x))).join('')}
 async function load(){
@@ -471,12 +475,12 @@ function render(force){
  if(page==='reports'&&$('#rpt-holder')?.dataset.mounted==='1')return;
  if(page!=='reports')window.SimbaReports?.destroy();
  if(page==='chat'&&window.SimbaWebVoice?.active()){later=true;return}
- if(page!=='chat')window.SimbaWebVoice?.cancel();
+ if(page!=='chat'){window.SimbaWebVoice?.cancel();chat115HeaderObserver?.disconnect();chat115HeaderNode=null}
  if(page==='sheets'&&!force&&window.SimbaWorkbook?.active()){later=true;return}
  if(page==='docs'&&window.SimbaNativeDocs?.active(S.doc)&&$('#native-doc-holder')){later=true;return}
  if(!force&&(down||typing(v)||window.SimbaKanban?.active())){later=true;return}
  later=false
- const same=v.dataset.page===page,oldChat=same&&page==='chat'?chatAnchor($('#history')):null,rects=new Map(),boardScroll=same?window.SimbaKanban?.snapshot?.(v):null,grid=$('.grid',v),gp=grid&&[grid.scrollLeft,grid.scrollTop]
+ const same=v.dataset.page===page,oldChat=same&&page==='chat'?chatAnchor($('#history')):null,oldChatFocus=same&&page==='chat'?chat115FocusSnapshot($('#history')):null,chatDraft=same&&page==='chat'?($('#message textarea',v)?.value||''):null,rects=new Map(),boardScroll=same?window.SimbaKanban?.snapshot?.(v):null,grid=$('.grid',v),gp=grid&&[grid.scrollLeft,grid.scrollTop]
  if(same)$$('[data-flip]',v).forEach(e=>rects.set(e.dataset.flip,e.getBoundingClientRect()))
  window.SimbaKanban?.destroy();
  window.SimbaProjectCharts?.destroy();
@@ -520,7 +524,8 @@ function render(force){
   const r=e.getBoundingClientRect(),x=o.left-r.left,y=o.top-r.top
   if(x||y)e.animate([{transform:`translate(${x}px,${y}px)`},{transform:'none'}],{duration:260,easing:'cubic-bezier(.2,.8,.2,1)'})
  })
- S.just='';live(true);if(oldChat)restoreChat($('#history'),oldChat);drawPeek();paintNav();window.SimbaDecor3D?.mount(v,page);if(page==='docs'&&S.doc&&$('#native-doc-holder')){const nativeId=S.doc;window.SimbaNativeDocs?.mount($('#native-doc-holder'),{id:nativeId,editing:S.edit&&dkCanEdit(dkCurrent()),onRelationBlock:ref=>window.SimbaRelations?.open(ref,{user:me,api}),onEditBlock:dkCanEdit(dkCurrent())?block=>{if(S.doc===nativeId&&!S.edit&&docSafeId(block)){S.edit=true;DK.pendingBlock=block;render(true);dkPresence(true)}}:null,onSaved:()=>uxDocSaved(nativeId)});if(DK.pendingBlock){const block=DK.pendingBlock,id=S.doc;DK.pendingBlock='';dkFocusBlock(id,block)}}else window.SimbaNativeDocs?.detach()
+ if(page==='chat'){const f=$('#message'),field=f?.querySelector('textarea[name=text]');if(field&&chatDraft!==null&&field.value!==chatDraft)field.value=chatDraft;chat115SyncComposer(f)}
+ S.just='';live(true);if(oldChat)restoreChat($('#history'),oldChat);if(oldChatFocus)chat115RestoreFocus($('#history'),oldChatFocus);drawPeek();paintNav();window.SimbaDecor3D?.mount(v,page);if(page==='docs'&&S.doc&&$('#native-doc-holder')){const nativeId=S.doc;window.SimbaNativeDocs?.mount($('#native-doc-holder'),{id:nativeId,editing:S.edit&&dkCanEdit(dkCurrent()),onRelationBlock:ref=>window.SimbaRelations?.open(ref,{user:me,api}),onEditBlock:dkCanEdit(dkCurrent())?block=>{if(S.doc===nativeId&&!S.edit&&docSafeId(block)){S.edit=true;DK.pendingBlock=block;render(true);dkPresence(true)}}:null,onSaved:()=>uxDocSaved(nativeId)});if(DK.pendingBlock){const block=DK.pendingBlock,id=S.doc;DK.pendingBlock='';dkFocusBlock(id,block)}}else window.SimbaNativeDocs?.detach()
 }
 
 document.addEventListener('focusout',()=>setTimeout(()=>later&&render(),0))
@@ -1224,7 +1229,7 @@ alerts(){
   const controls=btn('assistant-guide','راهنما','doc','line-btn')+(feed.restricted?'':'<button class="line-btn ai-proposals-open" type="button">پیشنهادها</button>'+own+(feed.linked?btn('unlink','قطع اتصال بله'):feed.bot?btn('pair','اتصال به بله','','line-btn'):'') )
   const compact=controls?'<details class="chat-top-menu"><summary aria-label="تنظیمات دستیار" title="تنظیمات دستیار">'+icon('more')+'</summary><div class="chat-top-panel">'+controls+'</div></details>':''
   const empty=!feed.chat.length&&!chatPages.more&&!window.SimbaWebVoice?.pendingFor?.(me?.id)?.length,hero=`<div class="chat101-hero"><div class="chat101-orb-slot" aria-hidden="true"></div><div class="chat104-identity-text"><h1>فردوسی</h1><small>${feed.restricted?'حالت خواندنی · فقط داده‌های مجاز':feed.linked?'همگام با ربات بله':'مدیریت کارها و یادآوری‌ها'}</small><small class="chat109-state" role="status" hidden></small></div></div>`
-  return `<div class="narrow chat-screen chat101 ${S.chatQuick?'chat-quick-open':''} ${empty?'chat101-empty':''}"><header class="mvp101-bar chat107-header"><div class="chat104-identity-slot">${empty?'':hero}</div><div class="mvp101-tools">${compact}</div></header><section class="chat101-stage" aria-label="دستیار فردوسی">${empty?hero:''}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message">${feed.restricted?'':ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')+'<button type="button" class="ic" data-act="imageocr" title="استخراج متن تصویر" aria-label="استخراج متن تصویر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg></button>'}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" required aria-label="پیام" placeholder="پیام به فردوسی"></textarea><button class="primary ic" aria-label="ارسال">${icon('send')}</button></form></section></div>`
+  return `<div class="narrow chat-screen chat101 ${S.chatQuick?'chat-quick-open':''} ${empty?'chat101-empty':''}"><header class="mvp101-bar chat107-header"><div class="chat104-identity-slot">${empty?'':hero}</div><div class="mvp101-tools">${compact}</div></header><section class="chat101-stage" aria-label="دستیار فردوسی">${empty?hero:''}<div class="chat" id="history" role="log" tabindex="0" aria-label="گفت‌وگو"></div><div class="hints" id="chat-hints" tabindex="0" role="group" aria-label="دستورات سریع">${chatHints()}</div><form id="message" novalidate>${feed.restricted?'':ibtn('webvoice','ارسال پیام صوتی','mic','voice-open')+'<button type="button" class="ic" data-act="imageocr" title="استخراج متن تصویر" aria-label="استخراج متن تصویر"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg></button>'}<button type="button" class="chat-quick-toggle" data-act="chat-quick" aria-label="گزینه‌های سریع" aria-controls="chat-hints" aria-expanded="${!!S.chatQuick}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><rect x="6.5" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="6.5" width="4.3" height="4.3" rx="1"/><rect x="6.5" y="13.2" width="4.3" height="4.3" rx="1"/><rect x="13.2" y="13.2" width="4.3" height="4.3" rx="1"/></svg></button><textarea name="text" dir="auto" rows="1" maxlength="1500" aria-label="پیام" placeholder="پیام به فردوسی"></textarea><button class="primary ic" type="submit" aria-label="ارسال" aria-disabled="true" disabled>${icon('send')}</button></form></section></div>`
  },
 team(){
  const f=S.teamFilters||{},counts=new Map()
@@ -1282,16 +1287,22 @@ function chat109Update(){
 }
 function chat109Flash(mode){chat109Pulse=mode;clearTimeout(chat109Timer);chat109Timer=setTimeout(()=>{chat109Pulse='';chat109Update()},2200);chat109Update()}
 window.addEventListener('simba:assistant-voice-state',e=>{if(page!=='chat'||!me)return;chat109Update();chat109Voice=['recording','sending'].includes(e.detail)?e.detail:'';if(e.detail==='error')chat109Flash('error');else chat109Update()});
+let chat115HeaderObserver=null,chat115HeaderNode=null;
+function chat115FitHeader(panel){const head=panel?.querySelector('.chat107-header');if(!head)return;if(chat115HeaderNode!==head){chat115HeaderObserver?.disconnect();chat115HeaderNode=head;if(typeof ResizeObserver!=='undefined'){chat115HeaderObserver=new ResizeObserver(()=>chat115FitHeader(panel));chat115HeaderObserver.observe(head)}}
+ if(!panel.isConnected||panel.classList.contains('chat101-empty'))return;
+ const h=panel.querySelector('#history'),next=Math.max(52,Math.ceil(head.getBoundingClientRect().bottom-panel.getBoundingClientRect().top+9));if(!h||panel.style.getPropertyValue('--chat115-safe-top')===next+'px')return;
+ const anchor=chatAnchor(h);panel.style.setProperty('--chat115-safe-top',next+'px');restoreChat(h,anchor)
+}
 function live(force){
  const h=$('#history');if(!h)return
  chat109Update();
  if(!h._olderBound){h._olderBound=true;h.addEventListener('scroll',()=>{if(h.scrollTop<25&&h.scrollHeight>h.clientHeight+30&&!chatPages.error)loadOlderChat()},{passive:true})}
  const layoutAnchor=h._s?chatAnchor(h):{stick:true};
  const panel=$('.chat-screen'),empty=!feed.chat.length&&!chatPages.more&&!window.SimbaWebVoice?.pendingFor?.(me?.id)?.length;
- if(panel){const hero=$('.chat101-hero',panel),target=$(empty?'.chat101-stage':'.chat104-identity-slot',panel);if(hero&&target&&hero.parentElement!==target)target.prepend(hero);panel.classList.toggle('chat101-empty',empty)}
+ if(panel){const hero=$('.chat101-hero',panel),target=$(empty?'.chat101-stage':'.chat104-identity-slot',panel);if(hero&&target&&hero.parentElement!==target)target.prepend(hero);panel.classList.toggle('chat101-empty',empty);chat115FitHeader(panel)}
  const snap=JSON.stringify([feed.chat,chatPages.more,chatPages.loading,chatPages.error]);if(!force&&h._s===snap){window.SimbaWebVoice?.renderPending?.(h,me?.id,feed.chat);chat109Update();return}
  const playing=new Map($$('audio[data-voice-id]',h).map(a=>[a.dataset.voiceId,{time:a.currentTime,playing:!a.paused&&!a.ended}]));
- const anchor=layoutAnchor;h._s=snap
+ const anchor=layoutAnchor,focusSnap=chat115FocusSnapshot(h);h._s=snap
  const older=chatPages.more?`<div class="chat-older-row">${chatPages.loading?'<small role="status">در حال بارگیری پیام‌ها…</small>':btn('chat-older',chatPages.error?'تلاش دوباره':'پیام‌های قبلی','','line-btn')}</div>`:'';
  h.innerHTML=older+(feed.chat.map((x,i)=>{
   const m=x.side==='bot'&&/^(🤖 پاسخ دستیار\n📋 پیش‌نمایش عملیات|ایجاد برای خودم|اتمام •|شروع •|پیشنهاد یادآوری •)/.test(x.text)&&x.text.match(/تا ۱۰ دقیقه بفرستید «تأیید (\d{6})» یا «انصراف»\.$/),open=m&&Date.now()/1000-x.ts<600&&!feed.chat.slice(i+1).some(y=>y.side!=='bot'&&/^(انصراف|تأیید|تایید)/.test(y.text))
@@ -1300,9 +1311,9 @@ function live(force){
  }).join('')||'<div class="chat101-welcome"><h2>از کجا شروع کنیم؟</h2></div>')
  window.SimbaWebVoice?.wire(h);
  window.SimbaWebVoice?.renderPending?.(h,me?.id,feed.chat);chat109Update();
- if(!h._metaBound){h._metaBound=true;h.addEventListener('click',e=>{if(e.target.closest('button,a,audio,details,input,[role=button]'))return;const el=e.target.closest('.msg[data-msg-id]');if(!el)return;const open=el.classList.contains('chat111-meta-open');h.querySelectorAll('.chat111-meta-open').forEach(x=>x.classList.remove('chat111-meta-open'));if(!open)el.classList.add('chat111-meta-open')})}
+ if(!h._metaBound){h._metaBound=true;h.addEventListener('focusin',e=>{const el=e.target;if(el===h||!el.closest('.msg'))return;chat115AlignFocus(h,el);requestAnimationFrame(()=>chat115AlignFocus(h,el))});h.addEventListener('click',e=>{if(e.target.closest('button,a,audio,details,input,[role=button]'))return;const el=e.target.closest('.msg[data-msg-id]');if(!el)return;const open=el.classList.contains('chat111-meta-open');h.querySelectorAll('.chat111-meta-open').forEach(x=>x.classList.remove('chat111-meta-open'));if(!open)el.classList.add('chat111-meta-open')})}
  for(const a of $$('audio[data-voice-id]',h)){const prev=playing.get(a.dataset.voiceId);if(!prev||!prev.time&&!prev.playing)continue;const restore=()=>{try{a.currentTime=prev.time;if(prev.playing)a.play().catch(()=>{})}catch{}};if(a.readyState)restore();else{a.addEventListener('loadedmetadata',restore,{once:true});a.load()}}
- restoreChat(h,anchor)
+ restoreChat(h,anchor);chat115RestoreFocus(h,focusSnap)
 }
 /* v107 — role-scoped visual product guide; data is the versioned server catalogue. */
 const GUIDE107_ICON={home:'sun',tasks:'check',projects:'folder',calendar:'calendar',meetings:'users',calendar_notes:'doc',reminders:'bell',notifications:'bell',docs:'doc',workbooks:'table',relations:'disclosure',reports:'board',automation:'filter',team:'users',access:'lock',profile:'settings',assistant:'chat',storage:'disk'};
@@ -1802,9 +1813,9 @@ const A={
  'decor-mode'(v){if(!['on','off'].includes(v))return;window.SimbaDecor3D?.setEnabled(v==='on');render(true)},
  'remind-owner'(){const input=$('#peek select[data-f=uid]');if(!input)return;if(input.nextElementSibling?.classList.contains('choose8')){input.nextElementSibling.click();return}input.focus();try{input.showPicker?.()}catch{}},
  imageocr(){
-  const uid=me.id,input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';input.hidden=true;document.body.append(input)
-  input.addEventListener('cancel',()=>input.remove(),{once:true})
-  input.addEventListener('change',async()=>{const f=input.files[0];input.remove();if(!f)return;if(f.size>2500000||!['image/jpeg','image/png','image/webp'].includes(f.type)){toast('تصویر ثابت PNG، JPEG یا WebP تا ۲٫۵ مگابایت انتخاب کنید.');return}
+  const uid=me.id;if(chat115ImageUid===uid)return;chat115ImageUid=uid;const done=()=>{if(chat115ImageUid===uid)chat115ImageUid=null};const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';input.hidden=true;document.body.append(input)
+  input.addEventListener('cancel',()=>{input.remove();done()},{once:true})
+  input.addEventListener('change',async()=>{const f=input.files[0];input.remove();if(!f){done();return}if(f.size>2500000||!['image/jpeg','image/png','image/webp'].includes(f.type)){done();toast('تصویر ثابت PNG، JPEG یا WebP تا ۲٫۵ مگابایت انتخاب کنید.');return}
    toast('در حال استخراج متن تصویر…')
    try{const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(f)})
     const resp=await fetch('/web-image-ocr',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data,mime:f.type})}),answer=await resp.json()
@@ -1815,8 +1826,8 @@ const A={
     $('#ocr-review').value=answer.text
     $('#ocr-note').textContent=(answer.truncated?'بخشی از متن کوتاه شده است. ':'')+(answer.mean_confidence<80?'دقت استخراج پایین است؛ متن را با تصویر تطبیق دهید.':'پیش از ارسال متن را بازبینی کنید.')
     $('#ocr-use').onclick=()=>{const field=$('#message textarea');if(me?.id!==uid||!field)return modal.close();let text='متن استخراج‌شده از تصویر (داده):\n'+$('#ocr-review').value.trim();if(field.value.trim()&&!confirm('متن پیام فعلی جایگزین شود؟'))return;if(text.length>1500){toast('برای انتقال، متن را به کمتر از ۱۵۰۰ نویسه کاهش دهید.');return}field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}));modal.close();field.focus()}
-   }catch{toast('استخراج تصویر ناموفق بود؛ دوباره امتحان کنید.')}
-  },{once:true});input.click()
+   }catch{toast('استخراج تصویر ناموفق بود؛ دوباره امتحان کنید.')}finally{done()}
+  },{once:true});try{input.click()}catch{input.remove();done()}
  },
  webvoice(){if(!window.SimbaWebVoice)throw Error('ابزار ضبط بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');const uid=me?.id;window.SimbaWebVoice.recordInline($('#message'),async()=>{if(me?.id!==uid)return;await poll();live(true);for(const s of [2500,6000])setTimeout(()=>{if(me?.id===uid)poll().catch(()=>{})},s)},{uid,valid:()=>me?.id===uid&&!feed.restricted&&!window.SimbaDelegation?.active(),onChange:()=>{if(me?.id===uid&&page==='chat')live(true)}})},
  avatarpick(){if(!window.SimbaAvatarCrop)throw Error('ابزار برش عکس بارگذاری نشد؛ صفحه را تازه‌سازی کنید.');window.SimbaAvatarCrop.choose(async jpeg=>{await api('/avatar',{jpeg});await load();toast('عکس پروفایل ذخیره شد')},e=>fail(Error(e)))},
@@ -1964,7 +1975,7 @@ const F={
   const breakdown=members.length?`<details><summary>تفکیک بر اساس مسئول و وضعیت</summary>${members.map(m=>`<p><b>${esc(m.name)}</b><br><small>${STATES.map((v,i)=>v+' '+num(m.counts[i])).join(' · ')}</small></p>`).join('')}</details>`:''
   pop(num(a.length)+' کار',btn('report','تغییر فیلترها','','line-btn')+btn('resetreport','پاک کردن فیلترها')+info+breakdown+(STATES.map((s,i)=>group(s,a.filter(t=>t.state===i))).join('')||empty('کاری با این شرایط نیست.')))
  },
- async message(d,f){const t=d.text.trim();if(!t)return;f.reset();await say(t)},
+ async message(d,f){const t=String(d.text||'').trim(),uid=me?.id;if(!t)return;f.reset();chat115SyncComposer(f);try{await say(t)}catch(e){const next=page==='chat'&&me?.id===uid?$('#message textarea[name=text]'):null;if(next&&!next.value.trim()){next.value=t;chat115SyncComposer(next.form)}throw e}},
  async reminder(d){const ts=Date.parse(S.rday+'T'+d.time+':00+03:30')/1000;if(!(ts>Date.now()/1000))throw Error('زمانی در آینده انتخاب کنید.');await api('/reminder',{ts,text:d.text,period:+d.period});modal.close();await poll();render();toast('یادآوری ثبت شد')},
  async personform(d){await team({...d,id:+d.id,op:d.id?'edit':'create'})},
  async profile(d){await api('/profile',d);await load();toast('حساب ذخیره شد')},
@@ -1990,8 +2001,12 @@ document.addEventListener('click',e=>{
  if(b){if(b.disabled)return;const [a,...r]=b.dataset.act.split(':');if(A[a])Promise.resolve().then(()=>A[a].apply(b,r)).catch(fail);return}
  const td=e.target.closest('.grid td:not(.edit)');if(td&&!e.target.closest('a')){if(td.getAttribute('aria-selected')==='true')editCell(td);else selectCell(+td.dataset.r,+td.dataset.c)}
 })
+let chat115BusyUid=null,chat115ImageUid=null;
+function chat115CanSend(f){const field=f?.querySelector('textarea[name=text]');return !!(field&&field.value.trim()&&field.value.trim().length<=1500&&chat115BusyUid!==me?.id&&!f.classList.contains('voice-recording'))}
+function chat115SyncComposer(f=$('#message')){const b=f?.querySelector('button[type=submit]');if(!b)return;const ready=chat115CanSend(f);b.disabled=!ready;b.setAttribute('aria-disabled',String(!ready))}
 document.addEventListener('submit',e=>{
  e.preventDefault();const f=e.target,k=f.getAttribute('id'),b=$('button:not([type=button])',f),err=$('.error',f.closest('dialog,.auth')||f);if(!F[k])return
+ if(k==='message'){if(!chat115CanSend(f)){chat115SyncComposer(f);return}const uid=me?.id;chat115BusyUid=uid;chat115SyncComposer(f);const data=Object.fromEntries(new FormData(f));Promise.resolve().then(()=>F.message(data,f)).catch(fail).finally(()=>{if(chat115BusyUid===uid)chat115BusyUid=null;chat115SyncComposer()});return}
  if(err)err.textContent='';if(b)b.disabled=true
  Promise.resolve().then(()=>F[k](Object.fromEntries(new FormData(f)),f)).catch(fail).finally(()=>{if(b)b.disabled=false})
 })
@@ -2003,7 +2018,7 @@ function saveDoc(){
 }
 function mark(k){const t=$('#docbody'),a=t.selectionStart,b=t.selectionEnd;t.focus();if(k==='**')t.setRangeText('**'+(t.value.slice(a,b)||'متن')+'**',a,b,'select');else{const s=t.value.lastIndexOf('\n',a-1)+1;t.setRangeText(k,s,s,'end')}t.dispatchEvent(new Event('input',{bubbles:true}))}
 document.addEventListener('input',e=>{
- const t=e.target
+ const t=e.target;if(t.matches('#message textarea[name=text]'))chat115SyncComposer(t.form);
  if(t.id==='dk-search'&&!e.isComposing){dkSearch(t.value);return}
  if(t.dataset.dkMention==='true'&&!e.isComposing){dkMentionInput(t);return}
  if(t.id==='search'&&!e.isComposing){S.q=t.value;render()}
@@ -2060,7 +2075,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(a.length){const n=i<0?(e.key==='ArrowDown'?0:a.length-1):(i+(e.key==='ArrowDown'?1:-1)+a.length)%a.length;uxCommandSelect(n,true)}}
   return
  }
- if(t.closest('#message')&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();return t.form.requestSubmit()}
+ if(t.matches('#message textarea[name=text]')&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(chat115CanSend(t.form))t.form.requestSubmit();return}
  if(t.matches('#peek .title')&&e.key==='Enter'){e.preventDefault();return t.blur()}
  if(modal.open||$('#pop').open)return
  if(e.key==='Escape'&&page==='tasks'&&S.uxBaseFilters){e.preventDefault();task105Panel(false,true);return}
