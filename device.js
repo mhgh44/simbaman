@@ -53,7 +53,7 @@ if('serviceWorker' in navigator){
  async function safe(){
   const before=epoch;
   try{
-   if(document.hidden||!navigator.onLine||Date.now()-lastInteraction<idleMs)return false;
+   if(window.SimbaBoot?.blocked()||document.hidden||!navigator.onLine||Date.now()-lastInteraction<idleMs)return false;
    if(typeof pending==='undefined'||typeof flushing==='undefined'||typeof page==='undefined')return false;
    if(pending.length||flushing||syncingDrafts||down||document.querySelector('dialog[open],.wb-editing')||dirtyFields())return false;
    const focused=document.activeElement;
@@ -73,7 +73,7 @@ if('serviceWorker' in navigator){
  window.SimbaUpdateGuard=Object.freeze({safe});
  const diagnostics=new Set();function diagnostic(stage,e){if(!navigator.onLine||diagnostics.has(stage))return;diagnostics.add(stage);console.warn('[Simba PWA] '+stage+': '+(e?.name||'update unavailable'))}
  function workerVersion(worker){return new Promise(resolve=>{let ch=new MessageChannel(),done=false;const finish=v=>{if(done)return;done=true;clearTimeout(t);ch.port1.close();resolve(typeof v==='string'?v:'unknown')},t=setTimeout(()=>finish('unknown'),350);ch.port1.onmessage=e=>finish(e.data?.version);try{worker.postMessage({type:'pwa-version'},[ch.port2])}catch{finish('unknown')}})}
- function alreadyReloaded(version){try{const prior=JSON.parse(sessionStorage.getItem(marker)||'null');return prior?.version===version&&Date.now()-prior.at<120000}catch{return true}}
+ function alreadyReloaded(version){if(window.SimbaBoot?.workerVersion===version)return true;try{const prior=JSON.parse(sessionStorage.getItem(marker)||'null');return prior?.version===version&&Date.now()-prior.at<120000}catch{return true}}
  function schedule(delay){clearTimeout(timer);if(reloading||document.hidden||!navigator.onLine)return;timer=setTimeout(inspect,delay??Math.min(8000,900+retry++*500))}
  async function maybeReload(){
   const target=request;if(!target||target.resolving||reloading||!sw.controller||sw.controller===target.prior)return;

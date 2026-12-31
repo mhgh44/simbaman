@@ -556,6 +556,7 @@ s.historySave=button('ذخیره','Control+S',()=>manualSave(s));s.historySave.c
   s.loading=(async()=>{try{const [state]=await Promise.all([get(s.id,s.editing),load()]);if(session!==s||!host.isConnected)return;s.state=state;
    if(state.conflict)showConflict(s);else if(s.editing&&state.source==='legacy')showMigration(s);else await startEditor(s,initialBlocks(state));
   }catch(e){if(session!==s)return;host.textContent='بارگذاری ویرایشگر انجام نشد. '+e.message;status(s,'صفحه را تازه کنید.',true)}})();
+  return s.loading
  }
  function removedSavedBlocks(s,blocks){
   const keep=new Set(blocks.map(b=>b.id));

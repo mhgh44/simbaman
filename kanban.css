@@ -49,3 +49,6 @@ html:has(#view[data-kanban-fit]),html:has(#view[data-kanban-fit]) body{overflow:
  #view[data-kanban-fit]>.task105-grid{min-height:300px}
  #view[data-kanban-fit] #task-views-holder>.lanes{height:max(260px,60dvh)}
 }
+
+/* Native task board: neutral lane surface below white cards; keep the page white. */
+html:not(.dark) #view[data-page="tasks"][data-kanban-fit] #task-views-holder>.lanes>.lane{background-color:#f5f6f7}

@@ -724,7 +724,7 @@ function bind(s){
 window.SimbaWorkbook={
  mount(holder,opts){if(!holder||!opts?.sheetId||typeof opts.api!=='function')return;
   if(holder.dataset.wbBound&&active?.h===holder)return;
-  const s=state(opts,holder);active=s;bind(s);render(s);if(opts.recordId&&s.openedDeep!==opts.recordId){s.openedDeep=opts.recordId;Promise.resolve(load(s,{preserve:!!s.data})).then(()=>recordDialog(s,opts.recordId)).catch(err=>report(s,err));}else if(!s.data||Date.now()-(s.loadedAt||0)>5000)load(s,{preserve:!!s.data});
+  const s=state(opts,holder);active=s;bind(s);render(s);if(opts.recordId&&s.openedDeep!==opts.recordId){s.openedDeep=opts.recordId;return Promise.resolve(load(s,{preserve:!!s.data})).then(()=>recordDialog(s,opts.recordId)).catch(err=>report(s,err));}else if(!s.data||Date.now()-(s.loadedAt||0)>5000)return load(s,{preserve:!!s.data});
  },active(){return !!(active?.h?.isConnected&&($('.wb-dialog[open]',active.h)||$('.wb-editing',active.h)||active.saving))},
  refresh(){if(active?.h?.isConnected)return load(active,{preserve:true})}
 };

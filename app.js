@@ -191,7 +191,7 @@ function typographyPanel(){
 async function applyTypography(){if(fontSaving||!fontChanged())return;const d=ensureFontDraft(),uid=me.id,data=Object.fromEntries(FONT_ROLES.map(k=>[k,d[k]]));fontSaving=true;refreshFontSample();try{await api('/prefs',data);if(me?.id!==uid)return;Object.assign(me,data);fontDraft={uid,...data};theme();render(true);toast('قلم‌ها ذخیره شدند.')}catch(e){if(me?.id===uid)fail(e)}finally{fontSaving=false;if(me?.id===uid)refreshFontSample()}}
 const systemDark=matchMedia('(prefers-color-scheme: dark)')
 function theme(){
- const h=document.documentElement;h.classList.toggle('dark',me.theme==='dark'||me.theme==='system'&&systemDark.matches)
+ window.SimbaBoot?.theme(me.theme);const h=document.documentElement;h.classList.toggle('dark',me.theme==='dark'||me.theme==='system'&&systemDark.matches)
  fontRoleTokens(h,fontSaved());h.style.fontSize=me.size+'px';h.dataset.accent=me.accent
  $('meta[name=theme-color]').content=getComputedStyle(h).getPropertyValue('--bg').trim()
 }
@@ -339,7 +339,9 @@ function chatAnchor(h){if(!h)return null;const top=chat115VisibleTop(h),el=[...h
 function restoreChat(h,a){if(!h||!a)return;if(a.stick){h.scrollTop=h.scrollHeight;return}const el=a.id?h.querySelector('[data-msg-id="'+CSS.escape(a.id)+'"]'):null;if(el)h.scrollTop+=el.getBoundingClientRect().top-chat115VisibleTop(h)-a.offset;else h.scrollTop=a.top}
 async function loadOlderChat(){if(!me||page!=='chat'||!chatPages.more||chatPages.loading)return;const before=chatIds(feed.chat||[])[0]?.id;if(!before)return;const uid=me.id,state=chatPages;state.expanded=true;state.loading=true;state.error=false;live(true);try{const p=await api('/chat-history?before='+encodeURIComponent(before));if(chatPages!==state||me?.id!==uid)return;feed.chat=mergeChatRows([...(p.messages||[]),...feed.chat]);state.more=!!p.has_more}catch(e){state.error=true}finally{state.loading=false;if(chatPages===state&&page==='chat')live(true)}}
 function chatHints(){return (Array.isArray(feed.menu)?feed.menu.flat():[]).filter(x=>typeof x==='string').map(x=>btn('say:'+x,esc(x))).join('')}
+let bootRouteTasks=null;function trackBoot(p){if(bootRouteTasks&&p?.then)bootRouteTasks.push(p);return p}
 async function load(){
+ const startup=window.SimbaBoot?.pending();
  await window.SimbaDelegation.ready();await pull();if(!SimbaDelegation.active()&&await drafts(me.id))await pull()
  theme();remember();if(!SimbaDelegation.active()&&readLocal('simba-push')===me.id)await SimbaOffline.pushOwner(me.id).catch(()=>{});feed=chatFeed(await api('/feed'))
  const deepMember=location.hash.match(/^#member=([a-zA-Z0-9_-]{1,64})$/);if(deepMember&&allowed('team')){const p=people.find(x=>String(x.id)===deepMember[1]);if(p){page='team';S.q=p.name||p.username||''}}
@@ -352,7 +354,10 @@ async function load(){
  const deepNotification=location.hash.match(/^#notification=([0-9]+)$/);if(deepNotification&&allowed('alerts'))page='alerts';
  const deepMeeting=location.hash.match(/^#meeting=([a-f0-9]{32}:\d{4}-\d{2}-\d{2})$/);if(deepMeeting&&allowed('calendar'))page='calendar';
  if(!allowed(page))page='home'
- shell();render(true);flush();if(deepMeeting&&page==='calendar')window.SimbaCalendar?.open(deepMeeting[1]);if(deepNotification&&page==='alerts')window.SimbaNotifications?.openEvent(deepNotification[1]);
+ if(startup){if(!window.SimbaBoot.pending()||!me)return;if(page==='docs')await loadDocTree(false,false);if(!window.SimbaBoot.pending()||!me)return;bootRouteTasks=[]}
+ shell();render(true);
+ if(startup){const waits=bootRouteTasks;bootRouteTasks=null;await Promise.allSettled(waits);if(!window.SimbaBoot.pending()||!me)return;window.SimbaBoot.done()}
+ flush();if(deepMeeting&&page==='calendar')window.SimbaCalendar?.open(deepMeeting[1]);if(deepNotification&&page==='alerts')window.SimbaNotifications?.openEvent(deepNotification[1]);
  if(/^#alert=[0-9]+$/.test(location.hash))openAlert(location.hash.slice(7))
  const deep=location.hash.match(/^#task=([a-zA-Z0-9_-]{1,64})$/)
  if(deep){if(task(deep[1]))openPeek(deep[1]);else toast('این کار در دسترس نیست.',null,true)}
@@ -371,7 +376,7 @@ async function poll(){
 }
 let polling8=false
 async function refresh8(){
- if(polling8||!me||document.hidden)return
+ if(polling8||!me||document.hidden||window.SimbaBoot?.blocked())return
  polling8=true
  try{await poll()}catch{}finally{polling8=false}
 }
@@ -411,6 +416,7 @@ function login(note=''){
  window.SimbaReleaseGuide?.disconnect?.();
  const invite=location.hash.startsWith('#join=');modal.close();closePeek({history:false,focus:false});me=null;displayCodes={projects:{},docs:{},sheets:{}};S.peek='';document.documentElement.classList.remove('ux-peek-modal')
  root.innerHTML=`<div class="login"><div class="auth">${brand}<form id="auth" class="stack"><h1>${invite?'رمز حسابتان را بسازید':'ورود به فضای کار'}</h1>${note?`<p class="muted">${esc(note)}</p>`:''}${invite?'':field('نام کاربری','username','','required dir="ltr" autocomplete="username" autocapitalize="none"')}${field('رمز عبور','password','',`type="password" dir="ltr" minlength="12" maxlength="128" required autocomplete="${invite?'new-password':'current-password'}"`)}${invite?'<small>دست‌کم ۱۲ کاراکتر</small>':''}<p class="error" role="alert"></p><button class="primary">${invite?'ساخت رمز و ورود':'ورود'}</button></form></div></div>`
+ window.SimbaBoot?.done(false)
 }
 document.addEventListener('invalid',e=>{const el=e.target;if(!el.matches('#auth input'))return;el.setCustomValidity('');if(el.validity.valueMissing)el.setCustomValidity(el.name==='username'?'نام کاربری را وارد کنید.':'رمز عبور را وارد کنید.');else if(el.validity.tooShort)el.setCustomValidity('رمز عبور باید دست‌کم ۱۲ کاراکتر باشد.')},true)
 document.addEventListener('input',e=>{if(e.target.matches('#auth input'))e.target.setCustomValidity('')},true)
@@ -516,15 +522,15 @@ function render(force){
    group.disabled=false
   }).catch(()=>{group.options[0].text='دسترسی به گروه‌ها ممکن نیست'})};details.addEventListener('toggle',loadGroups);loadGroups()}
  }
- if(page==='home'){paintHomeAgenda();loadHomeAgenda()}
+ if(page==='home'){paintHomeAgenda();trackBoot(loadHomeAgenda())}
  if(page==='reports')window.SimbaReports?.mount($('#rpt-holder'));
  if(page==='disk')drawDisk(v);
- if(page==='calendar')window.SimbaCalendar?.mount($('#calendar-holder'),{me,projects,people,tasks:db.tasks,docs:db.docs,reminders:feed.pending,write,api,toast,day:S.day,openTask:(id,d)=>id?openPeek(id):newTask(0,d),openReminder:(d)=>A.reminder(d),openReminderList:()=>go('alerts')});
+ if(page==='calendar')trackBoot(window.SimbaCalendar?.mount($('#calendar-holder'),{me,projects,people,tasks:db.tasks,docs:db.docs,reminders:feed.pending,write,api,toast,day:S.day,openTask:(id,d)=>id?openPeek(id):newTask(0,d),openReminder:(d)=>A.reminder(d),openReminderList:()=>go('alerts')}));
  if(page==='tasks'){enhanceChoice8(v,'#project,#owner');const drawer=$('#uxTools');if(S.uxTools&&drawer){const dock=task105Dock.matches;drawer.toggleAttribute('data-docked',dock);if(dock)drawer.show();else drawer.showModal();drawer.addEventListener('cancel',e=>{e.preventDefault();A.uxtools()});drawer.addEventListener('click',e=>{if(e.target===drawer)A.uxtools()})}window.SimbaTaskFilter?.mount($('#task-filter-holder'),{uid:me.id,base:taskBase95(),rev,view:S.view,tasks:db.tasks,api,toast,pickDate,drawer:$('#task95-drawer-body'),closeDrawer:()=>{S.uxTools=false;requestAnimationFrame(()=>$('#view .ux-base-filters')?.focus({preventScroll:true}))},open:id=>{if(S.uxTools){S.uxTools=false;$('#uxTools')?.close();$('#view .task95-advanced')?.setAttribute('aria-expanded','false')}openPeek(id)},redraw:()=>render(true),refresh:async()=>{await pull();render(true)},setBase:taskRestore116});const h=$('#task-views-holder');if(h)window.SimbaTaskViews?.mount(h,{view:S.view,tasks:taskViewRows,allTasks:db.tasks,planData:me.role==='guest'?[]:undefined,project:S.project,user:me,people,projects,api,today:today(),rev,write,ownerOf,toast,legacy:true,serverFiltered:taskViewFilter.active,serverSort:k=>window.SimbaTaskFilter?.sort(k),serverOrder:taskViewFilter.sort,serverDirection:taskViewFilter.direction,refresh:async()=>{await pull();render(true)}})}
- if(page==='docs'){enhanceChoice8(v,'#docproject,#doc-project-filter,#dk-category');loadDocTree();dkPresence();if(DK.panel)dkLoadPanel(DK.panel);if(dkCurrent()){dkRestoreCommentDraft();dkLoadComments()}}
+ if(page==='docs'){enhanceChoice8(v,'#docproject,#doc-project-filter,#dk-category');loadDocTree();dkPresence();if(DK.panel)dkLoadPanel(DK.panel);if(dkCurrent()){dkRestoreCommentDraft();trackBoot(dkLoadComments())}}
  if(page==='sheets')wbFilterChooser();
  if(page==='project'){loadProjectReminders(S.hubId);loadHubDocTree(S.hubId);const p=project(S.hubId);if(p)window.SimbaTaskPlanning?.mountProject($('#task-planning-project'),{project:p,me,people,tasks:db.tasks,docs:db.docs,sheets:db.sheets,pickDate,onChange:async()=>{await pull();render(true)}})}
- if(page==='sheets'&&$('#workbook-holder')&&window.SimbaWorkbook){window.SimbaWorkbook.mount($('#workbook-holder'),{sheetId:S.sheet,recordId:S.record,write,del,api,people,me,sheets:db.sheets,toast,treeHolder:()=>$('#sheet-workbook-list [data-wb-tree-views]'),filterTree:wbFilterChooser,refresh:async()=>{await pull()}})}
+ if(page==='sheets'&&$('#workbook-holder')&&window.SimbaWorkbook){trackBoot(window.SimbaWorkbook.mount($('#workbook-holder'),{sheetId:S.sheet,recordId:S.record,write,del,api,people,me,sheets:db.sheets,toast,treeHolder:()=>$('#sheet-workbook-list [data-wb-tree-views]'),filterTree:wbFilterChooser,refresh:async()=>{await pull()}}))}
  // Related information uses stable entity identifiers, independent of title/order.
  const relRef=page==='project'&&project(S.hubId)?{kind:'project',id:String(S.hubId)}:
   page==='sheets'&&S.sheet&&find(db,'sheets',S.sheet)?{kind:'sheet',id:String(S.sheet)}:null;
@@ -545,7 +551,7 @@ function render(force){
   if(x||y)e.animate([{transform:`translate(${x}px,${y}px)`},{transform:'none'}],{duration:260,easing:'cubic-bezier(.2,.8,.2,1)'})
  })
  if(page==='chat'){const f=$('#message'),field=f?.querySelector('textarea[name=text]');if(field&&chatDraft!==null&&field.value!==chatDraft)field.value=chatDraft;chat115SyncComposer(f)}
- S.just='';live(true);if(oldChat)restoreChat($('#history'),oldChat);if(oldChatFocus)chat115RestoreFocus($('#history'),oldChatFocus);drawPeek();paintNav();window.SimbaDecor3D?.mount(v,page);if(page==='docs'&&S.doc&&$('#native-doc-holder')){const nativeId=S.doc;window.SimbaNativeDocs?.mount($('#native-doc-holder'),{id:nativeId,editing:S.edit&&dkCanEdit(dkCurrent()),onRelationBlock:ref=>window.SimbaRelations?.open(ref,{user:me,api}),onEditBlock:dkCanEdit(dkCurrent())?block=>{if(S.doc===nativeId&&!S.edit&&docSafeId(block)){S.edit=true;DK.pendingBlock=block;render(true);dkPresence(true)}}:null,onSaved:()=>uxDocSaved(nativeId)});if(DK.pendingBlock){const block=DK.pendingBlock,id=S.doc;DK.pendingBlock='';dkFocusBlock(id,block)}}else window.SimbaNativeDocs?.detach()
+ S.just='';live(true);if(oldChat)restoreChat($('#history'),oldChat);if(oldChatFocus)chat115RestoreFocus($('#history'),oldChatFocus);drawPeek();paintNav();window.SimbaDecor3D?.mount(v,page);if(page==='docs'&&S.doc&&$('#native-doc-holder')){const nativeId=S.doc;trackBoot(window.SimbaNativeDocs?.mount($('#native-doc-holder'),{id:nativeId,editing:S.edit&&dkCanEdit(dkCurrent()),onRelationBlock:ref=>window.SimbaRelations?.open(ref,{user:me,api}),onEditBlock:dkCanEdit(dkCurrent())?block=>{if(S.doc===nativeId&&!S.edit&&docSafeId(block)){S.edit=true;DK.pendingBlock=block;render(true);dkPresence(true)}}:null,onSaved:()=>uxDocSaved(nativeId)}));if(DK.pendingBlock){const block=DK.pendingBlock,id=S.doc;DK.pendingBlock='';dkFocusBlock(id,block)}}else window.SimbaNativeDocs?.detach()
 }
 
 document.addEventListener('focusout',()=>setTimeout(()=>later&&render(),0))
@@ -892,7 +898,7 @@ function dkCommentsBody(){
  if(!state.data)return '<p class="muted" role="status">در حال بارگذاری نظرات…</p>'
  return dkCommentsHTML(state.data)
 }
-function dkCommentsSection(){return '<section id="dk-comments" class="dk-comments-section" aria-labelledby="dk-comments-title"><header><h2 id="dk-comments-title">نظرات و گفتگو</h2>'+ibtn('dkcommentsrefresh','تازه‌سازی نظرات','refresh','line-btn')+'</header><div id="dk-comments-body">'+dkCommentsBody()+'</div></section>'}
+function dkCommentsSection(){return '<section id="dk-comments" class="dk-comments-section" aria-labelledby="dk-comments-title"><header><h2 id="dk-comments-title">نظرات و گفتگو</h2>'+'<button type="button" class="ic line-btn dk-comments-refresh" data-act="dkcommentsrefresh" title="تازه‌سازی نظرات" aria-label="تازه‌سازی نظرات">'+(window.SimbaIcons?.render('refresh-cw',{size:20})||'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 16-6l2 2M21 3v5h-5M21 12a9 9 0 0 1-16 6l-2-2M3 21v-5h5"/></svg>')+'</button>'+'</header><div id="dk-comments-body">'+dkCommentsBody()+'</div></section>'}
 function dkRefreshComments(force=false){
  const el=$('#dk-comments-body');if(!el||page!=='docs'||!dkCurrent())return
  const input=$('#dk-comment-form [name=text]',el),focus=input===document.activeElement,pos=focus?[input.selectionStart,input.selectionEnd]:null
@@ -1249,7 +1255,7 @@ sheets(){
  const tree='<aside id="wb-tree-holder" class="wb-workbook-tree" aria-label="درخت کاربرگ‌ها" '+(S.wbViewOpen?'':'hidden')+'><div class="wb-tree-tools"><div class="wb-tree-heading"><strong>کاربرگ‌ها</strong>'+(write?btn('sheetnew','کاربرگ جدید','plus','line-btn wb-tree-new','aria-label="کاربرگ جدید"'):'')+'</div>'+mode+projectControl+'<label class="wb-tree-find">'+icon('search')+'<input id="sheet-workbook-search" aria-label="جست‌وجوی کاربرگ یا نما" type="search" value="'+esc(S.wbPickerQuery||'')+'" placeholder="نام کاربرگ، پروژه یا نما…" autocomplete="off"></label></div><div id="sheet-workbook-list" class="ux-wb-picker-list wb-tree-list" role="region" aria-label="کاربرگ‌های مجاز">'+entries+'<small data-wb-empty '+(entries?'hidden':'')+'>کاربرگی پیدا نشد.</small></div></aside>'
  const actions='<div class="ux-sheet-actions">'+(selected?'<details class="ux-sheet-menu ux-page-menu"><summary aria-label="عملیات کاربرگ">'+icon('settings')+'</summary><div class="ux-page-menu-options">'+(write?btn('sheetedit','تنظیمات کاربرگ','settings','line-btn'):'')+'</div></details>':'')+(write?btn('sheetnew','کاربرگ جدید','plus','line-btn','aria-label="کاربرگ جدید"'):'')+picker+'</div>'
  const header='<header class="ux-wb-header ux-wb-compact"><div class="ux-wb-heading"><div class="ux-wb-title"><h1 dir="auto">'+esc(selected?.title||'کاربرگ‌ها')+' '+codeChip(entityCode('sheets',selected?.id))+'</h1>'+((selected||!all)?projectPart:'')+'</div>'+actions+'</div></header>'
- return '<section class="wb-workspace">'+header+'<div id="wb-layout" class="wb-layout '+(S.wbViewOpen?'wb-tree-open':'')+'"><div class="wb-main">'+(selected?'<div id="workbook-holder" aria-live="polite"></div>'+linked('sheet',selected.id):empty(all?'هنوز کاربرگی ندارید.':'در این پروژه کاربرگی وجود ندارد.'))+'</div>'+tree+'</div></section>'
+ return '<section class="wb-workspace">'+header+'<div id="wb-layout" class="wb-layout '+(S.wbViewOpen?'wb-tree-open':'')+'"><div class="wb-main">'+(selected?'<div id="workbook-holder" aria-live="polite"></div>':empty(all?'هنوز کاربرگی ندارید.':'در این پروژه کاربرگی وجود ندارد.'))+'</div>'+tree+'</div></section>'
 
 },
 
@@ -1792,7 +1798,7 @@ const A={
  dkarchive(id){return dkStatus(id,'archive')},dktrash(id){return dkStatus(id,'trash')},dkrestore(id){return dkStatus(id,'restore')},
  dktemplates:dkTemplates,dktemplate:dkTemplatePreview,dksavetemplate:dkSaveTemplate,
  async dktemplatedelete(id){if(!await ask('الگوی انتخابی حذف شود؟','حذف الگو'))return;await dkAction('template_delete',{id});await loadDocTree(true,false);dkTemplates()},
- dkpanel(kind){if(modal.open)modal.close();dkOpenPanel(kind)},dkpanelclose(){DK.panel='';DK.panelState=null;refreshDocChrome()},dkpanelrefresh(){return dkLoadPanel(DK.panel,true)},dkcommentsrefresh(){return dkLoadComments(true)},
+ dkpanel(kind){if(modal.open)modal.close();dkOpenPanel(kind)},dkpanelclose(){DK.panel='';DK.panelState=null;refreshDocChrome()},dkpanelrefresh(){return dkLoadPanel(DK.panel,true)},async dkcommentsrefresh(){const id=S.doc,uid=me?.id,b=$('#dk-comments>header [data-act=dkcommentsrefresh]');if(!b||b.disabled)return;b.disabled=true;b.setAttribute('aria-busy','true');try{await dkLoadComments(true);if(me?.id===uid&&S.doc===id&&page==='docs'){const state=dkCurrentComments();toast(state.error?'تازه‌سازی نظرات ناموفق بود.':'نظرات به‌روز شدند.',null,!!state.error)}}finally{if(b.isConnected){b.disabled=false;b.removeAttribute('aria-busy')}}},
  dkanchor(mode){dkAnchor=mode==='selection'?(DK.capturedAnchor||dkReadAnchor()):{type:'document'};DK.capturedAnchor=null;dkRefreshComments(true)},
  dkfocusblock(id){return dkFocusBlock(S.doc,id)},
  dkmention:dkPickMention,dkreply:dkReplyForm,dkthread:dkThreadState,
@@ -2189,9 +2195,9 @@ document.addEventListener('pointerup',release);document.addEventListener('pointe
 
 /* ========== شروع ========== */
 {const h=location.hash.slice(1);if(PAGES[h])page=h}
-if(!navigator.onLine&&navigator.serviceWorker?.controller){if(SimbaDelegation.offlineGuard())root.innerHTML='<div class="boot"><p>در ورود نیابتی، حالت آفلاین مجاز نیست. پس از اتصال صفحه را تازه کنید.</p></div>';else location.replace('/offline.html')}
+if(!navigator.onLine&&navigator.serviceWorker?.controller){if(SimbaDelegation.offlineGuard())window.SimbaBoot.fail('در ورود نیابتی، حالت آفلاین مجاز نیست. پس از اتصال دوباره تلاش کنید.');else location.replace('/offline.html')}
 else if(location.hash.startsWith('#join='))login()
-else load().catch(e=>{if(!$('.auth')){root.innerHTML=`<div class="boot"><p>${esc(e.message)}</p><button type="button" class="primary" id="again">تلاش دوباره</button></div>`;$('#again').onclick=()=>location.reload()}})
+else load().catch(e=>{if(!$('.auth'))window.SimbaBoot.fail(e.message)})
 
 /* Structured view over the existing plain-text document */
 function parts8(src){

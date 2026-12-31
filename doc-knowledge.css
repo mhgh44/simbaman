@@ -219,7 +219,7 @@
 #view .dk-document:has(#native-doc-title) .dk-comments-section{display:none!important}
 #view .dk-notion:not(:has(#native-doc-title)) .dk-comments-section{
  margin-block-start:24px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;
- background:color-mix(in srgb,var(--paper) 96%,var(--bg));box-sizing:border-box;min-width:0;
+ background:color-mix(in srgb,var(--accent) 6%,var(--paper));box-sizing:border-box;min-width:0;
 }
 #view .dk-notion .dk-comments-section>header{min-height:34px;margin-block-end:12px;padding-block-end:9px;border-block-end:1px solid var(--line)}
 #view .dk-notion .dk-comments-section>header h2{font-size:.98rem;font-weight:690}
@@ -232,3 +232,12 @@
 #view .dk-notion .dk-comments-section .dk-comment-form textarea{min-height:86px;max-height:180px;resize:vertical;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--paper);font-size:.875rem;line-height:1.55;box-shadow:none}
 #view .dk-notion .dk-comments-section .dk-comment-form textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 #view .dk-notion .dk-comments-section .dk-comment-form button[type=submit]{justify-self:end;width:auto;min-width:94px;min-height:40px;padding:6px 16px}
+
+#view .dk-notion .dk-comments-section>header button[aria-busy=true]{opacity:.64;cursor:wait}
+#view .dk-notion .dk-comments-section>header button[aria-busy=true] svg{animation:dk-comments-refresh .9s linear infinite}
+@keyframes dk-comments-refresh{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#view .dk-notion .dk-comments-section>header button[aria-busy=true] svg{animation:none}}
+
+#view .dk-tree-item .entity-code-chip{display:inline-flex;justify-self:start;inline-size:max-content;max-inline-size:100%;min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 5px}
+#view .dk-notion .dk-comments-section>header .dk-comments-refresh{color:var(--sub);background:var(--paper)}
+#view .dk-notion .dk-comments-section>header .dk-comments-refresh svg{width:20px;height:20px;flex:none}
