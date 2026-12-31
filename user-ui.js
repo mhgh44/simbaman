@@ -7,7 +7,7 @@ let active=null;
 function modal(title,sub){
  if(active?.open)active.close();
  const origin=document.activeElement,d=el('dialog','usr-dialog');active=d;d.dir='rtl';d.lang='fa';d.setAttribute('aria-labelledby','usr-title');
- const h=el('header','usr-head'),head=el('div'),label=el('h2','',title);label.id='usr-title';head.append(label,el('p','usr-muted',sub));const close=b('×',()=>d.close(),'usr-close');close.setAttribute('aria-label','بستن');h.append(head,close);
+ const h=el('header','usr-head'),head=el('div'),label=el('h2','',title);label.id='usr-title';head.append(label,el('p','usr-muted',sub));const close=b('×',()=>d.close(),'usr-close');close.setAttribute('aria-label','بستن');window.SimbaIcons?.set(close,'x',{size:16});h.append(head,close);
  const main=el('div','usr-content'),status=el('p','usr-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');d.append(h,status,main);document.body.append(d);
  d.addEventListener('close',()=>{d.remove();if(active===d)active=null;if(origin?.isConnected)origin.focus()});d.showModal();close.focus();
  return {d,main,status}

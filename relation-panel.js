@@ -27,7 +27,7 @@ function entityRow(s,x,caption=null){
 }
 function shell(title,cfg){
  const dialog=el('dialog','rl-dialog');dialog.lang='fa';dialog.dir='rtl';dialog.setAttribute('aria-label',title);
- const head=el('header','rl-head'),h=el('h2','',title),close=btn('×',()=>dialog.close(),'icon');close.setAttribute('aria-label','بستن');append(head,h,grow(),close);
+ const head=el('header','rl-head'),h=el('h2','',title),close=btn('×',()=>dialog.close(),'icon');close.setAttribute('aria-label','بستن');window.SimbaIcons?.set(close,'x',{size:16});append(head,h,grow(),close);
  const tabs=el('nav','rl-tabs'),msg=el('div','rl-msg'),body=el('main','rl-main');msg.setAttribute('role','status');
  append(dialog,head,tabs,msg,body);document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();const state={dialog,head,h,tabs,msg,body,cfg,ref:null,busy:false,serial:0};dialog.addEventListener('close',()=>state.graphCleanup?.());return state
 }

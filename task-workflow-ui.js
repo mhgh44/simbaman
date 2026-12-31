@@ -33,7 +33,7 @@ async function open(project,title='',options={}){
  const h=el('header','tw-head'),heading=el('div','tw-heading'),name=el('h2','','گردش کار');name.id='tw-title';heading.append(name,el('div','tw-project',title||'کارهای بدون پروژه'));h.append(heading);
  const main=el('div','tw-main'),notice=el('p','tw-notice'),foot=el('footer','tw-foot');notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
  let w=null,baseline='',busy=false,dirty=false,closed=false;
- const cancel=btn('بستن',askClose),save=btn('ذخیره گردش کار',submit,'tw-primary'),close=btn('×',askClose,'tw-icon');close.setAttribute('aria-label','بستن');h.append(close);
+ const cancel=btn('بستن',askClose),save=btn('ذخیره گردش کار',submit,'tw-primary'),close=btn('×',askClose,'tw-icon');close.setAttribute('aria-label','بستن');window.SimbaIcons?.set(close,'x',{size:16});h.append(close);
  const discard=el('div','tw-discard');discard.hidden=true;discard.append(el('span','','تغییرات ذخیره نشده‌اند.'),btn('ادامه ویرایش',()=>{discard.hidden=true;save.focus()}),btn('خروج بدون ذخیره',()=>d.close(),'tw-danger'));
  foot.append(notice,discard,el('div','tw-actions'));foot.lastChild.append(cancel,save);d.append(h,main,foot);document.body.append(d);
  d.addEventListener('cancel',e=>{e.preventDefault();askClose()});
