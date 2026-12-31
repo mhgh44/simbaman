@@ -209,3 +209,22 @@ html.dark #view[data-page=chat] #history::-webkit-scrollbar-thumb{background:#a6
 @media(max-width:360px){#view[data-page=chat] .chat101-stage #message:not(.voice-recording)>button.primary,#view[data-page=chat] .chat101-stage #message:not(.voice-recording)>.chat-quick-toggle,#view[data-page=chat] .chat101-stage #message:not(.voice-recording)>[data-act=imageocr],#view[data-page=chat] .chat101-stage #message:not(.voice-recording)>[data-act=webvoice]{width:38px;min-width:38px;flex:0 0 38px;min-height:42px}}
 #view[data-page=chat] .chat101-stage #history .msg:first-of-type>.chat111-meta{top:calc(100% + 2px);bottom:auto}
 #view[data-page=chat] .chat101-stage #history .msg.voice111-pending{min-width:min(210px,92%);max-width:92%}
+
+/* v113: one row per task, quiet category chips. */
+#view[data-page=home] .home101-work .home113-list{display:block}
+#view[data-page=home] .home101-work .home113-row{display:grid;grid-template-columns:30px minmax(0,1fr);grid-template-areas:'check copy';align-items:start;gap:8px;padding:10px 2px;min-height:54px;border-block-end:1px solid var(--line);border-radius:0;background:transparent}
+#view[data-page=home] .home101-work .home113-list.is-team .home113-row{grid-template-columns:30px minmax(0,1fr) auto;grid-template-areas:'check copy avatar'}
+#view[data-page=home] .home101-work .home113-row:last-child{border-block-end:0}
+#view[data-page=home] .home101-work .home113-row .check{grid-area:check;align-self:start;margin:1px 0 0}
+#view[data-page=home] .home113-copy{grid-area:copy;min-width:0;display:grid;gap:3px}
+#view[data-page=home] .home113-copy>.ttl{font-weight:620;padding:0;min-width:0;line-height:1.55;display:block;text-align:right;width:100%;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#view[data-page=home] .home113-meta{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;color:var(--sub);font-size:.77rem;line-height:1.55;min-width:0}
+#view[data-page=home] .home113-meta:empty{display:none}
+#view[data-page=home] .home113-chip{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:.73rem;line-height:1.65;color:var(--sub);background:var(--hover);white-space:nowrap}
+#view[data-page=home] .home113-chip.is-late{color:var(--red);background:color-mix(in srgb,var(--red) 7%,transparent);border-color:color-mix(in srgb,var(--red) 22%,var(--line))}
+#view[data-page=home] .home113-chip.is-today{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 25%,var(--line));background:color-mix(in srgb,var(--accent) 6%,transparent)}
+#view[data-page=home] .home113-project{max-width:12rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#view[data-page=home] .home113-due{white-space:nowrap}
+.home113-options-button{min-width:40px!important;width:40px;min-height:40px!important;padding:0!important;justify-content:center}
+.home113-options{display:grid;gap:14px;min-width:0}.home113-options>p{margin:0;line-height:1.7}.home113-order{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}.home113-order li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 10px;border-block-end:1px solid var(--line)}.home113-order li:last-child{border:0}.home113-order li b{font-weight:500;color:var(--sub)}.home113-order .ic{width:38px;min-height:38px;padding:0;justify-content:center}.home113-sort{display:grid;gap:5px}.home113-sort select{width:100%}.home113-tag-option{min-height:44px}.home113-options-actions{flex-wrap:wrap;gap:8px}.home113-options-actions button{min-height:42px}
+@media(max-width:620px){#view[data-page=home] .home101-work .home113-row{gap:7px;min-height:58px;padding-block:10px}#view[data-page=home] .home113-project{max-width:9rem}.home113-options-button{width:44px;min-width:44px!important;min-height:44px!important}.home113-order .ic{width:44px;min-height:44px}}
