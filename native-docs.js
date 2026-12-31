@@ -273,7 +273,7 @@
   }finally{if(s.liveAbort===abort){s.liveAbort=null;scheduleLive(s)}}
  }
  document.addEventListener('visibilitychange',()=>{const s=session;if(!s)return;if(document.hidden){stopLive(s)}else{scheduleLive(s,0)}});
- function discard(s){s.blockGestureCleanup?.();s.blockGestureCleanup=null;s.relationCleanup?.();s.relationCleanup=null;stopLive(s);s.host.removeEventListener('beforeinput',s.liveInput,true);s.host.removeEventListener('input',s.liveInput,true);s.host.removeEventListener('change',s.liveInput,true);s.host.removeEventListener('compositionstart',s.liveComposeStart,true);s.host.removeEventListener('compositionend',s.liveComposeEnd,true);s.title?.removeEventListener('compositionstart',s.liveComposeStart,true);s.title?.removeEventListener('compositionend',s.liveComposeEnd,true);clearTimeout(s.timer);clearTimeout(s.historyTimer);s.history=[];s.historyIndex=-1;s.historyBytes=0;try{s.mentionCleanup?.()}catch{}s.title?.removeEventListener('input',s.change);try{s.editor?.destroy()}catch{}if(session===s)session=null}
+ function discard(s){s.toolboxGridCleanup?.();s.toolboxGridCleanup=null;s.blockGestureCleanup?.();s.blockGestureCleanup=null;s.relationCleanup?.();s.relationCleanup=null;stopLive(s);s.host.removeEventListener('beforeinput',s.liveInput,true);s.host.removeEventListener('input',s.liveInput,true);s.host.removeEventListener('change',s.liveInput,true);s.host.removeEventListener('compositionstart',s.liveComposeStart,true);s.host.removeEventListener('compositionend',s.liveComposeEnd,true);s.title?.removeEventListener('compositionstart',s.liveComposeStart,true);s.title?.removeEventListener('compositionend',s.liveComposeEnd,true);clearTimeout(s.timer);clearTimeout(s.historyTimer);s.history=[];s.historyIndex=-1;s.historyBytes=0;try{s.mentionCleanup?.()}catch{}s.title?.removeEventListener('input',s.change);try{s.editor?.destroy()}catch{}if(session===s)session=null}
  async function get(id,editing){for(let i=0;i<6;i++){const r=await fetch(url(id));if(r.ok)return r.json();if(r.status===404&&editing&&i<5){await new Promise(resolve=>setTimeout(resolve,450));continue}throw Error(r.status===403?'دسترسی به سند ندارید.':'بارگذاری سند انجام نشد.')}}
  const HISTORY_COUNT=30,HISTORY_MEMORY=24*1024*1024;
  const snapshotTitle=s=>(s.title?.value??s.state.title).trim()||'سند بدون عنوان';
@@ -391,8 +391,65 @@ s.historySave=button('ذخیره','Control+S',()=>manualSave(s));s.historySave.c
   if(!s.editing&&typeof s.onEditBlock==='function')surface.addEventListener('dblclick',e=>{if(e.target.closest('a,button,input,textarea,select,[role=button],table,.native-attachment,.legacy-reference'))return;const h=e.target.closest('.ce-block[data-id]');if(h&&get(h.dataset.id))s.onEditBlock(h.dataset.id)},opt);
   surface.dataset.dkBlockReady='true';s.blockGestureCleanup=()=>{ctrl.abort();obs.disconnect();clear();delete surface.dataset.dkBlockReady};
  }
+
+ // The toolbox is Editor.js-owned. Decorate its actual entries without changing
+ // insertion callbacks, data payloads, native filter, or any other popover.
+ function mountToolboxGrid(s,surface){
+  if(!s.editing)return;const toolbox=surface.querySelector('.ce-toolbox');if(!toolbox)return;
+  const ctrl=new AbortController(),opt={signal:ctrl.signal},narrow=matchMedia('(max-width:650px)');
+  const icons={paragraph:'type',header:'heading',checklist:'list-checks',quote:'quote',code:'code',table:'table-2',delimiter:'minus',attachment:'paperclip',embeddedSheet:'sheet'};
+  const visibleItems=root=>Array.from(root.querySelectorAll('.ce-popover__items>.ce-popover-item[data-item-name]')).filter(el=>!el.classList.contains('ce-popover-item--hidden')&&el.getClientRects().length&&getComputedStyle(el).display!=='none');
+  let frame=0,positioned=null;
+  const current=()=>toolbox.querySelector('.ce-popover--opened');
+  function layout(){
+   frame=0;const root=current();if(!root){if(positioned){delete positioned.dataset.simbaGridPositioned;positioned=null}return}
+   const container=root.querySelector(':scope>.ce-popover__container');if(!container)return;
+   for(const el of root.querySelectorAll('.ce-popover__items>.ce-popover-item[data-item-name]')){
+    if(el.dataset.simbaGridReady)continue;el.dataset.simbaGridReady='1';const key=el.dataset.itemName,title=el.querySelector('.ce-popover-item__title'),box=el.querySelector('.ce-popover-item__icon');
+    let label=title?.textContent?.trim()||key,name=icons[key];
+    // Two genuine checklist variants intentionally coexist: list tool's
+    // nested checklist and the separate simple checklist block.
+    if(key==='list'){
+     if(label.includes('نشانه'))name='list';
+     else if(label.includes('شماره'))name='list-ordered';
+     else {name='list-checks';label='چک‌لیست تودرتو';if(title)title.textContent=label}
+    }else if(key==='checklist'){label='چک‌لیست ساده';if(title)title.textContent=label}
+    // Lucide is optional: keep the original local Editor.js icon on older
+    // releases or if the shared icon registry does not know this name.
+    const svg=box&&name?window.SimbaIcons?.render?.(name,{size:20}):'';if(svg)box.innerHTML=svg;
+    el.setAttribute('role','button');el.setAttribute('aria-label',label);el.title=label;el.tabIndex=-1;
+   }
+   const input=root.querySelector('.cdx-search-field__input');if(input)input.tabIndex=0;
+   const list=visibleItems(root),selected=list.includes(document.activeElement)?document.activeElement:list.find(el=>el.tabIndex===0)||list[0];for(const el of root.querySelectorAll('.ce-popover__items>.ce-popover-item[data-item-name]'))el.tabIndex=el===selected?0:-1;
+   if(narrow.matches){delete root.dataset.simbaGridPositioned;positioned=null;return}
+   const anchor=surface.querySelector('.ce-toolbar__plus');if(!anchor||!container.offsetWidth||!container.offsetHeight)return;
+   const rect=anchor.getBoundingClientRect(),width=container.offsetWidth,height=container.offsetHeight,bound=10;
+   const left=Math.round(Math.max(bound,Math.min(rect.left,innerWidth-width-bound)));
+   const below=rect.bottom+6,above=rect.top-height-6,top=Math.round(Math.max(bound,Math.min(below+height<=innerHeight-bound?below:above,innerHeight-height-bound)));
+   root.style.setProperty('--simba-grid-left',left+'px');root.style.setProperty('--simba-grid-top',top+'px');root.dataset.simbaGridPositioned='1';positioned=root;
+  }
+  const schedule=()=>{if(!frame)frame=requestAnimationFrame(layout)};
+  const observer=new MutationObserver(schedule);observer.observe(toolbox,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+  toolbox.addEventListener('keydown',e=>{
+   const root=current();if(!root)return;
+   const items=visibleItems(root);if(!items.length)return;
+   const active=e.target.closest?.('.ce-popover-item[data-item-name]'),i=items.indexOf(active),input=e.target.matches?.('.cdx-search-field__input');
+   let next=-1;
+   if(input&&(e.key==='ArrowDown'||e.key==='ArrowUp'))next=e.key==='ArrowDown'?0:items.length-1;
+   else if(i>=0){
+    if(e.key==='ArrowLeft')next=Math.min(items.length-1,i+1);else if(e.key==='ArrowRight')next=Math.max(0,i-1);
+    else if(e.key==='ArrowDown')next=Math.min(items.length-1,i+3);else if(e.key==='ArrowUp')next=Math.max(0,i-3);
+    else if(e.key==='Home')next=0;else if(e.key==='End')next=items.length-1;
+    else if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopImmediatePropagation();active.click();return}
+   }
+   if(next<0)return;e.preventDefault();e.stopImmediatePropagation();for(const el of items)el.tabIndex=el===items[next]?0:-1;items[next].focus({preventScroll:true});items[next].scrollIntoView({block:'nearest',inline:'nearest'});
+  },{...opt,capture:true});
+  window.addEventListener('resize',schedule,opt);document.addEventListener('scroll',schedule,{...opt,capture:true});
+  s.toolboxGridCleanup=()=>{ctrl.abort();observer.disconnect();cancelAnimationFrame(frame);if(positioned)delete positioned.dataset.simbaGridPositioned};
+  schedule();
+ }
  async function startEditor(s,initial,options={}){
-  if(session!==s||!s.host.isConnected)return;s.blockGestureCleanup?.();s.blockGestureCleanup=null;s.relationCleanup?.();s.relationCleanup=null;try{s.mentionCleanup?.()}catch{}s.mentionCleanup=null;if(s.editor)try{s.editor.destroy()}catch{}
+  if(session!==s||!s.host.isConnected)return;s.toolboxGridCleanup?.();s.toolboxGridCleanup=null;s.blockGestureCleanup?.();s.blockGestureCleanup=null;s.relationCleanup?.();s.relationCleanup=null;try{s.mentionCleanup?.()}catch{}s.mentionCleanup=null;if(s.editor)try{s.editor.destroy()}catch{}
   if(initial.some(b=>b.type==='embeddedSheet')&&!window.SimbaDocEmbedTool)throw Error('بلوک کاربرگ آماده نیست؛ ذخیره برای حفظ سند متوقف شد.');
   s.compatById=new Map();s.referenceById=new Map();s.tableFormatById=new Map();for(const b of initial){if(b.id&&b.data?.compat)s.compatById.set(b.id,clone(b.data.compat));if(b.id&&b.type==='legacyReference')s.referenceById.set(b.id,clone(b.data));if(b.id&&b.data?.legacyFormat)s.tableFormatById.set(b.id,clone(b.data.legacyFormat))}
   s.pendingConflict=false;s.ready=false;
@@ -415,7 +472,7 @@ s.historySave=button('ذخیره','Control+S',()=>manualSave(s));s.historySave.c
   await s.editor.isReady;if(session!==s||!s.host.isConnected)return;
   s.ready=true;if(s.title){s.title.disabled=!!s.liveApplying;s.title.value=options.preserveHistory?options.historyTitle:s.state.title;s.title.removeEventListener('input',s.change);s.title.addEventListener('input',s.change)}
   if(s.editing){const first=await collect(s),ids=new Set(first.blocks.map(b=>b.id));if([...s.compatById.keys(),...s.referenceById.keys()].some(id=>!ids.has(id))){s.ready=false;throw Error('شناسهٔ بلوک سازگار حفظ نشد؛ ذخیره متوقف شد.')};s.fingerprint=options.preserveHistory?options.historyBase:JSON.stringify(first.blocks);if(!options.preserveHistory)resetHistory(s,first.blocks,snapshotTitle(s));else historyButtons(s);const cleanMention=window.SimbaDocMention?.bind?.(s.host,{docId:s.id});if(typeof cleanMention==='function')s.mentionCleanup=cleanMention}else s.fingerprint='';
-  mountBlockGestures(s,surface);
+  mountBlockGestures(s,surface);mountToolboxGrid(s,surface);
   status(s,s.editing?'آماده نوشتن · / برای افزودن بلوک':'');scheduleLive(s);
  }
  const initialBlocks=state=>{if(state.blocks!==null)return state.blocks;if(state.legacy!==null){if(!Array.isArray(state.legacy_native)||state.compat_error)throw Error('ساختار نسخهٔ قدیمی قابل تبدیل امن نیست؛ اصل سند محفوظ است.');return state.legacy_native}return fromPlain(state.body)};

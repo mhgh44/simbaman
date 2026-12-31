@@ -84,3 +84,36 @@ dialog.native-draft-dialog.native-draft-review{width:min(760px,calc(100vw - 32px
 .native-editor-surface .native-block-relation:hover,.native-editor-surface .native-block-relation:focus-visible{color:var(--accent,#9c2c59);background:var(--tint,#f6f1f3)}
 .native-editor-surface .native-block-relation:focus-visible{outline:2px solid var(--accent,#9c2c59);outline-offset:1px}
 @media(max-width:760px){.native-editor-surface .native-block-relation{inset-inline-start:-31px;min-width:30px;width:30px;min-height:34px;height:34px}}
+
+/* Native Editor.js toolbox only: a responsive grid of the genuine tools. Other
+   block settings/conversion popovers and the editor's own filtering stay intact. */
+.native-doc-holder .ce-toolbox .ce-popover{--width:min(368px,calc(100vw - 20px));--max-height:min(388px,calc(100dvh - 24px));--border-radius:13px;--padding:8px}
+.native-doc-holder .ce-toolbox .ce-popover--opened>.ce-popover__container{max-height:var(--max-height);border:1px solid var(--line);border-radius:13px;box-shadow:0 12px 30px #18202e24}
+.native-doc-holder .ce-toolbox .ce-popover__search{margin-block-end:7px;border-radius:8px;background:var(--paper)}
+.native-doc-holder .ce-toolbox .ce-popover__items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;align-items:stretch;padding:1px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.native-doc-holder .ce-toolbox .ce-popover__items>.ce-popover-item{
+ display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;box-sizing:border-box;
+ min-width:0;min-height:62px;padding:5px 3px;margin:0;border:1px solid var(--line);border-radius:9px;
+ background:var(--paper);color:var(--ink);cursor:pointer;text-align:center
+}
+.native-doc-holder .ce-toolbox .ce-popover__items>.ce-popover-item.ce-popover-item--hidden{display:none!important}
+.native-doc-holder .ce-toolbox .ce-popover__items>.ce-popover-item:hover,
+.native-doc-holder .ce-toolbox .ce-popover__items>.ce-popover-item:focus-visible,
+.native-doc-holder .ce-toolbox .ce-popover__items>.ce-popover-item.ce-popover-item--focused{background:var(--tint);border-color:var(--accent);outline:none;color:var(--accent)}
+.native-doc-holder .ce-toolbox .ce-popover-item__icon{width:26px;height:26px;margin:0;border:0;border-radius:5px;box-shadow:none;background:transparent;color:currentColor;flex:none}
+.native-doc-holder .ce-toolbox .ce-popover-item__icon svg{width:21px;height:21px}
+.native-doc-holder .ce-toolbox .ce-popover-item__title{font:inherit;font-size:max(11px,.76rem);font-weight:590;line-height:1.35;white-space:normal;overflow-wrap:normal;overflow:visible;text-overflow:clip;max-width:100%;min-width:0;text-align:center;color:inherit}
+.native-doc-holder .ce-toolbox .cdx-search-field__input{min-width:0;font:inherit;font-size:.8rem}
+@media(min-width:651px){
+ .native-doc-holder .ce-toolbox .ce-popover--opened[data-simba-grid-positioned]>.ce-popover__container{position:fixed;left:var(--simba-grid-left);right:auto;top:var(--simba-grid-top);bottom:auto;z-index:44;max-width:calc(100vw - 20px)}
+}
+@media(max-width:650px){
+ .native-doc-holder .ce-toolbox .ce-popover{--max-height:min(390px,calc(100dvh - 36px))}
+ .native-doc-holder .ce-toolbox .ce-popover--opened>.ce-popover__container{max-width:calc(100vw - 20px);min-width:0;width:calc(100vw - 20px);left:10px;right:10px}
+ .native-doc-holder .ce-toolbox .ce-popover__items>.ce-popover-item{min-height:65px}
+}
+/* Keep the bottom row clear of the application's fixed mobile navigation. */
+@media(max-width:650px){
+ .native-doc-holder .ce-toolbox .ce-popover{--max-height:min(390px,calc(100dvh - 106px - env(safe-area-inset-bottom)))}
+ .native-doc-holder .ce-toolbox .ce-popover--opened>.ce-popover__container{top:auto;bottom:calc(80px + env(safe-area-inset-bottom));z-index:44}
+}

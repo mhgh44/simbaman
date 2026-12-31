@@ -213,3 +213,22 @@
 #view .dk-history-top button:disabled{opacity:.42;cursor:not-allowed}
 #view .dk-history-top button:focus-visible{outline:2px solid var(--accent)}
 @media(max-width:760px){#view .dk-history-top button{width:36px;min-width:36px;min-height:42px;height:42px}#view .dk-doc-top:has(#dk-history-top) .dk-top-crumb{min-width:0;max-width:100%;overflow:hidden}}
+
+/* Document discussion is a separate reading-mode card; editing state keeps the
+   comment DOM/drafts intact but removes it from layout and accessibility. */
+#view .dk-document:has(#native-doc-title) .dk-comments-section{display:none!important}
+#view .dk-notion:not(:has(#native-doc-title)) .dk-comments-section{
+ margin-block-start:24px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;
+ background:color-mix(in srgb,var(--paper) 96%,var(--bg));box-sizing:border-box;min-width:0;
+}
+#view .dk-notion .dk-comments-section>header{min-height:34px;margin-block-end:12px;padding-block-end:9px;border-block-end:1px solid var(--line)}
+#view .dk-notion .dk-comments-section>header h2{font-size:.98rem;font-weight:690}
+#view .dk-notion .dk-comments-section>header button{min-width:36px;min-height:36px;border-radius:8px}
+#view .dk-notion .dk-comments-section .dk-comment-form,#view .dk-notion .dk-comments-section .dk-thread-list{max-width:none}
+#view .dk-notion .dk-comments-section .dk-comment-form textarea{width:100%;min-width:0}
+#view .dk-notion .dk-comments-section .dk-thread{background:var(--paper)}
+@media(max-width:700px){#view .dk-notion:not(:has(#native-doc-title)) .dk-comments-section{margin-block-start:18px;padding:10px 12px;border-radius:12px}}
+/* Global long-form document textarea sizing does not belong to comments. */
+#view .dk-notion .dk-comments-section .dk-comment-form textarea{min-height:86px;max-height:180px;resize:vertical;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--paper);font-size:.875rem;line-height:1.55;box-shadow:none}
+#view .dk-notion .dk-comments-section .dk-comment-form textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+#view .dk-notion .dk-comments-section .dk-comment-form button[type=submit]{justify-self:end;width:auto;min-width:94px;min-height:40px;padding:6px 16px}

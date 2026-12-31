@@ -931,7 +931,7 @@ function dkRefreshVersions(minAge=12000){
 setInterval(()=>dkRefreshVersions(),20000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)dkRefreshVersions(3000)})
 window.addEventListener('focus',()=>dkRefreshVersions(3000))
-function dkOpenPanel(kind){if(!dkCurrent()||!dkPanelTitles[kind]||kind==='versions'&&!manage)return;if(kind==='comments'){dkAnchor=DK.capturedAnchor||dkReadAnchor();DK.capturedAnchor=null;dkRefreshComments(true);$('#dk-comments')?.scrollIntoView({block:'start'});dkLoadComments();return}if(DK.panel===kind){DK.panel='';DK.panelState=null;refreshDocChrome();return}DK.panel=kind;DK.panelState=null;refreshDocChrome();if(kind==='tasks'){$('#dk-panel-holder button')?.focus({preventScroll:true});return}if(matchMedia('(max-width:1180px)').matches)$('#dk-panel-holder')?.scrollIntoView({block:'nearest'});dkLoadPanel(kind,true)}
+function dkOpenPanel(kind){if(!dkCurrent()||!dkPanelTitles[kind]||kind==='versions'&&!manage)return;if(kind==='comments'){if(S.edit){DK.capturedAnchor=null;toast('برای مشاهده نظرات، پایان ویرایش را بزنید.');return}dkAnchor=DK.capturedAnchor||dkReadAnchor();DK.capturedAnchor=null;dkRefreshComments(true);$('#dk-comments')?.scrollIntoView({block:'start'});dkLoadComments();return}if(DK.panel===kind){DK.panel='';DK.panelState=null;refreshDocChrome();return}DK.panel=kind;DK.panelState=null;refreshDocChrome();if(kind==='tasks'){$('#dk-panel-holder button')?.focus({preventScroll:true});return}if(matchMedia('(max-width:1180px)').matches)$('#dk-panel-holder')?.scrollIntoView({block:'nearest'});dkLoadPanel(kind,true)}
 function dkPanelHTML(){
  const title=dkPanelTitles[DK.panel]||'جزئیات',state=DK.panelState
  if(!DK.panel)return ''

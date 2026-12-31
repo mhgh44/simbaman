@@ -93,3 +93,101 @@
 .entity-code-chip{display:inline-flex;align-items:center;vertical-align:middle;white-space:nowrap;unicode-bidi:isolate;direction:ltr;max-inline-size:100%;font:600 .72rem/1.25 ui-monospace,Consolas,monospace;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:2px 6px;letter-spacing:0;margin-inline-start:.25em}
 .dk-tree-item .entity-code-chip{display:table;margin:.2rem 0 0;font-size:.66rem}
 .mvp-project-node .entity-code-chip{font-size:.64rem;padding:1px 3px}
+
+/* Mobile project cards: compact scope, personal counts, overall counts and status. */
+@media(max-width:820px){
+  #view[data-page=projects] .project-cards{
+    align-items:start;gap:10px;
+  }
+  #view[data-page=projects] .project-cards .project-tile{
+    grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+    grid-template-areas:"heading heading" "personal personal" "overall overall"
+                        "states states" "resources overdue";
+    align-content:start;align-items:start;
+    gap:6px 10px;min-height:0;height:auto;padding:10px 12px;
+  }
+  #view[data-page=projects] .project-tile-top{
+    grid-area:heading;align-items:center;gap:8px;min-height:0;
+  }
+  #view[data-page=projects] .project-tile-top .ttl{
+    flex:1 1 auto;min-width:0;min-block-size:44px;
+    align-items:center;line-height:1.55;gap:6px;
+  }
+  #view[data-page=projects] .project-tile-top .ttl>svg{
+    flex:none;width:17px;height:17px;margin-block-start:0;color:var(--sub);
+  }
+  #view[data-page=projects] .project-tile-top .ttl>span:not(.sr){
+    min-width:0;max-inline-size:100%;white-space:normal;
+    overflow-wrap:anywhere;text-align:start;unicode-bidi:isolate;
+  }
+  #view[data-page=projects] .project-tile-top .entity-code-chip{
+    color:var(--sub);vertical-align:baseline;line-height:1.25;
+    margin-inline-start:.25em;padding:2px 5px;
+  }
+  #view[data-page=projects] .project-tile-top>button:not(.ttl){
+    flex:none;min-inline-size:44px;min-block-size:44px;
+  }
+
+  #view[data-page=projects] .project-tile .project108-personal{
+    grid-area:personal;display:grid;grid-template-columns:minmax(0,.95fr) repeat(3,minmax(0,1fr));
+    align-items:stretch;gap:0;padding:6px 6px;border-radius:8px;
+    background:var(--hover);min-width:0;
+  }
+  #view[data-page=projects] .project-tile .project108-personal .project117-count-label{
+    grid-column:auto;align-self:center;font-size:.77rem;line-height:1.4;font-weight:650;
+    text-align:start;white-space:normal;
+  }
+  #view[data-page=projects] .project-tile .project108-personal>span:not(.project117-count-label){
+    display:flex;flex-direction:column;align-items:center;
+    justify-content:flex-start;gap:1px;padding:0 2px;text-align:center;
+    min-width:0;white-space:normal;overflow-wrap:normal;
+    color:var(--sub);font-size:.73rem;line-height:1.4;
+  }
+  #view[data-page=projects] .project-tile .project108-personal>span:nth-child(n+3){
+    border-inline-start:1px solid var(--line);
+  }
+  #view[data-page=projects] .project-tile .project108-personal b{
+    font-size:1rem;line-height:1.2;font-weight:750;
+  }
+
+  #view[data-page=projects] .project-tile .project-tile-status{display:contents}
+  #view[data-page=projects] .project-tile .project-pct{
+    grid-area:overall;display:flex;gap:5px;align-items:baseline;
+    flex-wrap:wrap;min-width:0;margin:0;padding:0;
+    font-size:1.12rem;line-height:1.35;font-weight:750;
+    font-variant-numeric:tabular-nums;color:var(--ink);
+  }
+  #view[data-page=projects] .project-tile .project-pct>small{
+    flex:1 1 auto;min-width:0;font-size:.79rem;line-height:1.45;
+    color:var(--sub);font-weight:500;white-space:normal;
+  }
+  #view[data-page=projects] .project-tile .project-tile-counts{
+    grid-area:states;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+    align-items:stretch;gap:0;min-width:0;
+    border:1px solid var(--line);border-radius:8px;
+  }
+  #view[data-page=projects] .project-tile .project-tile-counts>span{
+    display:flex;flex-direction:row;justify-content:space-between;
+    align-items:center;gap:3px;padding:5px 5px;min-width:0;
+    white-space:normal;overflow-wrap:anywhere;text-align:start;line-height:1.35;
+    font-size:.73rem;border-radius:0;background:transparent;
+  }
+  #view[data-page=projects] .project-tile .project-tile-counts>span+span{
+    border-inline-start:1px solid var(--line);
+  }
+  #view[data-page=projects] .project-tile .project-tile-counts b{
+    flex:none;font-size:1rem;line-height:1.2;font-variant-numeric:tabular-nums;
+  }
+  #view[data-page=projects] .project-tile .project-tile-status>small{
+    grid-area:resources;min-width:0;align-self:center;justify-self:start;
+    white-space:normal;overflow-wrap:anywhere;color:var(--sub);
+    line-height:1.45;font-size:.77rem;
+  }
+  #view[data-page=projects] .project-tile .project-tile-bottom{
+    grid-area:overdue;align-items:center;justify-content:flex-end;
+    min-width:0;align-self:center;text-align:end;
+  }
+  #view[data-page=projects] .project-tile .project-tile-bottom small{
+    font-size:.75rem;line-height:1.45;white-space:normal;overflow-wrap:anywhere;
+  }
+}
