@@ -272,3 +272,16 @@ html.dark #view[data-page=chat] #history::-webkit-scrollbar-thumb{background:#a6
 #view[data-page=home] .home101-hero.home117-compact .summit98-text small{font-size:.77rem;color:var(--sub)}
 #view[data-page=home] .home101-hero.home117-compact .summit101{display:none!important}
 @media(max-width:480px){#view[data-page=home] .home101-hero.home117-compact .home101-intro{gap:4px 8px;padding:10px 12px}#view[data-page=home] .home101-hero.home117-compact .home101-date{flex-wrap:wrap;gap:3px}#view[data-page=home] .home101-hero.home117-compact .home101-exact{font-size:.72rem}#view[data-page=home] .home101-hero.home117-compact h1{font-size:1.15rem}#view[data-page=home] .home101-hero.home117-compact .summit98-text small{max-width:110px;text-align:end;overflow-wrap:anywhere}}
+
+/* UI118: a white task workspace in light mode, no separate tinted lanes. */
+html:not(.dark) #view[data-page=tasks] #task-views-holder .lane{background:var(--mvp-paper,#fff);box-shadow:none}
+/* The native RTL scroll rail belongs to the conversation column, not the viewport edge. */
+#view[data-page=chat] .chat101:not(.chat101-empty) #history{
+ inline-size:min(100%,var(--chat115-column));max-inline-size:var(--chat115-column);margin-inline:auto;
+ padding-inline:6px;box-sizing:border-box;--chat118-thumb:color-mix(in srgb,#918ba9 62%,var(--mvp101-main));
+ scrollbar-width:thin;scrollbar-color:var(--chat118-thumb) transparent
+}
+html.dark #view[data-page=chat] .chat101:not(.chat101-empty) #history{--chat118-thumb:color-mix(in srgb,#a6a0bc 65%,var(--mvp101-main))}
+#view[data-page=chat] .chat101:not(.chat101-empty) #history::-webkit-scrollbar-thumb{background:var(--chat118-thumb);border-radius:20px;border:1px solid transparent;background-clip:padding-box}
+#view[data-page=chat] .chat101:not(.chat101-empty) #history::-webkit-scrollbar-thumb:hover{background:#918ba9;background-clip:padding-box}
+#view[data-page=chat] .chat101:not(.chat101-empty) .chat101-stage::before{inset-inline:max(8px,calc((100% - var(--chat115-column))/2 + 8px))}
