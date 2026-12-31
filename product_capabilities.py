@@ -202,4 +202,7 @@ if __name__=='__main__':
     import argparse
     p=argparse.ArgumentParser(description='Release gate for product capabilities and real tool registry');p.add_argument('--check-release',type=int,required=True);a=p.parse_args();m=manifest()
     if m['release']!=a.check_release:raise SystemExit('release mismatch')
+    import release_guides
+    release_guides.validate_current(a.check_release)
+    print('RELEASE_GUIDE_GATE_PASS',a.check_release)
     print('CAPABILITY_GATE_PASS',m['release'],len(m['features']),len(m['tool_inventory']))

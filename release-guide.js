@@ -1,0 +1,114 @@
+/* Guide for a loaded (not merely available) release. No reload or notification writes. */
+(()=>{'use strict';
+const prefix='simba.release-guide.v1:';
+const markerPattern=/^[1-9]\d{0,5}(?:-[a-zA-Z0-9][a-zA-Z0-9-]{0,40})?$/;
+const marker=()=>{try{const link=[...document.querySelectorAll('link[rel="stylesheet"]')].find(x=>new URL(x.href,location.href).pathname==='/style.css');const v=link&&new URL(link.href,location.href).searchParams.get('v');return markerPattern.test(v||'')?v:null}catch{return null}};
+const E=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
+const B=(text,cls,action)=>{const b=E('button',cls,text);b.type='button';b.addEventListener('click',action);return b};
+const isoDate=d=>{try{return new Intl.DateTimeFormat('fa-IR-u-ca-persian',{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Tehran'}).format(new Date(d+'T12:00:00Z'))}catch{return d}};
+const versionLabel=r=>'نسخه '+r.version.toLocaleString('fa-IR');
+function prose(value){const p=E('p','');const parts=String(value).split(/([A-Z][A-Z0-9]{1,7}-(?:DOC|WS)-[0-9]{3,})/g);parts.forEach((v,i)=>{if(i%2){const b=E('bdi','rg-code',v);b.dir='ltr';p.append(b)}else p.append(document.createTextNode(v))});return p}
+const glyphKeys={tasks:'check',calendar:'calendar',chat:'chat',docs:'doc',table:'table',settings:'settings',spark:'sun'};
+function glyph(name){const n=E('span','rg-glyph');n.setAttribute('aria-hidden','true');if(typeof icon==='function')n.innerHTML=icon(glyphKeys[name]||'sun');return n}
+function artwork(){const n=E('div','rg-art');n.setAttribute('aria-hidden','true');n.innerHTML='<svg viewBox="0 0 160 112" fill="none" focusable="false"><path class="rg-illustration-bg" d="M21 57C17 35 40 14 67 19c16 3 22 17 42 17 27 0 40 21 29 44-10 21-43 25-71 21S25 82 21 57Z"/><path class="rg-illustration-line" d="M18 92h124M127 20v17m-8-8h16M33 16v8m-4-4h8"/><rect class="rg-illustration-sheet" x="48" y="19" width="68" height="73" rx="11"/><path class="rg-illustration-line" d="M62 35h34M62 47h21M62 60h34M62 72h21"/><rect class="rg-illustration-accent" x="88" y="58" width="39" height="31" rx="8"/><path class="rg-illustration-check" d="m98 73 7 7 13-14"/><circle class="rg-illustration-dot" cx="30" cy="65" r="4"/><circle class="rg-illustration-dot" cx="136" cy="54" r="3"/></svg>';return n}
+let active=null,source=null,fetching=null,timer=0,dialog=null,opening=false;
+const sessionUser=()=>{try{return me&&me.id!=null?String(me.id):null}catch{return null}};
+const delegated=()=>!!window.SimbaDelegation?.active?.();
+function record(uid){try{const value=localStorage.getItem(prefix+uid);if(!value)return null;const p=JSON.parse(value);return p&&typeof p.loaded==='string'&&markerPattern.test(p.loaded)&&Array.isArray(p.seen)&&p.seen.every(v=>typeof v==='string'&&markerPattern.test(v))?p:null}catch{return null}}
+function save(uid,loaded,seen){try{const value=JSON.stringify({loaded,seen:[...new Set(seen)]});localStorage.setItem(prefix+uid,value);return localStorage.getItem(prefix+uid)===value}catch{return false}}
+function baseline(uid,id){return save(uid,id,[id])}
+function noteViewed(uid,id){if(!uid||delegated()||sessionUser()!==uid)return false;const prev=record(uid);return save(uid,id,[...(prev?.seen||[]),id])}
+function isReady(a){return !!a&&active===a&&!delegated()&&sessionUser()===a.uid&&marker()===a.id&&document.getElementById('view')?.dataset.page}
+function eligible(a){const p=record(a.uid);return !!p&&p.loaded!==a.id&&!p.seen.includes(a.id)}
+function schedule(delay=1000){clearTimeout(timer);if(active&&isReady(active))timer=setTimeout(attempt,delay)}
+function closeGuide(){if(dialog?.open)dialog.close();else if(dialog){dialog.remove();dialog=null}}
+function disconnect(){clearTimeout(timer);active=null;closeGuide()}
+function loadData(id){if(source?.id===id)return Promise.resolve(source);if(fetching?.id===id)return fetching.promise;
+ const task=fetch('/release-guides.json?v='+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)throw Error('guide unavailable');return r.json()}).then(data=>{
+  if(data?.schema_version!==1||!Array.isArray(data.releases))throw Error('invalid guide');
+  const i=data.releases.findIndex(x=>x?.marker===id);
+  if(i<0)throw Error('loaded release missing');
+  const entries=data.releases.slice(0,i+1).filter(x=>markerPattern.test(x?.marker||'')&&Number.isInteger(x.version)&&typeof x.title==='string'&&typeof x.summary==='string'&&typeof x.date==='string'&&Array.isArray(x.sections)&&x.sections.length&&x.sections.every(s=>typeof s.title==='string'&&Array.isArray(s.features)&&s.features.length&&s.features.every(f=>typeof f.title==='string'&&typeof f.change==='string'&&typeof f.how==='string')));
+  if(entries.at(-1)?.marker!==id)throw Error('guide invalid');
+  return source={id,entries,current:entries.at(-1)}
+ }).finally(()=>{if(fetching?.id===id)fetching=null});
+ fetching={id,promise:task};return task
+}
+function shell(){if(dialog?.open)return null;
+ const old=document.activeElement,d=E('dialog','rg-dialog');d.dir='rtl';d.lang='fa';d.setAttribute('aria-labelledby','rg-title');
+ const head=E('header','rg-head'),label=E('div','rg-head-label');label.append(glyph('spark'),E('span','', 'تازه‌های نسخه'));
+ const close=B('','rg-close',()=>d.close());close.innerHTML=typeof icon==='function'?icon('x'):'×';close.setAttribute('aria-label','بستن راهنمای نسخه');head.append(label,close);
+ const body=E('div','rg-content'),foot=E('footer','rg-foot'),status=E('span','rg-foot-status','این راهنما همیشه از بخش اعلان‌ها قابل مشاهده است.');
+ const done=B('متوجه شدم','rg-primary',()=>d.close());foot.append(status,done);d.append(head,body,foot);document.body.append(d);
+ d.addEventListener('close',()=>{d.remove();if(dialog===d)dialog=null;if(old?.isConnected)old.focus({preventScroll:true})},{once:true});
+ d.addEventListener('click',e=>{if(e.target===d&&e.clientX>=0){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}});
+ try{d.showModal();dialog=d;close.focus({preventScroll:true});return {d,body,head,close}}catch{d.remove();return null}
+}
+function renderGuide(host,data,release,manual){
+ const body=host.body;body.replaceChildren();body.scrollTop=0;
+ const hero=E('section','rg-hero'),intro=E('div','rg-hero-text'),meta=E('div','rg-meta');
+ const version=E('span','rg-pill',versionLabel(release));if(release.marker===data.id)meta.append(version,E('span','rg-current','نسخهٔ جاری'));else meta.append(version);
+ const date=E('time','rg-date',isoDate(release.date));date.dateTime=release.date;meta.append(date);
+ const h=E('h1','rg-title',release.title);h.id='rg-title';intro.append(meta,h,E('p','rg-intro',release.summary));hero.append(intro,artwork());body.append(hero);
+ const nav=E('div','rg-index');
+ const heading=E('h2','rg-index-title','تغییرات و روش استفاده');nav.append(heading);
+ if(data.entries.length>1){const lab=E('label','rg-version-select'),select=E('select','rg-select');lab.append(E('span','rg-sr','انتخاب نسخه از آرشیو'));for(const r of [...data.entries].reverse()){const duplicate=data.entries.filter(x=>x.version===r.version).length>1;const option=E('option','',versionLabel(r)+(duplicate?' · '+String.fromCharCode(0x2066)+r.marker+String.fromCharCode(0x2069):''));option.title=r.marker;option.value=r.marker;option.selected=r.marker===release.marker;select.append(option)}select.addEventListener('change',()=>{const r=data.entries.find(x=>x.marker===select.value);if(r){renderGuide(host,data,r,manual);host.body.querySelector('.rg-select')?.focus();if(manual&&r.marker===data.id)noteViewed(sessionUser(),data.id)}});lab.append(select);nav.append(lab)}
+ else nav.append(E('span','rg-version-code',release.marker));
+ body.append(nav);
+ for(const s of release.sections){const section=E('section','rg-section'),title=E('h3','rg-section-title',s.title),grid=E('div','rg-grid');section.append(title,grid);
+  for(const f of s.features){const card=E('article','rg-card'),cardHead=E('div','rg-card-head');cardHead.append(glyph(f.icon),E('h4','',f.title));const changed=E('div','rg-change');changed.append(E('b','rg-caption','چه چیزی تغییر کرد'),prose(f.change));const how=E('div','rg-how');how.append(E('b','rg-caption','چطور استفاده کنم؟'),prose(f.how));card.append(cardHead,changed,how);grid.append(card)}
+  body.append(section)
+ }
+}
+function canShow(a){return isReady(a)&&!document.hidden&&navigator.onLine&&!dialog?.open&&!document.querySelector('dialog[open],.ntf-overlay,[aria-modal="true"],.wb-editing')}
+async function attempt(){
+ const a=active;if(!isReady(a)||!eligible(a)||opening)return;
+ if(!window.SimbaUpdateGuard?.safe)return;
+ if(!canShow(a)){schedule(2000);return}
+ opening=true;
+ try{
+  const data=await loadData(a.id);
+  if(!canShow(a)||!await window.SimbaUpdateGuard.safe()||!canShow(a)){schedule(1800);return}
+  const run=async()=>{
+   if(!canShow(a)||!eligible(a)||!await window.SimbaUpdateGuard.safe()||!canShow(a)||!eligible(a))return;
+   const before=record(a.uid);
+   if(!noteViewed(a.uid,a.id))return; // Fail closed on unavailable storage.
+   const host=shell();
+   if(!host){if(before)save(a.uid,before.loaded,before.seen);return}
+   renderGuide(host,data,data.current,false)
+  };
+  if(navigator.locks?.request)await navigator.locks.request(prefix+a.uid,{ifAvailable:true},async lock=>{if(lock)await run()});
+  else await run()
+ }catch{/* No generic update banner if metadata or storage is unavailable. */}
+ finally{opening=false;if(isReady(a)&&eligible(a)&&!dialog?.open)schedule(4000)}
+}
+function onReady(uid){
+ const id=marker(),u=String(uid??'');
+ if(!id||!u||delegated()||sessionUser()!==u){disconnect();return}
+ if(active?.uid===u&&active.id===id)return;
+ disconnect();active={uid:u,id};
+ const p=record(u);
+ // Old service-worker markers identify a requested cache, not a loaded source version.
+ // A previously untracked account/device establishes a baseline without a false popup.
+ if(!p){baseline(u,id);return}
+ if(p.seen.includes(id)){if(p.loaded!==id)save(u,id,p.seen);return}
+ if(p.loaded===id){noteViewed(u,id);return}
+ schedule(800)
+}
+async function openArchive(preferred){
+ const id=marker();if(dialog?.open)return;
+ const uid=sessionUser(),host=shell();if(!host)return;
+ const initial=E('h1','rg-title','تازه‌های نسخه');initial.id='rg-title';host.body.append(initial,E('p','rg-intro','در حال دریافت راهنمای نسخه…'));
+ try{
+  if(!id)throw Error('marker unavailable');
+  const data=await loadData(id);if(!host.d.open||sessionUser()!==uid){if(host.d.open)host.d.close();return}
+  const r=data.entries.find(x=>x.marker===preferred)||data.current;
+  renderGuide(host,data,r,true);
+  if(r.marker===data.id)noteViewed(uid,id)
+ }catch{if(host.d.open){host.body.replaceChildren(initial,E('p','rg-intro','راهنمای این نسخه در دسترس نیست. پس از برقراری اتصال دوباره تلاش کنید.'));host.body.append(B('تلاش دوباره','rg-secondary',()=>{host.d.close();openArchive(preferred)}))}}
+}
+addEventListener('storage',e=>{if(active&&e.key===prefix+active.uid&&eligible(active))schedule(1200)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&active&&eligible(active))schedule(800);else clearTimeout(timer)});
+addEventListener('online',()=>{if(active&&eligible(active))schedule(800)});
+window.SimbaReleaseGuide={onReady,disconnect,openArchive};
+})();

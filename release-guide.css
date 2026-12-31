@@ -1,0 +1,60 @@
+/* Release guide — bounded dialog; presentation only. */
+dialog.rg-dialog{margin:auto;padding:0;width:min(760px,calc(100vw - 30px));max-width:100%;max-height:min(850px,calc(100dvh - 28px));border:1px solid var(--line);border-radius:20px;overflow:hidden;color:var(--ink);background:var(--paper);box-shadow:0 24px 80px #10122540;font-family:var(--font),sans-serif;text-align:start}
+dialog.rg-dialog[open]{display:flex;flex-direction:column}
+dialog.rg-dialog::backdrop{background:#12182070}
+.rg-dialog .rg-head,.rg-dialog .rg-foot{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;margin:0;background:var(--paper)}
+.rg-dialog .rg-head{border-bottom:1px solid var(--line)}
+.rg-dialog .rg-foot{border-top:1px solid var(--line)}
+.rg-head-label{display:flex;align-items:center;gap:8px;font-size:.95rem;font-weight:750;color:var(--ink)}
+.rg-dialog .rg-glyph{display:inline-grid;place-items:center;flex:0 0 auto;inline-size:36px;block-size:36px;color:var(--accent);border-radius:12px;background:var(--tint)}
+.rg-head-label .rg-glyph{inline-size:28px;block-size:28px;border-radius:9px}
+.rg-glyph svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.rg-head-label .rg-glyph svg{width:16px;height:16px}
+.rg-dialog .rg-close{display:grid;place-items:center;inline-size:36px;block-size:36px;min-width:36px;border:0;border-radius:10px;color:var(--sub);background:transparent;padding:0}
+.rg-close svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}.rg-dialog .rg-close:hover{background:var(--hover);color:var(--ink)}
+.rg-content{display:block;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 20px 20px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.rg-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px;border:1px solid color-mix(in srgb,var(--accent) 15%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--accent) 5%,var(--paper));margin-bottom:20px}
+.rg-hero-text{min-width:0;flex:1}
+.rg-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.rg-pill,.rg-current{display:inline-flex;align-items:center;font-size:.78rem;line-height:1.55;border-radius:100px;padding:4px 10px;font-weight:700}
+.rg-pill{color:var(--accent);background:var(--tint)}.rg-current{color:var(--sub);background:var(--paper);border:1px solid var(--line)}
+.rg-date{font-size:.77rem;color:var(--sub)}
+.rg-dialog .rg-title{margin:0 0 8px;font-size:clamp(1.25rem,3vw,1.58rem);line-height:1.55;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
+.rg-intro{font-size:.91rem;line-height:1.85;color:var(--sub);margin:0}
+.rg-art{flex:0 0 136px;max-width:26%;align-self:center;line-height:0}
+.rg-art svg{width:100%;height:auto;stroke:none}.rg-illustration-bg{fill:color-mix(in srgb,var(--accent) 11%,var(--paper))}.rg-illustration-sheet{fill:var(--paper);stroke:color-mix(in srgb,var(--accent) 25%,var(--line));stroke-width:1.6}.rg-illustration-line{stroke:color-mix(in srgb,var(--accent) 34%,var(--line));stroke-width:2.1;stroke-linecap:round}.rg-illustration-accent{fill:var(--accent);opacity:.83}.rg-illustration-check{stroke:var(--on-accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.rg-illustration-dot{fill:var(--accent);opacity:.5}
+.rg-index{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:13px}
+.rg-dialog .rg-index-title{font-size:1.04rem;font-weight:800;margin:0}
+.rg-version-select{min-width:0;flex:0 1 220px}
+.rg-dialog .rg-select{width:100%;min-width:0;max-width:100%;min-block-size:38px;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:10px;padding:5px 10px;font:inherit;font-size:.81rem}
+.rg-version-code{font-size:.75rem;color:var(--sub);direction:ltr}
+.rg-section+.rg-section{margin-top:16px}.rg-section-title{font-size:.86rem;color:var(--sub);font-weight:750;margin:0 0 8px}
+.rg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.rg-grid:has(>article:only-child){grid-template-columns:1fr}.rg-grid>.rg-card:last-child:nth-child(odd){grid-column:1/-1} .rg-code{white-space:nowrap;unicode-bidi:isolate}
+.rg-card{min-width:0;border-radius:13px;border:1px solid var(--line);background:var(--paper);padding:13px;display:grid;gap:10px;align-content:start}
+.rg-card-head{display:flex;align-items:center;gap:10px}.rg-card-head h4{font-size:.98rem;line-height:1.5;margin:0;font-weight:750;color:var(--ink);min-width:0}
+.rg-caption{display:block;font-size:.77rem;font-weight:750;color:var(--sub);margin-bottom:3px}
+.rg-card p{font-size:.84rem;line-height:1.85;color:var(--ink);margin:0}
+.rg-how{background:color-mix(in srgb,var(--accent) 4%,var(--paper));border-radius:9px;padding:8px 10px}.rg-how .rg-caption{color:var(--accent)}
+.rg-foot-status{font-size:.77rem;color:var(--sub);line-height:1.65}
+.rg-dialog .rg-primary,.rg-dialog .rg-secondary{font:inherit;font-size:.89rem;font-weight:700;line-height:1.5;min-block-size:42px;border-radius:10px;padding:8px 18px;white-space:nowrap;cursor:pointer}
+.rg-dialog .rg-primary{background:var(--accent);color:var(--on-accent);border:1px solid var(--accent)}
+.rg-dialog .rg-secondary{margin-top:12px;background:var(--paper);color:var(--accent);border:1px solid var(--line)}
+.rg-dialog :is(button,select):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.rg-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:600px){
+ dialog.rg-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:16px}
+ .rg-dialog .rg-head,.rg-dialog .rg-foot{padding:10px 12px;gap:8px}
+ .rg-dialog .rg-close{inline-size:44px;block-size:44px}
+ .rg-content{padding:12px}
+ .rg-hero{padding:12px;gap:8px;margin-bottom:14px}
+ .rg-art{flex-basis:87px;max-width:23%}
+ .rg-dialog .rg-title{font-size:1.18rem;line-height:1.5}
+ .rg-meta{gap:4px;margin-bottom:6px}
+ .rg-intro{font-size:.84rem}
+ .rg-index{gap:8px;align-items:center}.rg-dialog .rg-index-title{font-size:.91rem}
+ .rg-version-select{flex:0 1 155px}
+ .rg-grid{grid-template-columns:1fr}
+ .rg-card{padding:11px;gap:8px}
+ .rg-foot-status{font-size:.71rem}
+ .rg-dialog .rg-primary{min-block-size:44px;padding-inline:12px}
+}
+@media(prefers-reduced-motion:reduce){dialog.rg-dialog[open]{animation:none}}

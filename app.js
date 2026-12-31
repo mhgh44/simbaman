@@ -345,6 +345,7 @@ async function load(){
  if(/^#alert=[0-9]+$/.test(location.hash))openAlert(location.hash.slice(7))
  const deep=location.hash.match(/^#task=([a-zA-Z0-9_-]{1,64})$/)
  if(deep){if(task(deep[1]))openPeek(deep[1]);else toast('این کار در دسترس نیست.',null,true)}
+ window.SimbaReleaseGuide?.onReady?.(me?.id);
 }
 async function poll(){
  if(!me||document.hidden)return
@@ -396,6 +397,7 @@ function remove(kind,id){
 /* ========== چارچوب و رسم ========== */
 const brand=`<div class="brand"><span class="mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M24 7H12a5 5 0 0 0 0 10h8a4 4 0 0 1 0 8H7"/><path class="d" d="M20 11l3 3 6-7"/></svg></span>سیمبا</div>`
 function login(note=''){
+ window.SimbaReleaseGuide?.disconnect?.();
  const invite=location.hash.startsWith('#join=');modal.close();closePeek({history:false,focus:false});me=null;displayCodes={projects:{},docs:{},sheets:{}};S.peek='';document.documentElement.classList.remove('ux-peek-modal')
  root.innerHTML=`<div class="login"><div class="auth">${brand}<form id="auth" class="stack"><h1>${invite?'رمز حسابتان را بسازید':'ورود به فضای کار'}</h1>${note?`<p class="muted">${esc(note)}</p>`:''}${invite?'':field('نام کاربری','username','','required dir="ltr" autocomplete="username" autocapitalize="none"')}${field('رمز عبور','password','',`type="password" dir="ltr" minlength="12" maxlength="128" required autocomplete="${invite?'new-password':'current-password'}"`)}${invite?'<small>دست‌کم ۱۲ کاراکتر</small>':''}<p class="error" role="alert"></p><button class="primary">${invite?'ساخت رمز و ورود':'ورود'}</button></form></div></div>`
 }
@@ -1245,7 +1247,7 @@ alerts(){
  const groups=[['خوانده‌نشده',n.filter(x=>!x.seen)],['امروز',n.filter(x=>x.seen&&tehranDay(x.ts)===today())],['پیش‌تر',n.filter(x=>x.seen&&tehranDay(x.ts)!==today())]]
  const content=groups.filter(([,items])=>items.length).map(([caption,items])=>`<section class="uxInbox ux-alert-group" aria-label="${caption}">${S.note==='all'?'<h2>'+caption+'</h2>':''}${items.map(item).join('')}</section>`).join('')||'<div class="empty ux-empty"><span class="ux-empty-symbol" aria-hidden="true">'+icon('bell')+'</span><h2>'+(S.note==='new'?'اعلان خوانده‌نشده‌ای ندارید':'هنوز اعلانی ندارید')+'</h2><p>'+(S.note==='new'?'برای دیدن اعلان‌های قبلی، «همه» را انتخاب کنید.':'ارجاع‌ها و یادآوری‌ها اینجا می‌آیند.')+'</p></div>'
  const tabs=seg('نمایش اعلان‌ها',[['note:new','خوانده‌نشده <span class="ux-alert-count" aria-label="'+num(unread)+' اعلان خوانده‌نشده">'+num(unread)+'</span>',S.note==='new'],['note:all','همه',S.note==='all']])
- const actions=btn('reminder','یادآوری جدید','plus','line-btn ux-alert-headbtn','aria-label="یادآوری جدید" title="یادآوری جدید"')+btn('alertshistory','تاریخچه','clock','line-btn ux-alert-headbtn','aria-label="تاریخچه و تنظیمات اعلان‌ها" title="تاریخچه و تنظیمات اعلان‌ها"')+(unread?btn('read','خواندن همه','check','line-btn ux-alert-headbtn','aria-label="همه اعلان‌ها را خواندم" title="همه اعلان‌ها را خواندم"'):'')
+ const actions=btn('releaseguide','تازه‌های نسخه','doc','line-btn ux-alert-headbtn','aria-label="تازه‌های نسخه" title="تازه‌های نسخه"')+btn('reminder','یادآوری جدید','plus','line-btn ux-alert-headbtn','aria-label="یادآوری جدید" title="یادآوری جدید"')+btn('alertshistory','تاریخچه','clock','line-btn ux-alert-headbtn','aria-label="تاریخچه و تنظیمات اعلان‌ها" title="تاریخچه و تنظیمات اعلان‌ها"')+(unread?btn('read','خواندن همه','check','line-btn ux-alert-headbtn','aria-label="همه اعلان‌ها را خواندم" title="همه اعلان‌ها را خواندم"'):'')
  return `<div class="narrow ux-alert-shell"><header class="ux-alert-header"><h1>اعلان‌ها</h1><div class="ux-alert-filters">${tabs}</div><div class="ux-alert-head-actions">${actions}</div></header><div class="ux-alert-list">${n.length?'<div class="ux-alert-colheads" aria-hidden="true"><span>متن اعلان</span><div class="ux-alert-actions"><span>بازکردن</span><span>یادآوری</span><span>خواندم</span></div></div>':''}${content}</div>${pendingPanel}</div>`
 },
  chat(){
@@ -1928,6 +1930,7 @@ const A={
  async opennote(id,t){if(!task(t))return toast('این کار دیگر در دسترس نیست.');openPeek(t,{mode:'modal'})},
  notedetail(id){return window.SimbaNotifications?.openEvent(id)},
  alertshistory(){return window.SimbaNotifications?.open('history')},
+ releaseguide(){return window.SimbaReleaseGuide?.openArchive()},
  snooze(id){const n=feed.notes.find(x=>x.id==id);if(!n||n.event_type==='release'||n.snoozable===false)return;const b=this instanceof HTMLButtonElement?this:null;if(!b)return;if(n.task){const t=task(n.task);if(!t||String(t.uid)!==String(me.id)||t.state===2)return toast('یادآوری برای این کار در دسترس نیست.',null,true)}else if(feed.restricted)return toast('این یادآوری در دسترس نیست.',null,true);return window.SimbaNotifications?.openSnooze(b,async(choice,custom)=>{const d=n.notification_id?{id:+n.notification_id,choice}:{legacy:+n.id,choice};if(custom!=null)d.custom=custom;return await api('/notification-snooze',d)})},
  reminder(d){S.rday=d&&d>=today()?d:shift(today(),1);pop('یادآوری جدید',form('reminder',`${field('چه چیزی را یادآوری کنم؟','text','','required maxlength="500" autofocus')}<div class="two"><label>روز${btn('rday',longDay(S.rday),'calendar','line-btn ux-picker-trigger','aria-haspopup="dialog"')}</label><label>ساعت به وقت تهران${clockField('time','09:00')}</label></div><label>تکرار<select name="period">${opts([[0,'یک‌بار'],[1,'هر روز'],[7,'هر هفته']],0)}</select></label>`,'ثبت یادآوری'))},
  rday(){pickDate(this,S.rday,v=>{S.rday=v;$('[data-act=rday] span',modal).textContent=longDay(v)},false)},

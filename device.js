@@ -69,6 +69,8 @@ if('serviceWorker' in navigator){
    return epoch===before&&!document.hidden&&navigator.onLine&&Date.now()-lastInteraction>=idleMs;
   }catch{return false}
  }
+ // The guide uses the same fail-closed dirty-editor/queue/voice idle guard; it does not reload.
+ window.SimbaUpdateGuard=Object.freeze({safe});
  const diagnostics=new Set();function diagnostic(stage,e){if(!navigator.onLine||diagnostics.has(stage))return;diagnostics.add(stage);console.warn('[Simba PWA] '+stage+': '+(e?.name||'update unavailable'))}
  function workerVersion(worker){return new Promise(resolve=>{let ch=new MessageChannel(),done=false;const finish=v=>{if(done)return;done=true;clearTimeout(t);ch.port1.close();resolve(typeof v==='string'?v:'unknown')},t=setTimeout(()=>finish('unknown'),350);ch.port1.onmessage=e=>finish(e.data?.version);try{worker.postMessage({type:'pwa-version'},[ch.port2])}catch{finish('unknown')}})}
  function alreadyReloaded(version){try{const prior=JSON.parse(sessionStorage.getItem(marker)||'null');return prior?.version===version&&Date.now()-prior.at<120000}catch{return true}}
