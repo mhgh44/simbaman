@@ -180,6 +180,10 @@ def message(c,uid,text,side,local=False,record=True):
         if ans is not None:emit(c,uid,ans,"bot");return
         if re.fullmatch(r"(?:تایید|تأیید|انصراف) [0-9]{6} .+",cmd):
             emit(c,uid,"کد یا شماره عملیات معتبر نیست.","bot");return
+    if side in ('web','bale'):
+        import public_web as pw
+        if pw.source_request(text):
+            emit(c,uid,pw.render_sources(pw.sources(c,uid)),'bot');return
     identity=identity_answer(c,uid,text)
     if identity:emit(c,uid,identity,'bot');return
     if side in ('web','bale'):
@@ -227,6 +231,13 @@ def message(c,uid,text,side,local=False,record=True):
         if command_core.validate(command,args):
             ans=ai_chat.legacy(c,uid,[dict(command=command,arguments=args)],'local-'+secrets.token_hex(16),side) if command_core.COMMANDS[command][2] else command_core.execute(c,uid,command,args)
             emit(c,uid,ans,'bot');return
+    if side in ('web','bale'):
+        import public_web as pw
+        if pw.explicit_query(text):
+            if not pw.plan(text,model_uncertain=True):
+                emit(c,uid,'موضوع عمومی پشتیبانی‌شده را بدون نام، شناسه یا اطلاعات سامانه بیان کنید.','bot');return
+            import local_llm
+            emit(c,uid,local_llm.enqueue(c,uid,text,side,progress=bs.current(uid) if side=='bale' else None),'bot');return
     if cmd=='ثبت یادآوری':
         emit(c,uid,'مثلاً «یادم بنداز فردا ساعت ۹ جلسه».','bot');return
     if not local_menu and not security_control and not re.fullmatch(r'(?:جزئیات |شماره )?(اولی|دومی|سومی|[0-9]{1,3})(?: چی)?|تاریخچه|/history|حافظه|آخرین پیام|پیام قبلی',cmd):

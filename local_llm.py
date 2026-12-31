@@ -1,5 +1,5 @@
 """Durable user-scoped local model requests. No direct mutation."""
-import datetime as dt,json,logging,re,secrets,time,urllib.request
+import datetime as dt,json,logging,os,re,secrets,time,urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import assistant,command_core,flow,project_hub,local_memory,ai_chat,ai_tools
@@ -7,6 +7,8 @@ TZ=ZoneInfo("Asia/Tehran")
 FALLBACK="درخواست را با اطمینان تشخیص ندادم. لطفاً دقیق‌تر بنویسید."
 DOWN="دستیار هوشمند فعلاً در دسترس نیست؛ دوباره تلاش کنید."
 PROMPT=Path(__file__).with_name("local_llm_prompt.txt")
+def reply_prefix():
+    return "پاسخ فردوسی:\n" if os.environ.get("SIMBA_LLM_LABEL")=="ferdowsi" else "پاسخ مدل آفلاین (ممکن است نیاز به بررسی داشته باشد):\n"
 def ensure(c):
     c.execute("""CREATE TABLE IF NOT EXISTS simba_local_llm_queue(
       id bigserial PRIMARY KEY, uid bigint NOT NULL, channel text NOT NULL CHECK(channel IN ('web','bale')),
@@ -15,6 +17,8 @@ def ensure(c):
     c.execute("CREATE INDEX IF NOT EXISTS local_llm_pending_idx ON simba_local_llm_queue(state,id)")
     import bale_status
     bale_status.ensure(c)
+    import public_web
+    public_web.ensure(c)
     local_memory.ensure(c)
     ai_tools.ensure(c)
 def enqueue(c,uid,text,side,progress=None):
@@ -171,9 +175,35 @@ def answer(c,uid,text,result,knowledge=None,request_id=None,channel="assistant")
         reply=args['text'].strip()[:1000]
         if re.search(r'ثبت شد|حذف شد|انجام شد|ثبت کردم|حذف کردم|تأیید شد|تایید شد|تغییر دادم|تأیید \d{6}|تایید \d{6}',reply):return FALLBACK
         if re.search(r'سیمبا|سامانه|کاربرگ|پروژه|وظیفه|اسناد|سند|شیت|دیتابیس|کارهای من|یادآوری|کاربر',q):return "من فقط می‌توانم اطلاعات مجاز شما را با ابزارهای سیمبا بررسی کنم. درخواست را دقیق‌تر بیان کنید."
-        return "پاسخ مدل آفلاین (ممکن است نیاز به بررسی داشته باشد):\n"+reply.replace('{{user_name}}',str(user['name'])[:120])
+        if reply==ca.CLARIFY:return reply
+        return reply_prefix()+reply.replace('{{user_name}}',str(user['name'])[:120])
     return FALLBACK
-def deliver(connect,job,result,error=False,knowledge=None):
+def public_synthesize(text,result):
+    import public_web as pw
+    data=pw.synthesis_payload(result,text)
+    if data is None:return pw.render(result)
+    req=urllib.request.Request('http://127.0.0.1:8899/v1/chat/completions',json.dumps(data,ensure_ascii=False).encode(),{'Content-Type':'application/json'})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=100) as r:
+            obj=json.loads(r.read(65536))
+        return pw.finalize_synthesis(result,obj['choices'][0]['message']['content'])
+    except Exception:return pw.render(result)
+def public_result(connect,job,fetch=None,model=None):
+    import public_web as pw
+    text=job['body']
+    plan=pw.plan(text,model_uncertain=True)
+    explicit=pw.explicit_query(text)
+    if not plan:
+        return ('موضوع عمومی پشتیبانی‌شده را بدون نام، شناسه یا اطلاعات سامانه بیان کنید.',{'evidence':[]}) if explicit else None
+    with connect() as c:
+        cfg=pw.settings(c,job['uid'])
+        if not cfg['available'] or not cfg['workspace'] or not cfg['user']:
+            return (pw.render({'status':'disabled_or_limit'}),{'evidence':[]}) if explicit else None
+        result=pw.lookup(c,job['uid'],text,model_uncertain=True,**({'fetch':fetch} if fetch else {}))
+    if model is not None:msg=model(text,result)
+    else:msg=pw.render(result)
+    return msg+(pw.manual_link(text) if explicit else ''),result
+def deliver(connect,job,result,error=False,knowledge=None,public=None):
     import sync
     with connect() as c:
         c.execute("SELECT pg_advisory_xact_lock(735126)")
@@ -189,22 +219,29 @@ def deliver(connect,job,result,error=False,knowledge=None):
             state='failed' if error else 'done'
             try:
                 with c.transaction():
-                    msg=DOWN if error else answer(c,r['uid'],r['body'],result,knowledge,'llm-queue-'+str(r['id']),r['channel'])
-                    if msg:sync.emit(c,r['uid'],msg,'bot',progress=r.get('bale_progress'))
-                    elif r.get('bale_progress'):sync.emit(c,r['uid'],FALLBACK,'bot',progress=r['bale_progress'])
+                    if public is not None:
+                        import public_web as pw
+                        msg,found=public
+                        if found.get('evidence') and not pw.permitted(c,r['uid']):msg=pw.render({'status':'disabled_or_limit'});found={'evidence':[]}
+                        event=sync.emit(c,r['uid'],msg,'bot',progress=r.get('bale_progress'))
+                        if event:pw.record_sources(c,r['uid'],event,found)
+                    else:
+                        msg=DOWN if error else answer(c,r['uid'],r['body'],result,knowledge,'llm-queue-'+str(r['id']),r['channel'])
+                        if msg:sync.emit(c,r['uid'],msg,'bot',progress=r.get('bale_progress'))
+                    if not msg and r.get('bale_progress'):sync.emit(c,r['uid'],FALLBACK,'bot',progress=r['bale_progress'])
                     # Keep own user text, never results from tools, data retrieval,
                     # confirmations or model replies that could contain stale records.
                     # General safe dialogue response can be included only if the
                     # actual server rendered it as the non-grounded local reply.
                     if not error:
-                        safe=msg if msg and msg.startswith('پاسخ مدل آفلاین') else ''
+                        safe=msg if msg and msg.startswith(reply_prefix()) else ''
                         local_memory.remember(c,r['uid'],r['id'],r['created'],r['body'],safe)
             except Exception:
                 logging.warning("local model answer rejected")
                 sync.emit(c,r['uid'],FALLBACK,'bot',progress=r.get('bale_progress'))
                 state='failed'
         c.execute("UPDATE simba_local_llm_queue SET state=%s,finished=%s,body='',lease=NULL WHERE id=%s",(state,int(time.time()),r['id']))
-def run_once(connect,predictor=predict,synthesizer=synthesize):
+def run_once(connect,predictor=predict,synthesizer=synthesize,public_fetch=None,public_model=None):
     job=claim(connect)
     if job is None:return False
     try:
@@ -218,6 +255,13 @@ def run_once(connect,predictor=predict,synthesizer=synthesize):
             decision=ir.rank(job['body'])
             intent_hint=ir.hints(c,job['uid'],job['body'],decision)
             context=ir.relevant_context(context,job['body'],decision)
+        # Public lane runs only after deterministic local handlers in sync.message.
+        # Injected legacy tests never hit the network unless explicitly providing a mock.
+        import public_web as pw
+        if (predictor is predict or public_fetch is not None) and pw.explicit_query(job['body']):
+            public=public_result(connect,job,public_fetch,public_model or (public_synthesize if predictor is predict else None))
+            if public is not None:
+                deliver(connect,job,None,public=public);return True
         if predictor is predict:
             result=predictor(job['body'],context,intent_hint,decision)
         else:
@@ -231,6 +275,10 @@ def run_once(connect,predictor=predict,synthesizer=synthesize):
         fallback=local_memory.infer_search(job['body'])
         if fallback and (not isinstance(result,dict) or result.get('command')=='chat.reply' or result.get('command')=='knowledge.search' and not local_memory.search_args(job['body'],result.get('arguments'))):
             result=dict(command='knowledge.search',arguments=fallback)
+        if (predictor is predict or public_fetch is not None) and pw.uncertain(result) and pw.plan(job['body'],model_uncertain=True) and not det and not fallback:
+            public=public_result(connect,job,public_fetch,public_model or (public_synthesize if predictor is predict else None))
+            if public is not None:
+                deliver(connect,job,None,public=public);return True
         if isinstance(result,dict) and result.get('command')=='knowledge.search':
             query=local_memory.search_args(job['body'],result.get('arguments'))
             if query:
@@ -251,7 +299,10 @@ def worker(connect):
     while True:
         try:
             if time.monotonic()-last_prune>=60:
-                with connect() as c:local_memory.prune(c)
+                with connect() as c:
+                    local_memory.prune(c)
+                    c.execute('DELETE FROM simba_public_web_sources WHERE created<%s',(int(time.time())-30*86400,))
+                    c.execute('DELETE FROM simba_public_web_usage WHERE day<current_date-2')
                 last_prune=time.monotonic()
             if not run_once(connect):time.sleep(1)
         except Exception:

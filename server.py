@@ -325,6 +325,14 @@ class App(BaseHTTPRequestHandler):
             check(any(p['id']==pid and (role!='manager' or p['created_by']==u['id']) for p in sync.project_list(db,u)),403)
             rows=db.execute('SELECT kind,ts,actor,task,detail FROM project_rule_runs WHERE project=%s ORDER BY id DESC LIMIT 30',(pid,)).fetchall()
             return self.send(dict(runs=rows))
+        if path=='/public-web-settings':
+            import public_web as pw
+            try:
+                if self.command=='GET':return self.send(pw.settings(db,u['id']))
+                check(self.command=='POST',405)
+                out=pw.update_settings(db,u['id'],d);db.commit();return self.send(out)
+            except PermissionError:return self.send(None,403)
+            except (TypeError,ValueError,KeyError):return self.send(None,400)
         if path=='/assistant-memory':
             if self.command=='GET':return self.send(bridge.context_settings(db,u['id']))
             check(self.command=='POST' and set(d)=={'depth','seconds','reset'})
