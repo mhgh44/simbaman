@@ -301,13 +301,27 @@
  async function draftCall(s,op,extra={}){const r=await fetch('/doc-draft-action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({doc:s.id,op,...extra})});if(!r.ok)throw Error('پیش‌نویس در دسترس نیست یا عملیات ناموفق بود.');return r.json()}
  async function reviewDrafts(s){
   if(session!==s||!s.editing||!s.ready||s.historyApplying||s.liveApplying||s.manualBusy||s.resolving)return;
-  const dialog=document.createElement('dialog');dialog.className='native-draft-dialog';const top=document.createElement('header'),h=document.createElement('h3'),close=document.createElement('button'),body=document.createElement('main'),note=document.createElement('div');h.textContent='پیش‌نویس‌های شخصی سند';close.textContent='بستن';close.type='button';close.onclick=()=>dialog.close();top.append(h,close);note.className='native-draft-note';note.setAttribute('role','status');dialog.append(top,note,body);document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+  const dialog=document.createElement('dialog');dialog.className='native-draft-dialog';dialog.setAttribute('aria-labelledby','native-draft-heading');
+  const top=document.createElement('header'),h=document.createElement('h3'),close=document.createElement('button'),body=document.createElement('div'),note=document.createElement('div'),opener=document.activeElement;
+  h.id='native-draft-heading';h.textContent='پیش‌نویس‌های شخصی سند';body.className='native-draft-body';close.type='button';close.className='native-draft-icon native-draft-close';close.title='بستن';close.setAttribute('aria-label','بستن');close.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';close.onclick=()=>dialog.close();top.append(h,close);note.className='native-draft-note';note.setAttribute('role','status');note.setAttribute('aria-live','polite');dialog.append(top,note,body);document.body.append(dialog);dialog.addEventListener('close',()=>{dialog.remove();if(opener?.isConnected)requestAnimationFrame(()=>opener.isConnected&&opener.focus({preventScroll:true}))},{once:true});dialog.showModal();
   const element=(tag,txt,cls)=>{const a=document.createElement(tag);if(txt!==undefined)a.textContent=txt;if(cls)a.className=cls;return a};
-  const action=(txt,fn)=>{const b=element('button',txt);b.type='button';b.onclick=async()=>{b.disabled=true;note.textContent='';try{await fn()}catch(er){note.textContent=er?.message||'عملیات ناموفق بود.'}finally{b.disabled=false}};return b};
+  const action=(txt,fn,cls='',glyph='')=>{const b=element('button',txt,cls);b.type='button';if(glyph==='trash'){b.title=txt;b.setAttribute('aria-label',txt);b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 10v7m4-7v7"/></svg>'}b.onclick=async()=>{b.disabled=true;note.textContent='';try{await fn()}catch(er){note.textContent=er?.message||'عملیات ناموفق بود.'}finally{b.disabled=false}};return b};
   const active=()=>session===s&&dialog.open;
-  async function list(){body.replaceChildren(element('p','در حال بارگذاری…'));const r=await liveFetch(s,'/doc-drafts');if(!active())return;body.replaceChildren(action('ذخیرهٔ پیش‌نویس فعلی',async()=>{if(!active())return;clearTimeout(s.timer);await s.saving.catch(()=>{});const data=await collect(s),t=s.title?.value.trim()||'سند بدون عنوان';const held=await draftCall(s,'stash',{rev:s.state.rev,base:s.state.base,title:t,plain:plain(data.blocks),blocks:data.blocks});if(!held.draft_saved)throw Error('ظرفیت پیش‌نویس پر است؛ تغییرات محلی حفظ شده‌اند.');await list()}));if(!r.rows?.length){body.append(element('p','پیش‌نویس ذخیره‌شده‌ای برای این سند ندارید.'));return}for(const d of r.rows){const box=element('section',undefined,'native-draft-item');box.append(element('strong',d.title),element('small',new Date(d.created*1000).toLocaleString('fa-IR')+' · '+Math.ceil(d.bytes/1024).toLocaleString('fa-IR')+' کیلوبایت'),action('مقایسه و بازیابی',()=>view(d.id)),action('حذف پیش‌نویس',async()=>{box.append(element('p','این حذف فقط پیش‌نویس شخصی را حذف می‌کند؛ سند اصلی تغییر نمی‌کند.'),action('تأیید حذف',async()=>{await draftCall(s,'discard',{id:d.id,confirm:true});await list()}))}));body.append(box)}}
+  async function list(){
+   dialog.classList.remove('native-draft-review');body.replaceChildren(element('p','در حال بارگذاری…','native-draft-empty'));const r=await liveFetch(s,'/doc-drafts');if(!active())return;
+   const toolbar=element('div',undefined,'native-draft-toolbar'),count=element('small',Number(r.rows?.length||0).toLocaleString('fa-IR')+' پیش‌نویس');
+   toolbar.append(count,action('ذخیرهٔ پیش‌نویس فعلی',async()=>{if(!active())return;clearTimeout(s.timer);await s.saving.catch(()=>{});const data=await collect(s),t=s.title?.value.trim()||'سند بدون عنوان';const held=await draftCall(s,'stash',{rev:s.state.rev,base:s.state.base,title:t,plain:plain(data.blocks),blocks:data.blocks});if(!held.draft_saved)throw Error('ظرفیت پیش‌نویس پر است؛ تغییرات محلی حفظ شده‌اند.');await list()},'native-draft-primary'));body.replaceChildren(toolbar);
+   if(!r.rows?.length){body.append(element('p','پیش‌نویس ذخیره‌شده‌ای برای این سند ندارید.','native-draft-empty'));return}
+   const rows=element('div',undefined,'native-draft-list');body.append(rows);
+   for(const d of r.rows){
+    const box=element('section',undefined,'native-draft-item'),meta=element('div',undefined,'native-draft-meta'),title=element('strong',d.title||'سند بدون عنوان'),actions=element('div',undefined,'native-draft-actions');
+    title.dir='auto';meta.append(title,element('small',new Date(d.created*1000).toLocaleString('fa-IR')+' · '+Math.ceil(d.bytes/1024).toLocaleString('fa-IR')+' کیلوبایت'));
+    const remove=action('حذف پیش‌نویس',async()=>{const existing=box.querySelector('.native-draft-confirm');if(existing){existing.querySelector('button')?.focus();return}for(const old of rows.querySelectorAll('.native-draft-confirm'))old.remove();const confirm=element('div',undefined,'native-draft-confirm');confirm.setAttribute('role','group');confirm.setAttribute('aria-label','تأیید حذف پیش‌نویس');const message=element('p','فقط این پیش‌نویس حذف می‌شود؛ سند اصلی تغییر نمی‌کند.'),buttons=element('div',undefined,'native-draft-confirm-actions');const cancel=action('انصراف',async()=>{confirm.remove();remove.focus({preventScroll:true})},'native-draft-secondary');const yes=action('تأیید حذف',async()=>{if(!active())return;await draftCall(s,'discard',{id:d.id,confirm:true});await list()},'native-draft-danger');buttons.append(cancel,yes);confirm.append(message,buttons);box.append(confirm);requestAnimationFrame(()=>cancel.focus({preventScroll:true}))},'native-draft-icon native-draft-delete','trash');
+    actions.append(action('مقایسه و بازیابی',()=>view(d.id),'native-draft-secondary'),remove);box.append(meta,actions);rows.append(box)
+   }
+  }
   const blockText=b=>{if(!b)return '— (بلوک موجود نیست)';let x='';try{x=plain([b])}catch{x=String(b.type||'بلوک')}return (b.data?.compat||b.type==='legacyReference'?'[دادهٔ اصلی سازگار محفوظ است]\n':'')+(b.data?.legacyFormat?'[قالب جدول محفوظ است]\n':'')+x.slice(0,2000)+(x.length>2000?'…':'')};
-  async function view(id){const [draft,fresh]=await Promise.all([draftCall(s,'view',{id}),liveFetch(s,'/native-doc')]);if(!active())return;body.replaceChildren(action('بازگشت به فهرست',list));body.append(element('p','نسخهٔ فعلی سمت راست است. پیش‌نویس فقط برای بلوک‌های انتخابی اعمال می‌شود؛ ذخیره جداگانه لازم است. بلوک افزوده‌شده در انتهای سند قرار می‌گیرد.'));
+  async function view(id){const [draft,fresh]=await Promise.all([draftCall(s,'view',{id}),liveFetch(s,'/native-doc')]);if(!active())return;dialog.classList.add('native-draft-review');body.replaceChildren(action('بازگشت به فهرست',list,'native-draft-back'));body.append(element('p','نسخهٔ فعلی سمت راست است. پیش‌نویس فقط برای بلوک‌های انتخابی اعمال می‌شود؛ ذخیره جداگانه لازم است. بلوک افزوده‌شده در انتهای سند قرار می‌گیرد.'));
    if(fresh.source!=='native'||fresh.conflict||!Array.isArray(fresh.blocks)||!Array.isArray(draft.blocks)){body.append(element('p','ابتدا تعارض نسخهٔ اصلی یا انتقال سند قدیمی را برطرف کنید. پیش‌نویس همچنان محفوظ است.'),element('pre',draft.plain.slice(0,20000)));return}
    const good=bs=>bs.every(b=>typeof b.id==='string'&&b.id)&&new Set(bs.map(b=>b.id)).size===bs.length;
    if(!good(fresh.blocks)||!good(draft.blocks)){body.append(element('p','شناسهٔ یکی از بلوک‌ها پایدار نیست؛ جایگزینی خودکار مجاز نیست.'),element('pre',draft.plain.slice(0,20000)));return}
@@ -321,8 +335,8 @@
     const merged=[];for(const b of fresh.blocks){const select=picks.get(b.id);if(select?.value==='draft'){if(dm.has(b.id))merged.push(clone(dm.get(b.id)))}else merged.push(clone(b))}
     for(const b of draft.blocks)if(!cm.has(b.id)&&picks.get(b.id)?.value==='draft')merged.push(clone(b));
     const selectedTitle=titlePick.value==='draft'?draft.title:fresh.title;
-    s.mergeConflict=false;s.saveBlocked=false;s.pendingConflict=false;s.dirty=true;s.state=now;s.retryOnReconnect=false;dialog.close();await startEditor(s,merged);if(session!==s)return;clearTimeout(s.timer);s.fingerprint=JSON.stringify(now.blocks);if(s.title)s.title.value=selectedTitle;s.dirty=true;historyButtons(s);status(s,'انتخاب‌ها به ویرایشگر منتقل شدند؛ هنوز ذخیره نشده‌اند. برای ثبت، ذخیره را بزنید.')
-   }))
+    s.mergeConflict=false;s.saveBlocked=false;s.pendingConflict=false;s.recoveryPending=true;s.dirty=true;s.state=now;s.retryOnReconnect=false;dialog.close();await startEditor(s,merged);if(session!==s)return;clearTimeout(s.timer);s.fingerprint=JSON.stringify(now.blocks);if(s.title)s.title.value=selectedTitle;s.dirty=true;historyButtons(s);status(s,'انتخاب‌ها به ویرایشگر منتقل شدند؛ هنوز ذخیره نشده‌اند. برای ثبت، ذخیره را بزنید.')
+   },'native-draft-primary'))
   }
   try{await list()}catch(e){note.textContent=e.message}
  }
@@ -338,7 +352,7 @@ s.historySave=button('ذخیره','Control+S',()=>manualSave(s));s.historySave.c
  }
  async function manualSave(s){
   if(session!==s||!s.ready||!s.editing||s.liveApplying||s.historyBusy||s.manualBusy||s.mergeConflict||s.saveBlocked||s.pendingConflict||s.resolving)return;
-  s.manualBusy=true;historyButtons(s);try{clearTimeout(s.timer);await captureHistory(s);s.removalRetry=true;const ok=await save(s);if(ok&&!s.dirty)status(s,'✓ سند ذخیره شد')}finally{s.manualBusy=false;historyButtons(s)}
+  s.manualBusy=true;historyButtons(s);try{clearTimeout(s.timer);await captureHistory(s);s.removalRetry=true;const ok=await save(s,true);if(ok&&!s.dirty)status(s,'✓ سند ذخیره شد')}finally{s.manualBusy=false;historyButtons(s)}
  }
  async function travelHistory(s,direction){
   if(session!==s||!s.ready||!s.editing||s.liveApplying||s.historyBusy||s.manualBusy||s.pendingConflict||s.mergeConflict||s.resolving)return;
@@ -384,18 +398,17 @@ s.historySave=button('ذخیره','Control+S',()=>manualSave(s));s.historySave.c
   s.pendingConflict=false;s.ready=false;
   s.host.replaceChildren();s.historyTools=null;if(s.editing)mountHistoryTools(s);const surface=document.createElement('div');surface.className='native-editor-surface';surface.dir='rtl';
   if(s.onRelationBlock){
-   const bar=document.createElement('div');bar.className='native-relation-tools';bar.hidden=true;
-   const b=document.createElement('button');b.type='button';b.className='rl-mount';b.textContent='ارتباطات بلوک انتخابی';
+   const b=document.createElement('button');b.type='button';b.className='native-block-relation';b.title='ارتباطات این بلوک';b.setAttribute('aria-label','ارتباطات این بلوک');b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 10a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>';
    let chosen='';const valid=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x),ctrl=new AbortController(),opt={signal:ctrl.signal};
-   s.relationCleanup=()=>ctrl.abort();
-   const choose=id=>{chosen=valid(id)?id:'';bar.hidden=!chosen};
+   const eligible=id=>{if(!valid(id)||s.state.source!=='native'||!Array.isArray(s.state.blocks))return false;const block=s.state.blocks.find(x=>x.id===id);return !!block&&(block.type!=='paragraph'||!!text(block.data?.text).trim())};
+   const refresh=()=>{const holder=eligible(chosen)?surface.querySelector('.ce-block[data-id="'+CSS.escape(chosen)+'"]'):null;if(holder){if(b.parentElement!==holder)holder.append(b)}else b.remove()};
+   const choose=id=>{chosen=valid(id)?id:'';refresh()};
+   s.relationRefresh=refresh;s.relationCleanup=()=>{ctrl.abort();b.remove();s.relationRefresh=null};
    const fromTarget=e=>{const block=e.target?.closest?.('.ce-block[data-id]');choose(block&&surface.contains(block)?block.dataset.id:'')};
-   surface.addEventListener('pointerdown',fromTarget,opt);
-   surface.addEventListener('focusin',fromTarget,opt);
-   surface.addEventListener('keyup',()=>{const anchor=selectionAnchor(s.id);if(valid(anchor?.block))choose(anchor.block)},opt);
-   document.addEventListener('pointerdown',e=>{if(!surface.contains(e.target)&&!bar.contains(e.target))choose('')},{capture:true,signal:ctrl.signal});
-   b.onclick=()=>{const anchor=selectionAnchor(s.id),id=valid(anchor?.block)?anchor.block:chosen;if(!valid(id))return;s.onRelationBlock({kind:'block',scope:String(s.id),id:String(id)})};
-   bar.append(b);s.host.append(bar);
+   surface.addEventListener('pointerdown',fromTarget,opt);surface.addEventListener('focusin',fromTarget,opt);
+   surface.addEventListener('keyup',e=>{if(e.target===b)return;const anchor=selectionAnchor(s.id);if(valid(anchor?.block))choose(anchor.block)},opt);
+   document.addEventListener('pointerdown',e=>{if(!surface.contains(e.target))choose('')},{capture:true,signal:ctrl.signal});
+   b.onclick=e=>{e.stopPropagation();const id=b.closest('.ce-block[data-id]')?.dataset.id;if(!eligible(id)||id!==chosen)return;s.onRelationBlock({kind:'block',scope:String(s.id),id:String(id)})};
   }
   s.host.append(surface);
   s.editor=new window.EditorJS({holder:surface,readOnly:!s.editing,autofocus:false,minHeight:140,placeholder:'بنویسید یا با / نوع بلوک را انتخاب کنید…',tools:config(s),i18n,data:{blocks:initial.map(clean)},onChange:s.change});
@@ -478,7 +491,7 @@ s.historySave=button('ذخیره','Control+S',()=>manualSave(s));s.historySave.c
  }
  function mount(host,opt){if(!host)return;if(session?.host===host)return;if(session){if(session.editing&&session.dirty)return;discard(session)}
   const s={host,id:opt.id,editing:opt.editing,onSaved:opt.onSaved,onRelationBlock:opt.onRelationBlock,onEditBlock:opt.onEditBlock,title:host.parentElement.querySelector('#native-doc-title'),dirty:false,ready:false,saving:Promise.resolve(),timer:0,pendingConflict:false,resolving:false,history:[],historyIndex:-1,historyBytes:0,historyTimer:0,historyQueue:Promise.resolve(),historyPending:false,historyLimited:false,historyBusy:false,historyApplying:false,manualBusy:false};session=s;
-  s.change=()=>{if(!s.ready||!s.editing||s.liveApplying||s.pendingConflict||s.resolving||s.mergeConflict||s.historyApplying)return;s.liveEpoch=(s.liveEpoch||0)+1;s.dirty=true;s.historyPending=true;historyButtons(s);clearTimeout(s.historyTimer);s.historyTimer=setTimeout(()=>captureHistory(s),250);if(s.saveBlocked){status(s,'دسترسی ذخیره برقرار نیست؛ تغییرات محلی محفوظ‌اند.',true);return}status(s,'تغییرات ذخیره نشده…');clearTimeout(s.timer);s.timer=setTimeout(()=>save(s),900)};
+  s.change=()=>{if(!s.ready||!s.editing||s.liveApplying||s.pendingConflict||s.resolving||s.mergeConflict||s.historyApplying)return;s.liveEpoch=(s.liveEpoch||0)+1;s.dirty=true;s.historyPending=true;historyButtons(s);clearTimeout(s.historyTimer);s.historyTimer=setTimeout(()=>captureHistory(s),250);if(s.saveBlocked){status(s,'دسترسی ذخیره برقرار نیست؛ تغییرات محلی محفوظ‌اند.',true);return}if(s.recoveryPending){clearTimeout(s.timer);status(s,'انتخاب‌های بازیابی هنوز محلی‌اند؛ برای ثبت، ذخیره را بزنید.');return}status(s,'تغییرات ذخیره نشده…');clearTimeout(s.timer);s.timer=setTimeout(()=>save(s),900)};
   s.liveInput=()=>{if(session===s&&s.ready&&s.editing&&!s.liveApplying){s.liveEpoch=(s.liveEpoch||0)+1;s.dirty=true}};
   s.liveComposeStart=()=>{s.composing=true;s.liveInput()};s.liveComposeEnd=()=>{s.composing=false;s.liveInput()};
   host.addEventListener('beforeinput',s.liveInput,true);host.addEventListener('input',s.liveInput,true);host.addEventListener('change',s.liveInput,true);
@@ -512,10 +525,10 @@ s.historySave=button('ذخیره','Control+S',()=>manualSave(s));s.historySave.c
   }
   s.removalApproved=key;s.removalRejected=null;return true
  }
- function save(s){clearTimeout(s.timer);if(s.pendingConflict||s.resolving||s.mergeConflict||s.saveBlocked||s.historyApplying||s.liveApplying)return Promise.resolve(false);if(!s.editing||!s.ready)return Promise.resolve(!s.dirty);
-  const job=async()=>{if(s.mergeConflict||s.saveBlocked)return false;try{
+ function save(s,explicit=false){clearTimeout(s.timer);if(s.recoveryPending&&!explicit)return Promise.resolve(false);if(s.pendingConflict||s.resolving||s.mergeConflict||s.saveBlocked||s.historyApplying||s.liveApplying)return Promise.resolve(false);if(!s.editing||!s.ready)return Promise.resolve(!s.dirty);
+  const job=async()=>{if(s.mergeConflict||s.saveBlocked||s.recoveryPending&&!explicit)return false;try{
    const data=await collect(s),title=snapshotTitle(s),sent=JSON.stringify(data.blocks);recordHistory(s,data.blocks,title);
-   if(sent===s.fingerprint&&title===s.state.title){s.dirty=false;s.removalApproved=null;s.removalRejected=null;s.removalRetry=false;status(s,'ذخیره شده');return true}
+   if(sent===s.fingerprint&&title===s.state.title){if(explicit)s.recoveryPending=false;s.dirty=false;s.removalApproved=null;s.removalRejected=null;s.removalRetry=false;status(s,'ذخیره شده');return true}
    const removed=removedSavedBlocks(s,data.blocks),removalKey=String(s.state.rev)+':'+removed.join(',');
    if(!await reviewBlockRemoval(s,removed,removalKey)){s.dirty=true;historyButtons(s);return false}
    if(session!==s||!s.editing)return false
@@ -533,11 +546,11 @@ s.historySave=button('ذخیره','Control+S',()=>manualSave(s));s.historySave.c
     if(!Array.isArray(result.blocks)||typeof result.title!=='string'){s.mergeConflict=true;s.dirty=true;throw Error('پاسخ ادغام ناقص است؛ پیش‌نویس حفظ شد، صفحه را تازه کنید.')}
     Object.assign(s.state,result,{title:result.title,body:String(result.plain||'').slice(0,50000),blocks:result.blocks});s.dirty=false;await startEditor(s,result.blocks);status(s,'✓ تغییرات مستقل ادغام و ذخیره شدند');
    }else{Object.assign(s.state,result,{title,body:content.slice(0,50000),blocks:data.blocks});s.fingerprint=sent;s.dirty=!unchanged;status(s,s.dirty?'تغییرات جدید در انتظار ذخیره…':'✓ ذخیره شد');if(s.dirty){clearTimeout(s.timer);s.timer=setTimeout(()=>save(s),900)}}
-   try{await s.onSaved?.()}catch{}return true
+   if(explicit)s.recoveryPending=false;s.relationRefresh?.();try{await s.onSaved?.()}catch{}return true
   }catch(e){s.dirty=true;s.retryOnReconnect=!s.mergeConflict&&!s.saveBlocked&&(!navigator.onLine||e?.name==='TypeError');historyButtons(s);status(s,!navigator.onLine&&!s.mergeConflict&&!s.saveBlocked?'آفلاین هستید؛ تغییرات محلی محفوظ‌اند. بعد از اتصال دوباره برای ذخیره تلاش می‌شود.':e.message,true);return false}};
   s.saveQueued=(s.saveQueued||0)+1;s.saving=s.saving.catch(()=>{}).then(job).finally(()=>{s.saveQueued--;if(!s.saveQueued&&!s.dirty)scheduleLive(s,0)});return s.saving
  }
- async function finish(){const s=session;if(!s||!s.editing)return true;await s.loading;if(s.resolving||s.historyBusy||s.historyApplying||s.manualBusy||s.liveApplying)return false;if(s.pendingConflict){discard(s);return true}const ok=await save(s);if(!ok||s.dirty)return false;discard(s);return true}
+ async function finish(){const s=session;if(!s||!s.editing)return true;await s.loading;if(s.recoveryPending){status(s,'انتخاب‌های بازیابی هنوز ذخیره نشده‌اند؛ ابتدا ذخیره را بزنید.',true);return false}if(s.resolving||s.historyBusy||s.historyApplying||s.manualBusy||s.liveApplying)return false;if(s.pendingConflict){discard(s);return true}const ok=await save(s);if(!ok||s.dirty)return false;discard(s);return true}
  function detach(){if(session&&!session.editing)discard(session)}
  window.addEventListener('online',()=>{const s=session;if(!s?.editing||!s.ready||!s.dirty||!s.retryOnReconnect||s.pendingConflict||s.resolving||s.mergeConflict||s.saveBlocked||s.historyBusy||s.historyApplying||s.manualBusy)return;clearTimeout(s.timer);status(s,'اتصال برقرار شد؛ تلاش مجدد برای ذخیره…');s.timer=setTimeout(()=>save(s),300)});
  window.addEventListener('offline',()=>{const s=session;if(s?.editing&&s.dirty&&!s.mergeConflict&&!s.saveBlocked){s.retryOnReconnect=true;status(s,'آفلاین هستید؛ تغییرات محلی محفوظ‌اند.',true)}});

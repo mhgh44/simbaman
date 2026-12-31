@@ -85,6 +85,35 @@ def metadata(c,u):
     # Only relevant whitelisted metadata returned, not custom defaults or restricted values.
     f=[{k:v for k,v in x.items() if k!='settings'} for x in fields.values()]
     return dict(projects=[{'id':k,'title':v['title']} for k,v in projects.items()],people=people,custom=f,statuses=statuses,guest=a['role']=='guest')
+def base_config(a,b,projects,people,strict_owner=True):
+    """Stable-ID OR groups; legacy scalar filters remain valid for older presets."""
+    if not isinstance(b,dict):raise ValueError('invalid base')
+    p=b.get('project','');scope=b.get('scope','all');owner=clean_string(b.get('owner',''),200);q=clean_string(b.get('q',''),500)
+    if not isinstance(p,str) or (p not in ('','-') and p not in projects) or a['role']=='guest' and p:raise PermissionError('project unavailable')
+    if scope not in ('all','mine','late'):date(scope)
+    if strict_owner and owner and owner not in {x['name'] for x in people}:raise PermissionError('owner unavailable')
+    out=dict(project=p,scope=scope,owner=owner,q=q)
+    def group(key,allowed):
+        v=b[key]
+        if not isinstance(v,list) or len(v)>1000 or any(not isinstance(x,str) or not x or len(x)>64 for x in v):raise ValueError('invalid filter group')
+        if any(x not in allowed for x in v):raise PermissionError('filter option unavailable')
+        return sorted(set(v))
+    if 'projects' in b:
+        ps=group('projects',set(projects)|{'-'})
+        if a['role']=='guest' and ps:raise PermissionError('project unavailable')
+        if p and p not in ps:raise ValueError('conflicting project filters')
+        out['projects']=ps
+    if 'members' in b:
+        ms=group('members',{str(x['id']) for x in people}|{'-'})
+        out['members']=ms
+        if ms and owner:raise ValueError('conflicting member filters')
+    if 'mine' in b:
+        if type(b['mine']) is not bool:raise ValueError('invalid scope')
+        out['mine']=b['mine']
+    due=due_filter(b.get('due'))
+    if due is not None:out['due']=due
+    return out
+
 def config(c,a,raw,meta=None):
     if not isinstance(raw,dict):raise ValueError('invalid filter')
     projects,people,fields,wf,statuses=meta or metainfo(c,a)
@@ -159,16 +188,7 @@ def config(c,a,raw,meta=None):
     sort=raw.get('sort','due');direction=raw.get('direction','asc')
     if sort not in ('due','created','completed','start','end','priority','semantic','title','position','owner_name','project_name') or (a['role']=='guest' and sort in ('created','start','end')) or direction not in ('asc','desc'):raise ValueError('invalid sort')
     result=dict(filter=expr,sort=sort,direction=direction)
-    if 'base' in raw:
-        b=raw['base']
-        if not isinstance(b,dict):raise ValueError('invalid base')
-        p=b.get('project','');scope=b.get('scope','all');owner=clean_string(b.get('owner',''),200);q=clean_string(b.get('q',''),500)
-        if p not in ('','-') and p not in projects or a['role']=='guest' and p:raise PermissionError('project unavailable')
-        if scope not in ('all','mine','late'):date(scope)
-        if owner and owner not in {x['name'] for x in people}:raise PermissionError('owner unavailable')
-        result['base']=dict(project=p,scope=scope,owner=owner,q=q)
-        due=due_filter(b.get('due'))
-        if due is not None:result['base']['due']=due
+    if 'base' in raw:result['base']=base_config(a,raw['base'],projects,people)
     if 'view' in raw:
         if raw['view'] not in ('board','list','table','calendar','timeline','gantt'):raise ValueError('invalid view')
         result['view']=raw['view']
@@ -219,7 +239,9 @@ def query(c,u,raw,clock=None):
     a=active(c,u);meta=metainfo(c,a);projects,people,fields,workflows,statuses=meta
     conf=config(c,a,raw,meta);base=raw.get('base',{})
     if not isinstance(base,dict):raise ValueError('invalid base filter')
-    project=base.get('project','');scope=base.get('scope','all');owner=clean_string(base.get('owner',''),200);search=norm(clean_string(base.get('q',''),500))
+    b=base_config(a,base,projects,people,False);project=b['project'];scope=b['scope'];owner=b['owner'];search=norm(b['q'])
+    project_set={'' if x=='-' else x for x in b.get('projects',([project] if project else []))}
+    member_set=set(b.get('members',[]));mine=bool(b.get('mine',False) or scope=='mine')
     allowed=core.allowed_projects(c,a) if a['role']=='guest' else set(projects)|{''}
     if project and project!='-' and project not in allowed:raise PermissionError('project unavailable')
     if a['role']=='guest' and project:raise PermissionError('project unavailable')
@@ -275,7 +297,9 @@ def query(c,u,raw,clock=None):
         return str(uid) if member_cache[k] else None
     for r,parent in visible:
         t=r['payload'];pid=core._project(t);sem=t['state'];uid=t.get('uid');due=day(t.get('due'))
-        if project and pid!=('' if project=='-' else project):continue
+        if project_set and pid not in project_set:continue
+        if member_set and ('-' if uid is None else str(uid)) not in member_set:continue
+        if mine and uid!=a['id']:continue
         if scope=='mine' and uid!=a['id'] or scope=='late' and not (sem!=2 and due and due<today) or scope not in ('all','mine','late') and t.get('due')!=scope:continue
         if not due_matches(due_spec,due,sem,today):continue
         name=options.get(str(uid),t.get('owner',''))

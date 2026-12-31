@@ -24,3 +24,63 @@
 .native-draft-compare select{grid-column:1/-1;min-width:0}.native-draft-dialog pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;margin:6px 0;font:inherit;background:#f0f5f2;color:#253b34;padding:8px;border-radius:7px}
 .native-draft-open{font-weight:600}
 @media(max-width:600px){.native-draft-dialog{padding:10px;max-height:86vh}.native-draft-compare{grid-template-columns:minmax(0,1fr)}.native-draft-item{align-items:flex-start}}
+
+/* V116 — personal draft dialog only: compact list with explicit safe actions. */
+dialog.native-draft-dialog{width:min(560px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 40px);padding:0;border:1px solid var(--line,#d6e0da);border-radius:16px;background:var(--paper,#fff);color:var(--ink,#24372f);overflow:hidden}
+dialog.native-draft-dialog[open]{display:flex;flex-direction:column}
+dialog.native-draft-dialog.native-draft-review{width:min(760px,calc(100vw - 32px))}
+.native-draft-dialog>header{flex:none;padding:14px 18px;border-bottom:1px solid var(--line,#d6e0da);gap:10px}
+.native-draft-dialog>header h3{margin:0;font-size:1.04rem;line-height:1.5;font-weight:700}
+.native-draft-dialog .native-draft-body{display:flex;flex-direction:column;gap:12px;padding:14px 18px 18px;min-height:0;overflow:auto;overscroll-behavior:contain}
+.native-draft-dialog .native-draft-note{flex:none;margin:0;padding:9px 18px;color:var(--danger,#a52c50);font-size:.82rem;background:var(--tint,#f7f2f4)}
+.native-draft-dialog .native-draft-note:empty{display:none}
+.native-draft-dialog button,.native-draft-dialog select{margin:0;border:1px solid var(--line,#d6e0da);border-radius:8px;min-height:36px;padding:6px 10px;font-size:.81rem;background:var(--paper,#fff);color:var(--ink,#24372f);line-height:1.5}
+.native-draft-dialog button:focus-visible,.native-draft-dialog select:focus-visible{outline:2px solid var(--accent,#9c2c59);outline-offset:2px;box-shadow:none}
+.native-draft-dialog button:hover:not(:disabled){background:var(--tint,#f5f2f4)}
+.native-draft-dialog button:disabled{opacity:.55;cursor:not-allowed}
+.native-draft-dialog .native-draft-icon{display:inline-grid;place-items:center;min-height:34px;width:34px;min-width:34px;height:34px;padding:5px;border:0;background:transparent;flex:none}
+.native-draft-dialog .native-draft-icon svg{width:18px;height:18px;stroke:currentColor;fill:none}
+.native-draft-dialog .native-draft-close{color:var(--sub,#65736a)}
+.native-draft-dialog .native-draft-delete{color:var(--danger,#a52c50)}
+.native-draft-dialog .native-draft-primary{background:var(--accent,#9c2c59);border-color:var(--accent,#9c2c59);color:#fff;font-weight:650}
+.native-draft-dialog .native-draft-primary:hover:not(:disabled){filter:brightness(.93);background:var(--accent,#9c2c59)}
+.native-draft-dialog .native-draft-secondary{background:transparent}
+.native-draft-dialog .native-draft-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.native-draft-dialog .native-draft-toolbar small,.native-draft-dialog .native-draft-meta small{color:var(--sub,#65736a);font-size:.75rem}
+.native-draft-dialog .native-draft-list{display:flex;flex-direction:column;gap:0;min-width:0}
+.native-draft-dialog .native-draft-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line,#d6e0da);min-width:0}
+.native-draft-dialog .native-draft-item:last-child{border-bottom:0}
+.native-draft-dialog .native-draft-meta{display:grid;gap:4px;min-width:0}
+.native-draft-dialog .native-draft-meta strong{font-size:.9rem;min-width:0;overflow-wrap:anywhere;line-height:1.55;text-align:start}
+.native-draft-dialog .native-draft-actions{display:flex;align-items:center;gap:5px;flex:none}
+.native-draft-dialog .native-draft-confirm{grid-column:1/-1;display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;border:1px solid color-mix(in srgb,var(--danger,#a52c50) 24%,var(--line,#d6e0da));background:color-mix(in srgb,var(--danger,#a52c50) 5%,var(--paper,#fff));border-radius:9px;padding:9px 10px;min-width:0}
+.native-draft-dialog .native-draft-confirm p{font-size:.78rem;margin:0;flex:1 1 190px;line-height:1.7;color:var(--ink,#24372f)}
+.native-draft-dialog .native-draft-confirm-actions{display:flex;gap:5px;align-items:center;flex:none}
+.native-draft-dialog .native-draft-danger{background:var(--danger,#a52c50);color:white;border-color:var(--danger,#a52c50);font-weight:650}
+.native-draft-dialog .native-draft-danger:hover:not(:disabled){background:var(--danger,#a52c50);filter:brightness(.94)}
+.native-draft-dialog .native-draft-empty{margin:2px 0;padding:18px 10px;text-align:center;font-size:.83rem;color:var(--sub,#65736a)}
+.native-draft-dialog .native-draft-back{align-self:flex-start;border:0;background:transparent;color:var(--accent,#9c2c59)}
+.native-draft-dialog .native-draft-body>p{margin:0;line-height:1.8;font-size:.83rem}
+.native-draft-dialog .native-draft-body>label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:.82rem}
+.native-draft-dialog .native-draft-body>label select{flex:1;min-width:0;max-width:100%}
+.native-draft-dialog .native-draft-compare{margin:0;padding:10px;gap:8px;border-color:var(--line,#d6e0da);min-width:0}
+.native-draft-dialog .native-draft-compare>div{min-width:0}
+.native-draft-dialog .native-draft-compare pre{background:var(--tint,#f2f6f3);color:var(--ink,#24372f);font-size:.8rem;margin:6px 0;max-height:155px}
+@media(max-width:600px){
+ dialog.native-draft-dialog,dialog.native-draft-dialog.native-draft-review{width:calc(100vw - 24px);max-width:calc(100vw - 24px)}
+ .native-draft-dialog>header{padding:10px 12px}
+ .native-draft-dialog .native-draft-body{padding:12px}
+ .native-draft-dialog .native-draft-icon{width:40px;height:40px;min-width:40px;min-height:40px}
+ .native-draft-dialog .native-draft-item{grid-template-columns:minmax(0,1fr);gap:8px}
+ .native-draft-dialog .native-draft-actions{justify-content:flex-end}
+ .native-draft-dialog .native-draft-confirm-actions{margin-inline-start:auto}
+ .native-draft-dialog .native-draft-compare{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Contextual block relationship action; never reserves a full-width editor row. */
+.native-editor-surface .ce-block{position:relative}
+.native-editor-surface .native-block-relation{position:absolute;inset-inline-start:-57px;inset-block-start:3px;z-index:2;display:grid;place-items:center;min-height:28px;height:28px;min-width:26px;width:26px;padding:3px;border:0;border-radius:6px;color:var(--sub,#65736a);background:var(--paper,#fff);box-shadow:none}
+.native-editor-surface .native-block-relation svg{width:17px;height:17px;stroke:currentColor;fill:none}
+.native-editor-surface .native-block-relation:hover,.native-editor-surface .native-block-relation:focus-visible{color:var(--accent,#9c2c59);background:var(--tint,#f6f1f3)}
+.native-editor-surface .native-block-relation:focus-visible{outline:2px solid var(--accent,#9c2c59);outline-offset:1px}
+@media(max-width:760px){.native-editor-surface .native-block-relation{inset-inline-start:-31px;min-width:30px;width:30px;min-height:34px;height:34px}}
