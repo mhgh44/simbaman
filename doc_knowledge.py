@@ -187,11 +187,12 @@ def search_docs(db,u,q,project=None):
     # Full content index is trusted only when its saved prefix matches canonical body.
     candidates=db.execute("""SELECT e.id,e.title,coalesce(e.payload->>'project','') AS project,coalesce(e.payload->>'body','') AS body,
 CASE WHEN ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
-AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE coalesce(e.payload->>'body','') END AS searchable,
+AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE coalesce(e.payload->>'body','') END AS searchable,c.code AS display_code,
 (n.rev=s.rev AND s.source='native' AND left(s.content,50000)=coalesce(e.payload->>'body','')) AS verified_native
 FROM entities e LEFT JOIN document_search s ON s.doc=e.id LEFT JOIN native_doc_blocks n ON n.doc=e.id LEFT JOIN editor_documents l ON l.doc=e.id
-WHERE e.kind='docs' AND coalesce(e.payload->>'project','')=ANY(%s) AND (%s OR e.id=ANY(%s)) AND strpos(lower(translate(CASE WHEN ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
-AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE coalesce(e.payload->>'body','') END,'يك‌۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','یک 01234567890123456789')),%s)>0 ORDER BY e.position LIMIT 60""",(list(allowed),not protected,visible,q))
+LEFT JOIN simba_entity_code c ON c.kind='docs' AND c.entity_id=e.id AND c.prefix=simba_code_prefix(e.payload->>'project')
+WHERE e.kind='docs' AND coalesce(e.payload->>'project','')=ANY(%s) AND (%s OR e.id=ANY(%s)) AND (strpos(lower(translate(CASE WHEN ((n.rev=s.rev AND s.source='native') OR (n.doc IS NULL AND l.rev=s.rev AND s.source='legacy'))
+AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE coalesce(e.payload->>'body','') END,'يك‌۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','یک 01234567890123456789')),%s)>0 OR strpos(lower(coalesce(c.code,'')),%s)>0) ORDER BY (lower(coalesce(c.code,''))=%s) DESC,e.position LIMIT 60""",(list(allowed),not protected,visible,q,q,q))
     results=[]
     def snippet(t):
         norm=normalize(t);i=norm.find(q)
@@ -199,17 +200,21 @@ AND left(s.content,50000)=coalesce(e.payload->>'body','') THEN s.content ELSE co
         return norm[max(0,i-75):i+len(q)+110]
     for r in candidates:
         if not doc_tree.is_active(db,r['id']):continue
+        if q in (r['display_code'] or '').casefold():
+            results.append(dict(doc=r['id'],title=r['title'],block=None,snippet=r['display_code'],displayCode=r['display_code'],project=r['project'],href='/#document='+r['id']))
+            if len(results)>=60:break
+            continue
         matched=False
         if r['verified_native']:
             for block in native_blocks(db,r['id']) or []:
                 content=block_text(block)
                 if q in normalize(content):
                     bid=block.get('id');valid=isinstance(bid,str) and TOKEN.fullmatch(bid)
-                    results.append(dict(doc=r['id'],title=r['title'],block=bid if valid else None,snippet=snippet(content),project=r['project'],href='/#document='+r['id']+('&block='+bid if valid else '')))
+                    results.append(dict(doc=r['id'],title=r['title'],block=bid if valid else None,snippet=snippet(content),displayCode=r['display_code'],project=r['project'],href='/#document='+r['id']+('&block='+bid if valid else '')))
                     matched=True
                     if len(results)>=60:break
         if not matched:
-            results.append(dict(doc=r['id'],title=r['title'],block=None,snippet=snippet(r['searchable']),project=r['project'],href='/#document='+r['id']))
+            results.append(dict(doc=r['id'],title=r['title'],block=None,snippet=snippet(r['searchable']),displayCode=r['display_code'],project=r['project'],href='/#document='+r['id']))
         if len(results)>=60:break
     return {'results':results,'truncated':len(results)>=60}
 def _asset_sizes(obj):

@@ -9,7 +9,7 @@ import native_docs
 import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports,doc_drafts
 import correlation_lab
 import team_ai
-import workbook
+import workbook,object_codes
 import project_hub,calendar_module
 import task_runtime,task_routes,task_core,task_planning,task_filter
 import relation_engine,relation_routes,relation_lifecycle
@@ -67,6 +67,7 @@ with connect() as db:
     db.execute('CREATE TABLE IF NOT EXISTS simba_doc_imports(doc text NOT NULL,project text NOT NULL,version_id bigint,digest text NOT NULL,envelope jsonb NOT NULL,actor bigint NOT NULL,ts bigint NOT NULL,PRIMARY KEY(doc,digest))')
     workbook.optimize_projection(db)
     workbook.optimize_cell_patch(db)
+    object_codes.ensure(db)
 def sha(t):return hashlib.sha256(t.encode()).hexdigest()
 def derive(p,s):return hashlib.pbkdf2_hmac('sha256',p.encode(),s,600000)
 from arc.validation import Bad,check,validstr,checkstate,with_keys
@@ -644,7 +645,8 @@ class App(BaseHTTPRequestHandler):
             me['available_fonts']=available_fonts()
             profile_avatar.add_versions(db,me,people)
             if not compact_mode:versions={r['id']:r['version'] for r in db.execute("SELECT id,version FROM arc.objects WHERE kind='tasks' AND scope='' AND id=ANY(%s)",([t['id'] for t in obj['tasks']],))}
-            return self.send(dict(me=me,people=people,rev=rev,value=obj,taskVersions=[versions[t['id']] for t in obj['tasks']],projects=[] if role=='guest' else projects))
+            project_codes,entity_codes=object_codes.state_maps(db,projects,obj)
+            return self.send(dict(me=me,people=people,rev=rev,value=obj,taskVersions=[versions[t['id']] for t in obj['tasks']],projects=[] if role=='guest' else projects,projectCodes=project_codes,entityCodes=entity_codes))
         if self.command=='PUT' and path=='/state':
             check(role in ('owner','admin','manager','member'),403)
             rev,old=db.execute('SELECT rev,body FROM arc_workspace WHERE id=1 FOR UPDATE').fetchone().values()

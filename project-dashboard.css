@@ -88,3 +88,8 @@
 #view .project117-detail-counts .project117-count-label{flex-basis:auto;min-width:110px}
 #view .project-tile-status .project-pct small{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:620px){#view .mvp-project-node .project117-count-marker{padding:2px 6px}#view .mvp-project-node .project117-count-marker b{font-size:.94rem}#view .mvp-project-node>small.project117-node-stat,#view .mvp-project-node>small.project117-node-mine{font-size:.68rem}#view .project117-detail-counts .project117-count-label{flex-basis:100%;min-width:0}}
+
+/* Stable, server-assigned identifiers, separate from editable titles. */
+.entity-code-chip{display:inline-flex;align-items:center;vertical-align:middle;white-space:nowrap;unicode-bidi:isolate;direction:ltr;max-inline-size:100%;font:600 .72rem/1.25 ui-monospace,Consolas,monospace;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:2px 6px;letter-spacing:0;margin-inline-start:.25em}
+.dk-tree-item .entity-code-chip{display:table;margin:.2rem 0 0;font-size:.66rem}
+.mvp-project-node .entity-code-chip{font-size:.64rem;padding:1px 3px}
