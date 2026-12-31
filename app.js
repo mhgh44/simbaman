@@ -789,7 +789,7 @@ async function dkAfterMutation({close=false,finish=false}={}){
 }
 function dkNodeMenu(id){
  const n=dkNode(id);if(!n)return
- const active=dkActive(n),items=`<div class="dk-menu">${btn('dkfavorite:'+id,n.favorite?'برداشتن پین':'پین کردن','','line-btn')}${active&&n.editable?btn('dkrename:'+id,'تغییر نام','pencil','line-btn')+btn('dkmove:'+id,'انتقال به پوشه','folder','line-btn')+btn('dkreorder:'+id+':up','انتقال به بالا','up','line-btn')+btn('dkreorder:'+id+':down','انتقال به پایین','down','line-btn')+btn('dkcategory:'+id,'دسته‌بندی','','line-btn'):''}${n.can_archive?(active?btn('dkarchive:'+id,'بایگانی','','line-btn')+btn('dktrash:'+id,'انتقال به زباله‌دان','trash','danger'):n.own_status!=='active'?btn('dkrestore:'+id,'بازیابی','up','line-btn'):'') :''}</div>`
+ const active=dkActive(n),items=`<div class="dk-menu">${btn('dkfavorite:'+id,n.favorite?'برداشتن پین':'پین کردن','','line-btn')}${active&&n.editable?btn('dkrename:'+id,'تغییر نام','pencil','line-btn')+btn('dkmove:'+id,'انتقال به پوشه','folder','line-btn')+btn('dkreorder:'+id+':up','انتقال به بالا','up','line-btn')+btn('dkreorder:'+id+':down','انتقال به پایین','down','line-btn')+btn('dkcategory:'+id,'دسته‌بندی','','line-btn'):''}${n.can_transfer&&!window.SimbaDelegation?.active()?btn('dktransfer:'+id,'انتقال به پروژه دیگر','folder','line-btn'):''}${n.can_archive?(active?btn('dkarchive:'+id,'بایگانی','','line-btn')+btn('dktrash:'+id,'انتقال به زباله‌دان','trash','danger'):n.own_status!=='active'?btn('dkrestore:'+id,'بازیابی','up','line-btn'):'') :''}</div>`
  pop(esc(n.title),items);modal.classList.add('dk-menu-dialog')
 }
 function dkFolderForm(){if(!write)return;const ctx=dkContext();pop('پوشه جدید',form('dkfolder',field('نام پوشه','title','','required maxlength="300" autofocus')+(ctx.parent?'<input type="hidden" name="project" value="'+esc(ctx.project)+'"><input type="hidden" name="parent" value="'+esc(ctx.parent)+'">':(page==='docs'&&DK.mode==='all'?dkProjectChoices():picks('project','پروژه',projectList(),ctx.project))),'ساخت پوشه'))}
@@ -799,6 +799,14 @@ function dkMoveForm(id){
  const n=dkNode(id);if(!dkCanEdit(n))return
  const candidates=dkNodes().filter(x=>x.kind==='folder'&&x.id!==n.id&&dkActive(x)&&String(x.project||'')===String(n.project||'')&&!dkAncestors(x).some(a=>a.id===n.id)).map(x=>[x.id,dkAncestors(x).map(a=>a.title).join(' / ')||x.title])
  pop('انتقال '+esc(n.title),form('dkmove','<input type="hidden" name="id" value="'+esc(id)+'">'+picks('parent','پوشه مقصد',[['','ریشه پروژه'],...candidates],n.parent||'')+'<small>انتقال فقط در همین پروژه انجام می‌شود.</small>','انتقال'));enhanceChoice8(modal,'select[name=parent]')
+}
+let dkTransferChoices=null
+async function dkTransferForm(id){
+ const n=dkNode(id);if(!manage||!n?.can_transfer||window.SimbaDelegation?.active())return
+ if(!await dkFinishCurrent())return
+ const r=await dkAction('transfer_options',{id});dkTransferChoices={id,projects:r.projects||[]}
+ if(!dkTransferChoices.projects.length){pop('انتقال به پروژه دیگر','<p class="muted">پروژه مقصد واجد شرایط وجود ندارد. انتقال به مقصدی با دسترسی گسترده‌تر مجاز نیست.</p>');return}
+ const projectsAvailable=dkTransferChoices.projects.map(x=>[x.id,projectChoice(project(x.id))]);pop('انتقال به پروژه دیگر',form('dktransferProject','<input type="hidden" name="id" value="'+esc(id)+'"><p class="muted">سند و تمام زیرصفحه‌های آن با تاریخچه به مقصد منتقل می‌شوند.</p>'+picks('project','پروژه مقصد',projectsAvailable,projectsAvailable[0][0]),'انتخاب پوشه مقصد'))
 }
 async function dkStatus(id,op){
  const n=dkNode(id);if(!n?.can_archive)return
@@ -1778,6 +1786,7 @@ const A={
  dkrename:dkRenameForm,
  dkcategory:dkCategoryForm,
  dkmove:dkMoveForm,
+ dktransfer:dkTransferForm,
  dkreorder:dkReorder,
  async dkfavorite(id){const n=dkNode(id);if(!n)return;await dkAction('favorite',{id,enabled:!n.favorite});await dkAfterMutation({close:true})},
  dkarchive(id){return dkStatus(id,'archive')},dktrash(id){return dkStatus(id,'trash')},dkrestore(id){return dkStatus(id,'restore')},
@@ -1985,6 +1994,8 @@ const F={
  async dkfolder(d){if(!write||!await dkFinishCurrent())return;const title=d.title.trim();if(!title)throw Error('نام پوشه لازم است.');const r=await dkAction('folder_create',{title,project:d.project==='-'?'':d.project||'',parent:d.parent||null});if(!docSafeId(r.id))throw Error('شناسه پوشه معتبر نیست.');S.doc='';S.edit=false;DK.folder=String(r.id);DK.expanded.add(DK.folder);DK.tab='all';DK.search='';DK.panel='';if(DK.mode==='project'&&!projectMatch({project:d.project==='-'?'':d.project},S.docProject))S.docProject=d.project||'-';await dkAfterMutation({close:true,finish:true});toast('پوشه ساخته شد')},
  async dkrename(d){const n=dkNode(d.id);if(!dkCanEdit(n))throw Error('اجازه تغییر نام ندارید.');const current=S.doc===n.id;if(current&&!await dkFinishCurrent())return;await dkAction('rename',{id:n.id,title:d.title.trim()});if(current){S.edit=false;window.SimbaNativeDocs?.detach()}await dkAfterMutation({close:true,finish:current})},
  async dkcategory(d){const n=dkNode(d.id);if(!dkCanEdit(n))return;await dkAction('category',{id:n.id,category:d.category.trim()});await dkAfterMutation({close:true})},
+ async dktransferProject(d){const x=dkTransferChoices;if(!manage||!x||x.id!==d.id)return;const p=x.projects.find(p=>p.id===d.project);if(!p)throw Error('پروژه مقصد در دسترس نیست.');pop('پوشه مقصد',form('dktransferConfirm','<input type="hidden" name="id" value="'+esc(d.id)+'"><input type="hidden" name="project" value="'+esc(p.id)+'"><p class="muted">'+esc(projectChoice(project(p.id)))+'</p>'+picks('parent','محل سند',[['','ریشه پروژه'],...p.folders.map(f=>[f.id,f.title])],''),'بررسی انتقال'));enhanceChoice8(modal,'select[name=parent]')},
+ async dktransferConfirm(d){if(!manage||dkTransferChoices?.id!==d.id)return;if(!await dkFinishCurrent())return;const payload={id:d.id,project:d.project,parent:d.parent||null},r=await dkAction('transfer_preview',payload);const confirmText=Number(r.documents).toLocaleString('fa-IR')+' سند و '+Number(r.folders).toLocaleString('fa-IR')+' پوشه به '+projectChoice(project(d.project))+' منتقل شوند؟ شناسه داخلی، تاریخچه، نظرات و پیوست‌ها حفظ می‌شوند. کد نمایشی به پروژه مقصد تغییر می‌کند. '+r.visibility;if(!await ask(confirmText,'تأیید انتقال',true))return;await dkAction('transfer_commit',{...payload,token:r.token,confirm:true});dkTransferChoices=null;window.SimbaNativeDocs?.detach();S.edit=false;S.doc=d.id;DK.mode='project';S.docProject=d.project;DK.lastProject=d.project;DK.folder='';DK.panel='';DK.panelState=null;DK.tab='all';DK.search='';if(d.parent)DK.expanded.add(d.parent);if(page!=='docs')go('docs',false);await dkAfterMutation({close:true,finish:true});dkPushDocument(d.id);toast('سند به پروژه مقصد منتقل شد')},
  async dkmove(d){const n=dkNode(d.id);if(!dkCanEdit(n))return;await dkAction('move',{id:n.id,parent:d.parent||null});if(d.parent)DK.expanded.add(d.parent);await dkAfterMutation({close:true})},
  async dktemplatecreate(d){const ctx=dkContext();if(d.project!==undefined){if(d.project!=='-'&&!project(d.project))throw Error('پروژه را انتخاب کنید.');ctx.project=d.project==='-'?'':d.project;ctx.parent=null}modal.close();await dkCreateDocument(d.title.trim(),d.template,ctx)},
  async dksavetemplate(d){if(!dkTemplateDraft||dkTemplateDraft.doc!==S.doc)throw Error('سند تغییر کرده است.');const x=dkTemplateDraft,shared=d.shared==='yes';await dkAction('template_save',{title:d.title.trim(),description:d.description||'',format:'editorjs',version:1,blocks:x.blocks,shared,project:shared?x.project:''});dkTemplateDraft=null;modal.close();await loadDocTree(true,false);refreshDocChrome();toast('الگو ذخیره شد')},

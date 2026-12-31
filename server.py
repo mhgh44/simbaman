@@ -6,7 +6,7 @@ import threading,phone
 import sync,local_llm,ntf_engine,pwa_device,ai_tool_routes
 import web_voice
 import native_docs
-import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports,doc_drafts
+import doc_tree,doc_knowledge,doc_collab,doc_compat,doc_exports,doc_drafts,doc_transfer
 import correlation_lab
 import team_ai
 import workbook,object_codes
@@ -47,6 +47,7 @@ with connect() as db:
     doc_tree.ensure(db)
     doc_knowledge.ensure(db)
     doc_collab.ensure(db)
+    doc_transfer.ensure(db)
     correlation_lab.ensure(db)
     bridge.ensure(db)
     task_runtime.ensure(db)
@@ -245,6 +246,9 @@ class App(BaseHTTPRequestHandler):
         role=u['role']
         user_access.session_seen(db,normal,token,self.headers.get('User-Agent',''))
         if self.command!='GET':store.actor(db,u['id'])
+        # Serialize document access with cross-project transfer before checking scope.
+        if path.startswith('/doc-') or path in ('/native-doc','/native-doc-meta','/editor.html','/editor-state','/document-history'):
+            db.execute('SELECT pg_advisory_xact_lock_shared(735126)' if self.command=='GET' else 'SELECT pg_advisory_xact_lock(735126)')
         user_enforce.route_gate(db,u,path,self.command,self.path,d)
         if path in rpt_routes.ROUTES:return rpt_routes.handle(self,db,u,path,d)
         if path in automation_routes.ROUTES:return automation_routes.handle(self,db,u,path,d)
@@ -451,6 +455,7 @@ class App(BaseHTTPRequestHandler):
             check(role!='guest',403)
             try:
                 if path=='/doc-tree':out=doc_tree.get(db,u,arg('project',None))
+                elif path=='/doc-tree-action' and d.get('op') in doc_transfer.OPS:out=doc_transfer.action(db,u,d)
                 elif path=='/doc-tree-action':
                     renamed=None
                     if d.get('op')=='rename' and db.execute("SELECT 1 FROM entities WHERE kind='docs' AND id=%s",(d.get('id'),)).fetchone():

@@ -234,6 +234,8 @@ def route_gate(c,u,path,method,url,d):
     if path=='/doc-presence' and method=='POST':need(doc_content(c,u,d.get('doc'),'view'));return
     if path=='/doc-version-action':
         op=d.get('op');act='restore' if op=='restore' else 'edit' if op=='name' else 'view';need(doc_content(c,u,d.get('doc'),act));return
+    if path=='/doc-tree-action' and method=='POST' and d.get('op') in ('transfer_options','transfer_preview','transfer_commit'):
+        need(u['role'] in ('owner','admin'));return
     if path=='/doc-tree' and get:return
     if path=='/doc-search' and method=='POST':return
     if get and path in ('/task-core','/task-filter-meta') or method=='POST' and path=='/task-filter-query':return

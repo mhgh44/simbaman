@@ -134,6 +134,7 @@ def get(c,u,project=None):
         a=personal.get(n['id'],{})
         if n['kind']=='document':
             meta=appearance.get(n['id'],{});n.update(cover=meta.get('cover',''),glyph=meta.get('glyph','doc'))
+        n['can_transfer']=n['kind']=='document' and n['status']=='active' and u['role'] in ('owner','admin') and ue.doc_content(c,u,n['id'],'edit')
         n.update(favorite=a.get('favorite',False),last_opened=a.get('last_opened'),
             editable=not protected and u['role'] in WRITE_ROLES and n['status']=='active',can_archive=not protected and u['role'] in DELETE_ROLES)
         result.append(n)
