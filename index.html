@@ -11,13 +11,13 @@
 <style id="simba-boot-css">#simba-boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--boot-surface);z-index:9999;min-height:0;text-align:center;padding:24px;color:var(--boot-ink);font:14px Tahoma,Arial,sans-serif}
 #simba-boot[hidden]{display:none}
 .simba-boot-body{width:min(100%,340px);display:flex;flex-direction:column;align-items:center;gap:12px}
-.simba-boot-art{position:relative;width:132px;height:132px;display:grid;place-items:center;margin-bottom:8px}
+.simba-boot-art{position:relative;width:132px;height:132px;display:grid;place-items:center;margin-bottom:8px;perspective:480px}
 .simba-boot-track{position:absolute;inset:6px;border:1.5px solid var(--boot-ring);border-radius:50%;box-shadow:0 0 0 10px color-mix(in srgb,var(--boot-ring) 42%,transparent)}
 .simba-boot-orbit{position:absolute;inset:6px;border-radius:50%;animation:simba-orbit 2.8s linear infinite}
 .simba-boot-orbit:before,.simba-boot-orbit:after{content:'';position:absolute;border-radius:50%;left:50%;transform:translateX(-50%)}
 .simba-boot-orbit:before{width:9px;height:9px;top:-4px;background:var(--boot-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--boot-accent) 12%,transparent)}
 .simba-boot-orbit:after{width:6px;height:6px;bottom:-3px;background:var(--boot-sun)}
-.simba-boot-logo{width:72px;height:72px;border-radius:21px;background:var(--boot-accent);color:var(--boot-logo-fg);display:grid;place-items:center;box-shadow:0 12px 30px color-mix(in srgb,var(--boot-accent) 20%,transparent);animation:simba-breathe 2.8s ease-in-out infinite}
+.simba-boot-logo{width:72px;height:72px;border-radius:21px;background:linear-gradient(145deg,color-mix(in srgb,var(--boot-accent) 84%,#fff),var(--boot-accent) 58%,color-mix(in srgb,var(--boot-accent) 85%,#000));color:var(--boot-logo-fg);display:grid;place-items:center;box-shadow:0 6px 0 color-mix(in srgb,var(--boot-accent) 68%,#000),0 12px 22px color-mix(in srgb,var(--boot-accent) 24%,transparent),inset 0 1px 2px #ffffff65;transform:rotateX(9deg) rotateY(-8deg);animation:simba-breathe 3.2s ease-in-out infinite;transform-style:preserve-3d}
 .simba-boot-logo svg{width:45px;height:45px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .simba-boot-logo .d{stroke:var(--boot-sun)}
 .simba-boot-title{font-size:25px;font-weight:800;margin:0;letter-spacing:-.7px}
@@ -25,11 +25,12 @@
 .simba-boot-dots{display:flex;gap:5px;height:12px;align-items:center;direction:ltr}
 .simba-boot-dots i{width:5px;height:5px;border-radius:50%;background:var(--boot-accent);animation:simba-dot 1.4s ease-in-out infinite}
 .simba-boot-dots i:nth-child(2){animation-delay:.15s}.simba-boot-dots i:nth-child(3){animation-delay:.3s}
-@keyframes simba-orbit{to{transform:rotate(360deg)}}@keyframes simba-breathe{50%{transform:scale(1.035)}}@keyframes simba-dot{0%,70%,100%{opacity:.28;transform:translateY(0)}35%{opacity:1;transform:translateY(-3px)}}
-@media(prefers-reduced-motion:reduce){#simba-boot *{animation:none!important}}
+@keyframes simba-orbit{to{transform:rotate(360deg)}}@keyframes simba-breathe{0%,100%{transform:rotateX(9deg) rotateY(-8deg) translateY(0)}50%{transform:rotateX(3deg) rotateY(8deg) translateY(-4px)}}@keyframes simba-dot{0%,70%,100%{opacity:.28;transform:translateY(0)}35%{opacity:1;transform:translateY(-3px)}}
+@media(prefers-reduced-motion:reduce){#simba-boot *{animation:none!important}.simba-boot-logo{transform:none}}
+html[data-simba-boot-static] #simba-boot *{animation:none!important}html[data-simba-boot-static] .simba-boot-logo{transform:none}
 
 html[data-simba-boot] {--boot-surface:#fff;--boot-ink:#17211e;--boot-muted:#66736d;--boot-ring:#eee9f8;--boot-accent:#5b3fa8;--boot-sun:#f4b52e;--boot-logo-fg:#fff;background:var(--boot-surface)}
-html[data-simba-boot].dark{--boot-surface:#14201d;--boot-ink:#e9f0ed;--boot-muted:#a5b5af;--boot-ring:#34433e;--boot-accent:#b9a7ef;--boot-logo-fg:#14201d}
+html[data-simba-boot][data-simba-boot-theme=dark]{--boot-surface:#14201d;--boot-ink:#e9f0ed;--boot-muted:#a5b5af;--boot-ring:#34433e;--boot-accent:#b9a7ef;--boot-logo-fg:#14201d}
 html[data-simba-boot] #root{visibility:hidden!important}
 #simba-boot{isolation:isolate;overflow:auto;box-sizing:border-box;z-index:2147483647}
 #simba-boot *{box-sizing:border-box}
@@ -41,25 +42,30 @@ html:not([data-simba-update]) #simba-boot .simba-boot-art,html:not([data-simba-u
 #simba-boot button[hidden]{display:none}
 html[data-simba-update] .boot-normal-label,html:not([data-simba-update]) .boot-update-label{display:none!important}
 </style>
-<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-52',marker='125-boot-board';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
-const theme=safely(()=>localStorage.getItem('simba.boot.theme'));h.classList.toggle('dark',theme==='dark'||(theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches));
+<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-53',marker='126-theme-toolbar';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
+const themeCookie='__Host-simba-theme',themeKey='simba.boot.theme',validTheme=t=>['light','dark','system'].includes(t);
+function readThemeCookie(){return safely(()=>{for(const entry of document.cookie.split(';')){const [key,value]=entry.trim().split('=');if(key===themeCookie&&validTheme(value))return value}return null})}
+function saveTheme(t){if(!validTheme(t))return; safely(()=>localStorage.setItem(themeKey,t));safely(()=>{document.cookie=themeCookie+'='+t+'; Path=/; Max-Age=31536000; SameSite=Lax; Secure'})}
+function clearTheme(){safely(()=>localStorage.removeItem(themeKey));safely(()=>{document.cookie=themeCookie+'=; Path=/; Max-Age=0; SameSite=Lax; Secure'})}
+const saved=readThemeCookie(),legacy=safely(()=>localStorage.getItem(themeKey)),theme=saved||(validTheme(legacy)?legacy:'system');if(!saved&&validTheme(legacy))saveTheme(legacy);
+const dark=theme==='dark'||theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches;h.classList.toggle('dark',dark);h.dataset.simbaBootTheme=dark?'dark':'light';document.querySelector('meta[name=theme-color]').content=dark?'#14201d':'#fff';if(navigator.connection?.saveData)h.setAttribute('data-simba-boot-static','');
 function markUpdate(){if(phase!=='loading')return;update=true;h.setAttribute('data-simba-update','');}
 const prior=safely(()=>JSON.parse(sessionStorage.getItem('simba.pwa.last-reload')||'null'));
 if(prior?.version===workerVersion&&Date.now()-prior.at<120000&&safely(()=>sessionStorage.getItem('simba.boot.consumed'))!==String(prior.at)){safely(()=>sessionStorage.setItem('simba.boot.consumed',String(prior.at)));markUpdate()}
 const last=safely(()=>sessionStorage.getItem('simba.boot.ready'));if(last&&last!==marker)markUpdate();
-const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<52)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
+const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<53)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
 function bind(){boot=document.getElementById('simba-boot');root=document.getElementById('root');if(update)markUpdate();const retry=document.getElementById('simba-boot-retry');retry.onclick=()=>location.reload();if(phase==='error')showError();else if(phase==='ready')reveal()}
-function reveal(){clearTimeout(timer);h.removeAttribute('data-simba-boot');h.removeAttribute('data-simba-update');if(root){root.inert=false;root.removeAttribute('aria-hidden')}boot?.remove()}
+function reveal(){clearTimeout(timer);h.removeAttribute('data-simba-boot');h.removeAttribute('data-simba-update');h.removeAttribute('data-simba-boot-theme');h.removeAttribute('data-simba-boot-static');const bg=getComputedStyle(h).getPropertyValue('--bg').trim();if(bg)document.querySelector('meta[name=theme-color]').content=bg;if(root){root.inert=false;root.removeAttribute('aria-hidden')}boot?.remove()}
 function done(auth=true){if(phase!=='loading')return false;phase='ready';if(auth)safely(()=>sessionStorage.setItem('simba.boot.ready',marker));reveal();return true}
 let message='آماده‌سازی فضای کار انجام نشد. دوباره تلاش کنید.';
 function showError(){if(!boot)return;boot.setAttribute('data-error','');document.getElementById('simba-boot-label').textContent=message;document.getElementById('simba-boot-retry').hidden=false}
 function fail(text){if(phase!=='loading')return false;phase='error';message=text||message;clearTimeout(timer);showError();return true}
 timer=setTimeout(()=>fail('ارتباط طولانی شد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.'),45000);
 addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement&&e.target.src.includes('/app.js?'))fail('بارگذاری برنامه ناموفق بود. دوباره تلاش کنید.')},true);
-window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==='loading',blocked:()=>phase!=='ready',theme:t=>safely(()=>localStorage.setItem('simba.boot.theme',t))});
+window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==='loading',blocked:()=>phase!=='ready',theme:saveTheme,clearTheme});
 })();</script>
 <script defer src="/assets/simba-icons-0-468-0.js"></script>
-<link rel="stylesheet" href="/style.css?v=125-boot-board">
+<link rel="stylesheet" href="/style.css?v=126-theme-toolbar">
 <link rel="stylesheet" href="/assets/cropper-1-7-1.min.css">
 <link rel="stylesheet" href="/avatar-crop.css?v=87-ux1">
 <link rel="stylesheet" href="/impersonation-ui.css?v=106-ux1"><script defer src="/impersonation-ui.js?v=106-ux1"></script>
@@ -88,7 +94,7 @@ window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==
 <link rel="stylesheet" href="/file-preview.css?v=1">
 <script defer src="/file-preview.js?v=120-lucide"></script>
 <script defer src="/native-docs.js?v=125-boot-board"></script>
-<link rel="stylesheet" href="/workbook.css?v=125-boot-board">
+<link rel="stylesheet" href="/workbook.css?v=126-theme-toolbar">
 <script defer src="/workbook.js?v=125-boot-board"></script>
 <link rel="stylesheet" href="/task-views.css?v=105-ux1">
 <link rel="stylesheet" href="/task-detail.css?v=2">
@@ -116,7 +122,7 @@ window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==
 <link rel="stylesheet" href="/ai-proposal-ui.css?v=1"><script defer src="/ai-proposal-ui.js?v=1"></script>
 <link rel="stylesheet" href="/reports.css?v=2">
 <script defer src="/reports.js?v=87-ux1"></script>
-<script defer src="/app.js?v=125-boot-board"></script>
+<script defer src="/app.js?v=126-theme-toolbar"></script>
 <link rel="stylesheet" href="/disk.css?v=4"></head>
 <body>
 <div id="simba-boot" role="status" aria-live="polite">

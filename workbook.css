@@ -214,8 +214,8 @@
 #view[data-page=sheets] .wb-workspace .ux-wb-header{padding:0 0 8px;margin:0 0 8px;gap:0}
 #view[data-page=sheets] .wb-workspace .ux-wb-heading{align-items:center;min-height:44px}
 #view .wb-workspace .ux-wb-title h1{font-size:clamp(1.05rem,2vw,1.3rem);line-height:1.55}
-#view .wb-workspace .ux-sheet-actions{display:flex;align-items:center;gap:5px;flex-shrink:0;min-width:0}
-#view .wb-workspace .ux-sheet-actions .wb-tree-toggle,#view .wb-workspace .ux-sheet-menu>summary{width:36px;height:36px;min-width:36px;min-height:36px;padding:5px;border:1px solid var(--line);border-radius:8px;color:var(--sub)}
+#view .wb-workspace .ux-sheet-actions{display:flex;align-items:center;gap:4px;flex-shrink:0;min-width:0}
+#view .wb-workspace .ux-sheet-actions .wb-tree-toggle,#view .wb-workspace .ux-sheet-menu>summary{width:36px;height:36px;min-width:36px;min-height:36px;padding:4px;border:0;background:none;color:var(--ink);border-radius:8px}
 #view .wb-workspace .ux-sheet-actions .wb-tree-toggle[aria-expanded=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
 #view .wb-workspace .ux-sheet-actions>.line-btn{min-height:36px;padding:5px 8px;white-space:nowrap}
 .wb-layout{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:0;min-width:0}
@@ -332,3 +332,8 @@
 /* The search field is a single control: keep focus on its outer wrapper only. */
 #view .wb-tree-find:focus-within{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:-1px}
 #view .wb-tree-find #sheet-workbook-search:is(:focus,:focus-visible){border:0;outline:none;box-shadow:none}
+
+/* Document-style adjacent, borderless toolbar actions. */
+#view .wb-workspace .ux-sheet-actions .wb-tree-toggle:hover,#view .wb-workspace .ux-sheet-menu>summary:hover,#view .wb-workspace .ux-sheet-menu[open]>summary{background:var(--tint);color:var(--accent)}
+#view .wb-workspace .ux-sheet-actions .wb-tree-toggle:focus-visible,#view .wb-workspace .ux-sheet-menu>summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:760px){#view .wb-workspace .ux-sheet-actions{gap:2px}#view .wb-workspace .ux-sheet-actions .wb-tree-toggle,#view .wb-workspace .ux-sheet-menu>summary{width:38px;min-width:38px;height:42px;min-height:42px;padding:4px}}
