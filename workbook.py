@@ -30,6 +30,7 @@ CREATE INDEX IF NOT EXISTS wb_view_access ON wb_view(sheet,owner,shared);
 CREATE TABLE IF NOT EXISTS wb_sheet_tombstone(sheet text PRIMARY KEY,deleted timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS wb_attachment(id text PRIMARY KEY,sheet text NOT NULL,owner bigint NOT NULL,name text NOT NULL,mime text NOT NULL,body bytea NOT NULL,created timestamptz DEFAULT now());
 CREATE INDEX IF NOT EXISTS wb_sheet_record_key ON sheet_records(sheet,row_key);
+CREATE TABLE IF NOT EXISTS wb_cell_direction(sheet text NOT NULL,row_key text NOT NULL,field text NOT NULL,direction text NOT NULL CHECK(direction IN ('rtl','ltr')),updated_by bigint NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(sheet,row_key,field));
 INSERT INTO wb_record(sheet,row_key) SELECT sheet,row_key FROM sheet_records ORDER BY sheet,ordinal ON CONFLICT DO NOTHING""")
 
 def optimize_projection(db):
@@ -248,9 +249,37 @@ def decorate(db,u,sid,fields,rows):
                     val=ans[f['id']];r['values'][i]=jsontext(val['value']) if not val['error'] else str(val['error']);errors[f['id']]=val['error']
         if errors:r['errors']=errors
     return rows
+DIRECTION_TYPES={'text','long_text'}
+def attach_directions(db,u,sid,out):
+    # Only cells already projected by the existing ACL-aware read are returned.
+    rows=[str(r['id']) for r in (out.get('rows') or ([out['row']] if out.get('row') else [])) if r.get('id')]
+    fields=[str(f['id']) for f in out.get('fields',[]) if f['type'] in DIRECTION_TYPES]
+    out['cell_directions']=[]
+    if rows and fields:
+        out['cell_directions']=[dict(r) for r in db.execute('SELECT row_key AS row,field,direction FROM wb_cell_direction WHERE sheet=%s AND row_key=ANY(%s) AND field=ANY(%s)',(sid,rows,fields))]
+    return out
+
+def set_cell_direction(db,u,sid,d,fmap):
+    if set(d)!={'sheet','action','row','field','direction','expected'}:raise ValueError('invalid direction request')
+    rid=ident(d['row']);fid=ident(d['field']);direction=d['direction'];expected=d['expected']
+    if direction not in ('auto','rtl','ltr') or expected not in ('auto','rtl','ltr'):raise ValueError('invalid direction')
+    f=fmap.get(fid)
+    if not f or f[1]['type'] not in DIRECTION_TYPES or f[1]['settings'].get('readonly'):raise ValueError('direction is only available for editable text cells')
+    if not row_allowed(db,u,sid,rid):raise PermissionError()
+    if ue.engaged(db,u) and not (ue.sheet(db,u,sid,'edit') and ue.record(db,u,sid,rid,'edit') and ue.column(db,u,sid,fid,'edit')):raise PermissionError()
+    # Stable row/column key. Lock canonical record; no raw value update or version bump.
+    if not db.execute('SELECT 1 FROM sheet_records WHERE sheet=%s AND row_key=%s FOR UPDATE',(sid,rid)).fetchone():raise ValueError('record missing')
+    prior=db.execute('SELECT direction FROM wb_cell_direction WHERE sheet=%s AND row_key=%s AND field=%s FOR UPDATE',(sid,rid,fid)).fetchone()
+    old=prior['direction'] if prior else 'auto'
+    if expected!=old:return {'error':'جهت سلول هم‌زمان تغییر کرده است؛ دوباره بارگذاری کنید.','conflict':True}
+    if direction=='auto':db.execute('DELETE FROM wb_cell_direction WHERE sheet=%s AND row_key=%s AND field=%s',(sid,rid,fid))
+    elif direction!=old:
+        db.execute('INSERT INTO wb_cell_direction(sheet,row_key,field,direction,updated_by) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(sheet,row_key,field) DO UPDATE SET direction=excluded.direction,updated_by=excluded.updated_by,updated_at=now()',(sid,rid,fid,direction,u['id']))
+    return {'ok':True,'direction':direction}
+
 def data_page(db,u,p):
     sid=ident(p['id']);scope(db,u,sid);fields=defs(db,sid)
-    if ue.engaged(db,u):return ue.data_page(db,u,sid,fields,p)
+    if ue.engaged(db,u):return attach_directions(db,u,sid,ue.data_page(db,u,sid,fields,p))
     views=view_list(db,u,sid)
     view=next((x for x in views if x['id']==p.get('view')),None);config=view['config'] if view else {}
     search=p.get('q',config.get('q',''));filters=parsed(p,'filters',config.get('filters'));sort=parsed(p,'sort',config.get('sort'));groups=parsed(p,'groups',config.get('groups'))
@@ -282,7 +311,7 @@ SELECT 1 FROM wb_record m WHERE m.sheet=q.sheet AND m.row_key=q.row_key AND priv
                 elif vals and all(re.fullmatch(r'\d{4}-\d{2}-\d{2}',str(x)) for x in vals):f['type']='date'
     out=query.query_rows(db,sid,q_fields,search=search,filters=filters,sort=sort,group=groups,limit=int(p.get('limit','100')),offset=int(p.get('offset','0')),viewer_id=u['id'],privileged=u['role'] in ('owner','admin'),resolved=resolved)
     decorate(db,u,sid,fields,out['rows'])
-    return dict(out,fields=fields,views=views,canWrite=u['role'] in WRITE,canDelete=u['role'] in DELETE)
+    return attach_directions(db,u,sid,dict(out,fields=fields,views=views,canWrite=u['role'] in WRITE,canDelete=u['role'] in DELETE))
 def sheet_update(db,u,sid):
     scope(db,u,sid)
     from arc import store
@@ -365,7 +394,7 @@ def row_references(db,sid,rid):
     return False
 def record_details(db,u,sid,rid):
     scope(db,u,sid);ident(rid);fields=defs(db,sid)
-    if ue.engaged(db,u):return ue.record_details(db,u,sid,rid,fields)
+    if ue.engaged(db,u):return attach_directions(db,u,sid,ue.record_details(db,u,sid,rid,fields))
     if not row_allowed(db,u,sid,rid):raise PermissionError()
     row=db.execute("SELECT row_key AS id,ordinal,cells AS values FROM sheet_records WHERE sheet=%s AND row_key=%s",(sid,rid)).fetchone()
     if not row:raise ValueError('record missing')
@@ -386,7 +415,7 @@ def record_details(db,u,sid,rid):
                 if len(related)>=100:break
     acl=db.execute('SELECT private,created_by FROM wb_record WHERE sheet=%s AND row_key=%s',(sid,rid)).fetchone() or {'private':False,'created_by':None}
     acl['members']=[r['uid'] for r in db.execute('SELECT uid FROM wb_record_access WHERE sheet=%s AND row_key=%s',(sid,rid))] if u['role'] in ('owner','admin') or acl['created_by']==u['id'] else []
-    return dict(row=row,fields=fields,values=row['values'],history=history,comments=comments,related=related,acl=acl)
+    return attach_directions(db,u,sid,dict(row=row,fields=fields,values=row['values'],history=history,comments=comments,related=related,acl=acl))
 def field_preview(db,u,sid,fields,s,d):
     t=d['type'];settings=field_setting(db,u,sid,fields,d); fid=d.get('field')
     if not fid:return {'converted':[],'errors':[]}
@@ -446,6 +475,7 @@ def action(db,u,d):
     sid=ident(d['sheet']);scope(db,u,sid);a=d['action']
     if u['role'] not in WRITE:raise PermissionError()
     fields=defs(db,sid);fmap=fields_map(fields)
+    if a=='cell_direction':return set_cell_direction(db,u,sid,d,fmap)
     if a=='cell':
         from arc import store,cells
         try:return cells.edit(db,u,d)

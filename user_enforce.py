@@ -219,6 +219,8 @@ def route_gate(c,u,path,method,url,d):
         if method=='POST' and len(parts)==4 and parts[0]=='cells':
             sid,rid,fid=parts[1:];need(sheet(c,u,sid,'edit') and record(c,u,sid,rid,'edit') and column(c,u,sid,fid,'edit'));return
         need(False)
+    if method=='POST' and path=='/workbook-action' and d.get('action')=='cell_direction':
+        sid,rid,fid=d.get('sheet'),d.get('row'),d.get('field');need(sheet(c,u,sid,'edit') and record(c,u,sid,rid,'edit') and column(c,u,sid,fid,'edit'));return
     if get and path in ('/workbook','/workbook-record','/workbook-export'):
         sid=arg('id');act='export' if path=='/workbook-export' else 'view'
         need(sheet(c,u,sid,act))

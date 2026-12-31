@@ -30,6 +30,10 @@ const current=s=>s.h?.isConnected&&active===s;
 const writable=s=>s.opts.write&&s.data?.canWrite!==false;
 const deletable=s=>s.opts.del&&s.data?.canDelete!==false;
 const canEdit=(s,f)=>writable(s)&&!READONLY.has(f.type)&&!f.settings?.readonly;
+const DIRECTION_TYPES=new Set(['text','long_text']);
+const directionKey=(row,field)=>JSON.stringify([String(row),String(field)]);
+const cellDirection=(s,r,f)=>DIRECTION_TYPES.has(f.type)?(s.directionMap?.get(directionKey(r.id,f.id))||'auto'):(LTR.has(f.type)?'ltr':'auto');
+const editorActive=s=>!!(s.editor?.input?.isConnected&&s.h.contains(s.editor.input));
 function query(s,offset=s.offset,limit=s.limit){
  let x=new URLSearchParams({id:s.id,offset:String(offset),limit:String(limit),q:s.q,filters:JSON.stringify(wbCalendarFilters(s)),sort:JSON.stringify(s.sort),groups:JSON.stringify(s.groups)});
  if(s.view)x.set('view',s.view);return '/workbook?'+x;
@@ -45,16 +49,19 @@ function visibleFields(s){
  const pinned=new Set(s.config.freeze||[]);return f.filter(x=>pinned.has(x.id)).concat(f.filter(x=>!pinned.has(x.id)));
 }
 async function load(s,{preserve=false}={}){
+ if(editorActive(s)){s.deferredLoad=true;return;}
  const serial=++s.serial;if(!preserve&&!s.data)render(s);
  message(s,'در حال بارگذاری…');
  try{
   let d=await s.opts.api(query(s));if(d?.error)throw Error(d.error);
   if(!current(s)||serial!==s.serial)return;
+  if(editorActive(s)){s.deferredLoad=true;return;}
   const key=query(s);if(key!==s.lastQuery){s.lastQuery=key;s.windowStart=0;s.resetScroll=true}
   s.data={...d,fields:[...(d.fields||[])].sort((a,b)=>(a.ordinal??0)-(b.ordinal??0)),rows:d.rows||[],views:d.views||[],total:Number(d.total)||0};
   if(s.offset&&s.offset>=s.data.total){s.offset=Math.max(0,Math.floor(Math.max(0,s.data.total-1)/s.limit)*s.limit);return load(s)}
+  s.directionMap=new Map((d.cell_directions||[]).filter(x=>['rtl','ltr'].includes(x.direction)).map(x=>[directionKey(x.row,x.field),x.direction]));
   s.loadedAt=Date.now();render(s);message(s,'');
- }catch(err){if(!current(s)||serial!==s.serial)return;s.error=err?.message||'بارگذاری ناموفق بود.';render(s);message(s,s.error,true)}
+ }catch(err){if(!current(s)||serial!==s.serial)return;s.error=err?.message||'بارگذاری ناموفق بود.';if(editorActive(s)){s.deferredLoad=true;return;}render(s);message(s,s.error,true)}
 }
 async function action(s,a,body={},reload=true){
  if(!current(s)||s.saving)throw Error('لطفاً تا پایان عملیات قبلی صبر کنید.');
@@ -144,7 +151,7 @@ function persianNumeric(raw){
  const grouped=m[2].replace(/\B(?=(\d{3})+(?!\d))/g,'٬');
  return (m[1]==='-'?'−':m[1])+digits(grouped)+(m[3]?'٫'+digits(m[3]):'');
 }
-function display(s,f,value){
+function display(s,f,value,direction='auto'){
  let v=String(value??'');if(v==='')return '<span class="wb-placeholder"></span>';
  if(v[0]==='#'&&READONLY.has(f.type))return '<span class="wb-error">'+e(v)+'</span>';
  if(f.type==='rich_text')return richDisplay(v);
@@ -162,7 +169,7 @@ function display(s,f,value){
  if(['number','currency','percentage','auto_number','rollup'].includes(f.type)){
   const n=persianNumeric(v);if(n!==null)return '<bdi class="wb-number" dir="ltr" title="'+e(v)+'">'+e(n)+(f.type==='percentage'?'٪':'')+'</bdi>'+(f.type==='currency'?' <span class="wb-numunit">'+e(f.settings?.currency||f.settings?.unit||'ریال')+'</span>':'');
  }
- return '<bdi dir="'+(LTR.has(f.type)?'ltr':'auto')+'">'+e(v)+'</bdi>';
+ return '<bdi dir="'+(LTR.has(f.type)?'ltr':DIRECTION_TYPES.has(f.type)&&['rtl','ltr'].includes(direction)?direction:'auto')+'">'+e(v)+'</bdi>';
 }
 const cfg=s=>s.config||{};
 function getView(s){return s.data?.views?.find(x=>String(x.id)===String(s.view))}
@@ -177,7 +184,7 @@ function toolbar(s){
  const slot=(key,html)=>'<span hidden data-wb-anchor="'+key+'"></span><div class="wb-slot" data-wb-slot="'+key+'">'+html+'</div>'
  const view='<div class="wb-viewbox">'+ic(v?.kind==='form'?'form':'table')+'<select data-change="view" aria-label="نمای کاربرگ">'+opt([['','نمای جدول'],...views.map(x=>[x.id,x.name+(x.shared?' · مشترک':'')])],s.view)+'</select>'+(writable(s)?icon('viewmenu','تنظیمات نما','more'):'')+'</div>'
  const filter=btn('filter','فیلتر'+(filterCnt?' '+fa(filterCnt):''),'filter',filterCnt?'data-active="true"':'')
- return '<div class="wb-tool">'+slot('view',view)+'<div class="wb-search">'+ic('search')+'<input type="search" value="'+e(s.q)+'" aria-label="جست‌وجو در کاربرگ" placeholder="جست‌وجو…" data-change="search"></div>'+slot('filter',filter)+'<details class="wb-tool-menu"><summary aria-label="ابزارها و فیلترهای کاربرگ">'+ic('more')+'<span>ابزارها</span></summary><div class="wb-tool-menu-options"><div class="wb-mobile-controls"></div>'+btn('sort','ترتیب','sort',s.sort.length?'data-active="true"':'')+btn('groups','گروه‌بندی','group',s.groups.length?'data-active="true"':'')+btn('columns','ستون‌ها','columns')+mode+(writable(s)?btn('undo','واگرد','undo',s.undo.length?'':'disabled')+btn('redo','انجام دوباره','redo',s.redo.length?'':'disabled'):'')+btn('actions','ورود و خروج و تنظیمات','more')+'</div></details>'+(s.opts.contextHTML?slot('context',s.opts.contextHTML):'')+(writable(s)?btn('addrow','رکورد جدید','plus','class="wb-primary" aria-label="رکورد جدید"'):'')+'</div>';
+ return '<div class="wb-tool">'+slot('view',view)+'<div class="wb-search">'+ic('search')+'<input type="search" value="'+e(s.q)+'" aria-label="جست‌وجو در کاربرگ" placeholder="جست‌وجو…" data-change="search"></div>'+slot('filter',filter)+(writable(s)?'<div class="wb-history" role="group" aria-label="واگرد و انجام دوباره">'+icon('undo','واگرد','undo',s.undo.length?'':'disabled')+icon('redo','انجام دوباره','redo',s.redo.length?'':'disabled')+'</div>':'')+'<details class="wb-tool-menu"><summary aria-label="ابزارها و فیلترهای کاربرگ">'+ic('more')+'<span>ابزارها</span></summary><div class="wb-tool-menu-options"><div class="wb-mobile-controls"></div>'+btn('sort','ترتیب','sort',s.sort.length?'data-active="true"':'')+btn('groups','گروه‌بندی','group',s.groups.length?'data-active="true"':'')+btn('columns','ستون‌ها','columns')+mode+(writable(s)?btn('celldir','جهت متن سلول','edit'):'')+btn('actions','ورود و خروج و تنظیمات','more')+'</div></details>'+(s.opts.contextHTML?slot('context',s.opts.contextHTML):'')+(writable(s)?btn('addrow','رکورد جدید','plus','class="wb-primary" aria-label="رکورد جدید"'):'')+'</div>';
 }
 
 const wbMobileToolbar=matchMedia('(max-width:820px)')
@@ -221,18 +228,18 @@ function renderTable(s){
   let sk=58;
   body+='<tr data-row="'+e(r.id)+'"><th scope="row" class="wb-rownum"><button type="button" data-wb="record" data-r="'+e(r.id)+'" title="باز کردن جزئیات رکورد" aria-label="جزئیات رکورد '+fa(s.offset+ri+1)+'">'+fa(s.offset+ri+1)+'<span>'+ic('expand')+'</span></button></th>'+ff.map((f,ci)=>{
    let st=fixed.has(f.id)?'--wb-sticky:'+sk+'px;':'';if(st)sk+=width(s,f);
-   return '<td role="gridcell" tabindex="-1" data-r="'+ri+'" data-c="'+ci+'" data-row-id="'+e(r.id)+'" data-field-id="'+e(f.id)+'" class="'+(st?'wb-fixed ':'')+(canEdit(s,f)?'':'wb-readonly ') +(LTR.has(f.type)?'wb-ltr ':'')+conditionStyle(s,r,f)+'" style="'+st+'" aria-label="'+e(f.label)+'، ردیف '+fa(s.offset+ri+1)+'">'+display(s,f,shown(s,r,f))+'</td>';
+   return '<td role="gridcell" tabindex="-1" data-r="'+ri+'" data-c="'+ci+'" data-row-id="'+e(r.id)+'" data-field-id="'+e(f.id)+'" class="'+(st?'wb-fixed ':'')+(canEdit(s,f)?'':'wb-readonly ') +(LTR.has(f.type)?'wb-ltr ':'')+(DIRECTION_TYPES.has(f.type)?'wb-direction-'+cellDirection(s,r,f)+' ':'')+conditionStyle(s,r,f)+'" style="'+st+'" aria-label="'+e(f.label)+'، ردیف '+fa(s.offset+ri+1)+'">'+display(s,f,shown(s,r,f),cellDirection(s,r,f))+'</td>';
   }).join('')+'<td class="wb-spacer"></td></tr>';
  });
  if(vEnd<rr.length)body+=space(rr.length-vEnd);
  if(!rr.length)body='<tr><td class="wb-empty" colspan="'+(ff.length+2)+'"><strong>رکوردی برای نمایش نیست.</strong><p>'+(s.q||s.filters.conditions?.length?'جست‌وجو یا فیلترها را تغییر دهید.':'برای شروع یک رکورد جدید اضافه کنید.')+'</p>'+(writable(s)?btn('addrow','رکورد جدید','plus'):'')+'</td></tr>';
  return '<div class="wb-gridwrap '+(dense?'wb-compact':'')+'" role="region" aria-label="جدول کاربرگ"><table class="wb-grid" role="grid" aria-rowcount="'+s.data.total+'" aria-colcount="'+ff.length+'"><thead><tr><th class="wb-rownum" scope="col">#</th>'+h+'<th class="wb-addcol">'+(writable(s)?icon('newfield','افزودن ستون','plus'):'')+'</th></tr></thead><tbody>'+body+'</tbody></table></div>';
 }
-function fieldInput(s,f,v='',attr=''){
+function fieldInput(s,f,v='',attr='',direction='auto'){
  const key=' name="'+e(f.id)+'" '+attr,settings=f.settings||{};
  if(f.type==='checkbox')return '<select'+key+'>'+opt([['','—'],['true','تأیید'],['false','عدم تأیید']],v)+'</select>';
  if(f.type==='rich_text')return richInput(f,v,key);
- if(f.type==='long_text')return '<textarea'+key+' rows="3" dir="auto">'+e(v)+'</textarea>';
+ if(f.type==='long_text')return '<textarea'+key+' rows="3" dir="'+(['rtl','ltr'].includes(direction)?direction:'auto')+'">'+e(v)+'</textarea>';
  if(f.type==='multiple_select'){let values=rawArray(v).map(String);return '<select multiple'+key+'>'+options(f).map(([id,label])=>'<option value="'+e(id)+'" '+(values.includes(id)?'selected':'')+'>'+e(label)+'</option>').join('')+'</select>'}
  if(f.type==='single_select')return '<select'+key+'>'+opt([['','—'],...options(f)],v)+'</select>';
  if(f.type==='user')return '<select'+key+'>'+opt([['','—'],...(s.opts.people||[]).filter(p=>p.active!==false).map(p=>[p.id,p.name])],v)+'</select>';
@@ -241,7 +248,7 @@ function fieldInput(s,f,v='',attr=''){
  if(FILES.has(f.type))return '<span class="wb-tags">'+fileObjects(v).map(file=>fileLink(s,file,f.type==='image')).join('')+'</span><input'+key+' type="file" multiple data-existing="'+e(v)+'" '+(f.type==='image'?'accept="image/*"':'')+'>';
  let type=f.type==='date'?'date':f.type==='datetime'?'datetime-local':['url','email'].includes(f.type)?f.type:'text';
  if(type==='datetime-local'&&v)v=v.slice(0,16);
- return '<input'+key+' type="'+type+'" dir="'+(LTR.has(f.type)?'ltr':'auto')+'" value="'+e(v)+'" '+(['number','currency','percentage'].includes(f.type)?'inputmode="decimal"':'')+(settings.required?' required':'')+' autocomplete="off">';
+ return '<input'+key+' type="'+type+'" dir="'+(LTR.has(f.type)?'ltr':DIRECTION_TYPES.has(f.type)&&['rtl','ltr'].includes(direction)?direction:'auto')+'" value="'+e(v)+'" '+(['number','currency','percentage'].includes(f.type)?'inputmode="decimal"':'')+(settings.required?' required':'')+' autocomplete="off">';
 }
 function inputVal(f,input){
  let v=input.value;if(input.hasAttribute('data-relation-value'))return v;
@@ -312,7 +319,7 @@ function renderCards(s,kind){
  return rr.length?'<div class="wb-gallery">'+rr.map(r=>wbCard(s,r,ff)).join('')+'</div>':'<p class="wb-empty">رکوردی مطابق فیلتر نیست.</p>';
 }
 function render(s){
- if(!current(s))return;const h=s.h,wasGrid=!!document.activeElement?.closest?.('td[data-r]')&&h.contains(document.activeElement),grid=$('.wb-gridwrap',h),scroll=grid&&!s.resetScroll?[grid.scrollLeft,grid.scrollTop]:null,input=$('[data-change=search]',h),searching=input===document.activeElement,sel=searching?[input.selectionStart,input.selectionEnd]:null;
+ if(!current(s))return;if(editorActive(s)){s.deferredRender=true;return;}const h=s.h,wasGrid=!!document.activeElement?.closest?.('td[data-r]')&&h.contains(document.activeElement),grid=$('.wb-gridwrap',h),scroll=grid&&!s.resetScroll?[grid.scrollLeft,grid.scrollTop]:null,input=$('[data-change=search]',h),searching=input===document.activeElement,sel=searching?[input.selectionStart,input.selectionEnd]:null;
  if(!s.data){h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa"><div class="wb-loading" role="status">'+e(s.error||'در حال بارگذاری کاربرگ…')+(s.error?btn('reload','تلاش دوباره','refresh'):'')+'</div><p class="wb-status" role="status"></p></section>';return}
  const kind=getView(s)?.kind||'grid',total=s.data.total;
  h.innerHTML='<section class="wb-shell" dir="rtl" lang="fa">'+toolbar(s)+(kind==='grid'?compactGrid(s):kind==='form'?formHTML(s):renderCards(s,kind))+'<footer class="wb-footer"><span class="wb-count">'+fa(total)+' رکورد'+(total&&kind!=='form'?' · '+fa(s.offset+1)+' تا '+fa(Math.min(total,s.offset+rows(s).length)):'')+'</span><span class="wb-status" role="status" aria-live="polite"></span>'+(kind!=='form'?'<div class="wb-pages">'+icon('prev','صفحه قبلی','chevron',s.offset?'':'disabled')+'<select data-change="limit" aria-label="تعداد رکورد در صفحه">'+opt([[50,'۵۰ ردیف'],[100,'۱۰۰ ردیف'],[200,'۲۰۰ ردیف']],s.limit)+'</select>'+icon('next','صفحه بعدی','back',s.offset+s.limit<total?'':'disabled')+'</div>':'')+'</footer></section>';
@@ -346,14 +353,19 @@ function edit(s,td,initial){
  if(!td||td.classList.contains('wb-editing')||s.saving)return;const r=rows(s)[+td.dataset.r],f=visibleFields(s)[+td.dataset.c];if(!r||!f||!canEdit(s,f))return;
  const prev=val(s,r,f);if(f.type==='rich_text'){richEditor(s,f,prev,async v=>{if(v!==prev)await saveChanges(s,[{row:r.id,field:f.id,value:v,expected:prev}])},initial);return}if(FILES.has(f.type)){filePicker(s,r,f,prev);return}if(f.type==='relation'&&f.settings?.target_sheet){relationPicker(s,r,f,prev);return}td.classList.add('wb-editing');td.innerHTML=fieldInput(s,f,initial===undefined?prev:initial,'data-editor');
  const inp=$('[data-editor]',td);if(!inp)return;
- inp.focus();if(initial===undefined&&inp.select&&inp.type==='text')inp.select();
- let done=false;
- const finish=async(save,dr=0,dc=0)=>{if(done)return;done=true;const v=inputVal(f,inp);td.classList.remove('wb-editing');td.innerHTML=display(s,f,prev);
-  try{if(save&&v!==prev)await saveChanges(s,[{row:r.id,field:f.id,value:v,expected:prev}]);}catch{}
-  if(dr||dc)navigate(s,dr,dc);else mark(s);
+ const dir=cellDirection(s,r,f);if(DIRECTION_TYPES.has(f.type))inp.dir=dir;
+ s.editor={input:inp,row:String(r.id),field:String(f.id)};inp.focus({preventScroll:true});
+ // The first key is inserted via HTML, not a native input event. Set the logical caret explicitly after it.
+ if(initial!==undefined&&typeof inp.setSelectionRange==='function')try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch{}
+ else if(initial===undefined&&inp.select&&inp.type==='text')inp.select();
+ let done=false,composing=false,blurred=false;
+ const finish=async(save,dr=0,dc=0,restoreFocus=true)=>{if(done)return;done=true;const v=inputVal(f,inp);s.editor=null;const deferred=s.deferredLoad,draw=s.deferredRender;s.deferredLoad=s.deferredRender=false;td.classList.remove('wb-editing');td.innerHTML=display(s,f,prev,dir);
+  try{if(save&&v!==prev)await saveChanges(s,[{row:r.id,field:f.id,value:v,expected:prev}]);else if(deferred)await load(s,{preserve:true});else if(draw)render(s);}catch{await load(s,{preserve:true});message(s,'تغییر ذخیره نشد؛ مقدار تازه را بررسی کنید.',true)}
+  if(dr||dc){const ri=rows(s).findIndex(x=>String(x.id)===String(r.id)),ci=visibleFields(s).findIndex(x=>String(x.id)===String(f.id));if(ri>=0&&ci>=0){s.focus=s.anchor=[ri,ci];navigate(s,dr,dc)}else mark(s,restoreFocus)}else mark(s,restoreFocus);
  };
- inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.isComposing)return;if(ev.key==='Escape'){ev.preventDefault();finish(false)}else if(ev.key==='Tab'){ev.preventDefault();finish(true,0,ev.shiftKey?-1:1)}else if(ev.key==='Enter'&&(inp.tagName!=='TEXTAREA'||ev.ctrlKey)){ev.preventDefault();finish(true,ev.shiftKey?-1:1)}});
- inp.addEventListener('blur',()=>finish(true));
+ inp.addEventListener('compositionstart',()=>{composing=true});inp.addEventListener('compositionend',()=>{composing=false;if(blurred)finish(true,0,0,false)});
+ inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.isComposing||composing||ev.keyCode===229)return;if(ev.key==='Escape'){ev.preventDefault();finish(false)}else if(ev.key==='Tab'){ev.preventDefault();finish(true,0,ev.shiftKey?-1:1)}else if(ev.key==='Enter'&&(inp.tagName!=='TEXTAREA'||ev.ctrlKey)){ev.preventDefault();finish(true,ev.shiftKey?-1:1)}});
+ inp.addEventListener('blur',()=>{if(composing){blurred=true;return}finish(true,0,0,false)});
 }
 async function relationPicker(s,r,f,prev,onSave=null){
  const chosen=new Set(rawArray(prev).map(String)),target=f.settings.target_sheet,single=['one_to_one','many_to_one'].includes(f.settings.cardinality);
@@ -416,6 +428,11 @@ function dialog(s,title,body,onSubmit){
  return d;
 }
 const foot=(label='ذخیره')=>'<footer><button type="button" class="wb-btn" data-wb="close-dialog">انصراف</button><button type="submit" class="wb-btn wb-primary">'+e(label)+'</button></footer>';
+function cellDirectionDialog(s){
+ const a=s.anchor||s.focus;if(!s.focus||!a||s.focus[0]!==a[0]||s.focus[1]!==a[1]){message(s,'ابتدا یک سلول متنی را انتخاب کنید.',true);return;}
+ const r=rows(s)[s.focus[0]],f=visibleFields(s)[s.focus[1]];if(!r||!f||!canEdit(s,f)||!DIRECTION_TYPES.has(f.type)){message(s,'جهت متن فقط برای سلول متنی قابل ویرایش است.',true);return;}
+ const old=cellDirection(s,r,f);dialog(s,'جهت متن این سلول','<label>جهت نمایش و ویرایش متن<select name="direction">'+opt([['auto','خودکار'],['rtl','راست‌به‌چپ'],['ltr','چپ‌به‌راست']],old)+'</select></label><p class="muted">فقط جهت نمایش عوض می‌شود؛ مقدار سلول تغییر نمی‌کند.</p>'+foot('اعمال'),async form=>{if(form.elements.direction.value!==old)await action(s,'cell_direction',{row:r.id,field:f.id,direction:form.elements.direction.value,expected:old});mark(s)})
+}
 function menu(s,title,items){const d=dialog(s,title,'<div class="wb-menu">'+items.map(([id,label,i,off])=>btn(id,label,i,off?'disabled':'')).join('')+'</div>');return d}
 function report(s,err){message(s,err?.message||'عملیات انجام نشد.',true)}
 function filterDialog(s){
@@ -522,7 +539,8 @@ function duplicateRecord(s,record){
 }
 async function recordDialog(s,id){
  let record=rows(s).find(x=>String(x.id)===String(id)),prefetched=null;if(!record){try{prefetched=await s.opts.api('/workbook-record?id='+encodeURIComponent(s.id)+'&row='+encodeURIComponent(id));record=prefetched.row}catch(err){report(s,err);return}}if(!record)return;
- const f0=fields(s);const d=dialog(s,'جزئیات رکورد','<div class="wb-inline"><input class="wb-record-id" readonly aria-label="شناسه پایدار رکورد" dir="ltr" value="'+e(id)+'" style="flex:1;min-width:0">'+btn('copy-record-id','کپی لینک رکورد','columns')+(writable(s)?btn('row-up','بالا','sort')+btn('row-down','پایین','sort'):'')+'</div><div class="wb-record-fields">'+f0.map(f=>'<label>'+e(f.label)+(canEdit(s,f)?fieldInput(s,f,val(s,record,f)):'<span class="wb-record-value">'+display(s,f,val(s,record,f))+'</span>')+'</label>').join('')+'</div><section class="wb-record-extra"><h3>تاریخچه و نظرات</h3><p>در حال بارگذاری…</p></section>'+(writable(s)?'<label>نظر جدید<textarea name="comment" rows="2"></textarea></label>'+btn('comment','ثبت نظر','plus')+foot('ذخیره رکورد'):'')+(deletable(s)?'<div class="wb-destructive">'+btn('delete-record','حذف رکورد','x')+'</div>':''),async f=>{
+ if(prefetched?.cell_directions){for(const x of prefetched.cell_directions)if(['rtl','ltr'].includes(x.direction))(s.directionMap??=new Map()).set(directionKey(x.row,x.field),x.direction)}
+ const f0=fields(s);const d=dialog(s,'جزئیات رکورد','<div class="wb-inline"><input class="wb-record-id" readonly aria-label="شناسه پایدار رکورد" dir="ltr" value="'+e(id)+'" style="flex:1;min-width:0">'+btn('copy-record-id','کپی لینک رکورد','columns')+(writable(s)?btn('row-up','بالا','sort')+btn('row-down','پایین','sort'):'')+'</div><div class="wb-record-fields">'+f0.map(f=>'<label>'+e(f.label)+(canEdit(s,f)?fieldInput(s,f,val(s,record,f),'',cellDirection(s,record,f)):'<span class="wb-record-value">'+display(s,f,val(s,record,f),cellDirection(s,record,f))+'</span>')+'</label>').join('')+'</div><section class="wb-record-extra"><h3>تاریخچه و نظرات</h3><p>در حال بارگذاری…</p></section>'+(writable(s)?'<label>نظر جدید<textarea name="comment" rows="2"></textarea></label>'+btn('comment','ثبت نظر','plus')+foot('ذخیره رکورد'):'')+(deletable(s)?'<div class="wb-destructive">'+btn('delete-record','حذف رکورد','x')+'</div>':''),async f=>{
   const changes=[];for(const col of f0){let input=f.elements[col.id];if(input&&canEdit(s,col)){const v=await valueForInput(s,col,input),prev=val(s,record,col);if(v!==prev)changes.push({row:id,field:col.id,value:v,expected:prev})}}await saveChanges(s,changes)
  });
  const extra=$('.wb-record-extra',d);if(extra&&window.SimbaRelations){const rh=document.createElement('section');extra.insertAdjacentElement('beforebegin',rh);window.SimbaRelations.mount(rh,{ref:{kind:'record',id:String(id),scope:String(s.id)},user:s.opts.me,api:s.opts.api})}
@@ -616,7 +634,7 @@ function bind(s){
    else if(a==='collapse'){const k=b.dataset.group;s.collapsed.has(k)?s.collapsed.delete(k):s.collapsed.add(k);render(s)}
    else if(a==='addrow'){if(writable(s)){const ff=fields(s).filter(f=>canEdit(s,f)&&f.settings?.required);if(ff.length){dialog(s,'رکورد جدید','<div class="wb-record-fields">'+fields(s).filter(f=>canEdit(s,f)).map(f=>'<label>'+e(f.label)+fieldInput(s,f,fieldDefault(f))+'</label>').join('')+'</div>'+foot('ایجاد رکورد'),async f=>{const values={};for(const col of fields(s)){const inp=f.elements[col.id];if(inp&&!inp.disabled)values[col.id]=await valueForInput(s,col,inp)}await action(s,'addrow',{values})})}else await action(s,'addrow',{values:{}})}}
    else if(a==='newfield')fieldDialog(s);else if(a==='field')fieldMenu(s,fieldBy(s,b.dataset.f));else if(a==='record')await recordDialog(s,b.dataset.r);
-   else if(a==='filter')filterDialog(s);else if(a==='sort')sortDialog(s);else if(a==='groups')sortDialog(s,true);else if(a==='columns')columnsDialog(s);else if(a==='undo')await history(s);else if(a==='redo')await history(s,true);
+   else if(a==='filter')filterDialog(s);else if(a==='sort')sortDialog(s);else if(a==='groups')sortDialog(s,true);else if(a==='columns')columnsDialog(s);else if(a==='celldir')cellDirectionDialog(s);else if(a==='undo')await history(s);else if(a==='redo')await history(s,true);
    else if(a==='actions'){const d=menu(s,'عملیات کاربرگ',[['import','ورود Excel یا CSV','upload',!writable(s)],['csv','دریافت CSV','download'],['xlsx','دریافت Excel','download'],['colors','قالب‌بندی شرطی','columns'],['reload','تازه‌سازی','refresh']]);d.addEventListener('click',x=>{const id=x.target.closest('[data-wb]')?.dataset.wb;if(!id||id==='close-dialog')return;d.close();if(id==='import')importDialog(s);else if(id==='colors')colorsDialog(s);else if(id==='reload')load(s);else download(s,id)})}
    else if(a==='viewmenu'){const v=getView(s),d=menu(s,'مدیریت نما',[['viewnew','نمای جدید','plus'],['viewedit',v?'تنظیم و ذخیره نما':'ذخیره به عنوان نما','edit'],['viewcopy','کپی نما','plus',!v],['formrules','شروط نمایش فرم','filter',v?.kind!=='form'],['viewdelete','حذف نما','x',!v]]);
     d.addEventListener('click',x=>{const id=x.target.closest('[data-wb]')?.dataset.wb;if(!id||id==='close-dialog')return;d.close();if(id==='viewdelete'&&v)dialog(s,'حذف نما','<p>فقط تنظیمات نما حذف می‌شوند؛ رکوردها باقی می‌مانند.</p>'+foot('حذف نما'),async()=>{await action(s,'view_delete',{view:v.id});setView(s,'')});else if(id==='formrules')formRulesDialog(s);else viewDialog(s,id==='viewcopy'||id==='viewnew'&&!!v)})}

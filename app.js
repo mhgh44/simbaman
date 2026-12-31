@@ -1398,7 +1398,7 @@ function editCell(td,start){
  if(type==='date')return pickDate(td,/^\d{4}-/.test(old)?old:'',v=>{setCell(r,c,v);selectCell(r,c)})
  const list=type==='person'?active().map(p=>p.name):type==='select'?[...new Set(s.rows.map(x=>x[c]).filter(Boolean))]:[]
  td.classList.add('edit');td.innerHTML=`<input dir="auto" aria-label="${esc(s.cols[c])}" ${list.length?'list="celllist"':''} ${type==='number'||type==='progress'?'inputmode="decimal"':''}>${list.length?`<datalist id="celllist">${list.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`:''}`
- const inp=$('input',td);inp.value=start??old;inp.focus();if(start===undefined)inp.select()
+ const inp=$('input',td);inp.value=start??old;inp.focus({preventScroll:true});if(start===undefined)inp.select();else try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch{}
  let over=false
  const finish=(save,dr=0,dc=0)=>{
   if(over)return;over=true
