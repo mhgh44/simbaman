@@ -1,11 +1,13 @@
-const version='simba-shell-56',files=['/offline.html','/offline.js','/offline-store.js','/style.css?v=9','/modern.css?v=7','/assets/simba-192.png','/assets/simba-96.png','/assets/vazirmatn.woff2']
+const version='simba-shell-57',files=['/offline.html','/offline.js','/offline-store.js','/assets/simba-192.png','/assets/simba-96.png']
+const artCache='simba-boot-art-r188',artFiles=['/assets/three.module.js','/assets/three.core.js'];
+async function cacheArt(request){let c;try{c=await caches.open(artCache);const hit=await c.match(request);if(hit)return hit}catch{}const r=await fetch(request);if(c&&r.ok&&r.type!=='opaque')try{await c.put(request,r.clone())}catch{}return r}
 self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(files))))
-self.addEventListener('message',e=>{if(e.data==='activate-update')e.waitUntil(self.skipWaiting());else if(e.data?.type==='pwa-version'&&e.ports?.[0])e.ports[0].postMessage({version})})
+self.addEventListener('message',e=>{if(e.data?.type==='warm-boot-art')e.waitUntil(Promise.allSettled(artFiles.map(path=>cacheArt(new Request(path)))));else if(e.data==='activate-update')e.waitUntil(self.skipWaiting());else if(e.data?.type==='pwa-version'&&e.ports?.[0])e.ports[0].postMessage({version})})
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('simba-shell-')&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
 self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url)
  if(u.origin!==location.origin||e.request.method!=='GET')return
- if(e.request.mode==='navigate'&&['/','/offline.html'].includes(u.pathname))e.respondWith(fetch(e.request).catch(()=>caches.match('/offline.html')))
+ if(!u.search&&artFiles.includes(u.pathname))e.respondWith(cacheArt(e.request));else if(e.request.mode==='navigate'&&['/','/offline.html'].includes(u.pathname))e.respondWith(fetch(e.request).catch(()=>caches.match('/offline.html')))
  else if(files.includes(u.pathname+u.search))e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)))
 })
 async function ownPush(uid){

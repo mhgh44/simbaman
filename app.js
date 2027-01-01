@@ -2195,9 +2195,22 @@ document.addEventListener('pointerup',release);document.addEventListener('pointe
 
 /* ========== شروع ========== */
 {const h=location.hash.slice(1);if(PAGES[h])page=h}
-if(!navigator.onLine&&navigator.serviceWorker?.controller){if(SimbaDelegation.offlineGuard())window.SimbaBoot.fail('در ورود نیابتی، حالت آفلاین مجاز نیست. پس از اتصال دوباره تلاش کنید.');else location.replace('/offline.html')}
-else if(location.hash.startsWith('#join='))login()
-else load().catch(e=>{if(!$('.auth'))window.SimbaBoot.fail(e.message)})
+async function beginSimba(){
+ try{
+  await window.SimbaBoot?.stylesReady();
+  if(!window.SimbaBoot?.pending())return;
+  if(location.hash.startsWith('#join='))login();
+  else await load()
+ }catch(e){
+  if($('.auth'))return;
+  if(e.status===0&&!navigator.onLine&&navigator.serviceWorker?.controller){
+   if(SimbaDelegation.offlineGuard())window.SimbaBoot.fail('در ورود نیابتی، حالت آفلاین مجاز نیست. پس از اتصال دوباره تلاش کنید.');else location.replace('/offline.html');
+   return
+  }
+  window.SimbaBoot.fail(e.message)
+ }
+}
+beginSimba()
 
 /* Structured view over the existing plain-text document */
 function parts8(src){

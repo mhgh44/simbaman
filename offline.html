@@ -1,1 +1,50 @@
-<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>سیمبا | آفلاین</title><link rel="stylesheet" href="/style.css?v=9"><link rel="stylesheet" href="/modern.css?v=7"><script defer src="/offline-store.js"></script><script defer src="/offline.js"></script><section class="offline"><img src="/assets/simba-192.png" width="56" alt="سیمبا"><h1>حالت آفلاین</h1><p id="status">دسترسی آفلاین در تنظیمات دستگاه فعال نشده یا زمان آن تمام شده است.</p><form hidden id="draft"><label>وظیفهٔ جدید برای خودم<input required name="title" maxlength="300"></label><label>مهلت<input type="date" name="due"></label><button class="primary">ثبت برای همگام‌سازی</button></form><div id="rows"></div><a href="/">بررسی دوبارهٔ اتصال</a></section></html>
+<!doctype html>
+<html dir="rtl" lang="fa" data-theme="light" data-accent="amber">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fff">
+<title>سیمبا | آفلاین</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+:root{color-scheme:light;--surface:#fff;--panel:#fff;--soft:#f7f7f8;--line:#e4e6e9;--ink:#17202c;--sub:#5f6872;--base:#a14a00;--accent:var(--base);--tint:color-mix(in srgb,var(--accent) 10%,var(--surface));--shadow:0 12px 50px #1618240c}
+:root[data-accent=iris]{--base:#5b3fa8}:root[data-accent=teal]{--base:#00727f}:root[data-accent=sea]{--base:#0f5c53}:root[data-accent=blue]{--base:#2b4c9b}:root[data-accent=rose]{--base:#9b2c5e}
+:root[data-theme=dark]{color-scheme:dark;--surface:#15191f;--panel:#1b2129;--soft:#242b33;--line:#343c46;--ink:#f4f6f7;--sub:#b0bbc7;--accent:color-mix(in srgb,var(--base) 42%,#fff);--shadow:none}
+body{margin:0;background:var(--surface);color:var(--ink);font:15px/1.8 Tahoma,Arial,sans-serif;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+main{width:min(100%,520px);margin:auto}.has-data{display:block}.has-data main{margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:clamp(20px,5vw,36px);box-shadow:var(--shadow);text-align:center}
+.brand{font-size:15px;font-weight:700;display:inline-flex;gap:7px;align-items:center;margin-bottom:12px}.brand svg{border-radius:8px;background:var(--accent);padding:4px;color:var(--surface)}
+.signal{display:grid;place-items:center;width:104px;height:104px;background:var(--tint);border-radius:50%;margin:12px auto 16px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 15%,var(--line))}
+.signal svg{width:50px;height:50px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:clamp(20px,5vw,25px);line-height:1.5;margin:0 0 8px}h2{font-size:17px;margin:0 0 12px}
+.desc{color:var(--sub);margin:0 0 20px;font-size:13px}
+.notice{border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:12px 14px;text-align:right;font-size:13px;color:var(--sub);margin:16px 0}.notice p{margin:0}.notice b{display:block;color:var(--ink);font-size:13px;margin:0 0 3px}
+.reconnect,button{box-sizing:border-box;cursor:pointer;min-height:44px;border:1px solid var(--line);border-radius:12px;font:inherit;padding:9px 14px;background:var(--panel);color:var(--ink)}
+.reconnect,.primary{color:var(--surface);background:var(--accent);border-color:transparent;font-weight:700;text-decoration:none}
+.reconnect{display:flex;justify-content:center;align-items:center;gap:8px;width:100%;margin-top:14px}.reconnect svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.foot{color:var(--sub);font-size:11px;margin:14px 0 0}
+#work{margin-top:18px}#work h2{padding:0 2px}.panel{padding:16px;border:1px solid var(--line);background:var(--panel);border-radius:16px;margin:10px 0;display:grid;gap:10px;overflow-wrap:anywhere}
+.panel label{display:grid;gap:6px;color:var(--sub);font-size:13px}.panel label:first-child{color:var(--ink)}.panel input,.panel select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;color:var(--ink);background:var(--soft);min-width:0}.panel input:disabled,.panel select:disabled{opacity:.82}.panel p{font-size:13px;margin:0;color:var(--sub)}.panel button{width:100%}.panel .queue-tag{border-radius:9px;padding:6px 9px;background:var(--tint);color:var(--accent);font-weight:700}.panel-heading{font-size:14px;font-weight:bold;margin:0}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(min-width:700px){.has-data main{width:min(100%,680px)}#rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}#rows .panel{margin:0}}
+</style>
+<script src="/offline.js"></script>
+<script defer src="/offline-store.js"></script>
+</head>
+<body>
+<main>
+<section class="card" aria-labelledby="heading">
+<div class="brand"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><path d="M24 7H12a5 5 0 0 0 0 10h8a4.5 4.5 0 0 1 0 9H8"/><path stroke="#f4b52e" d="m18 13 3 3 5-6"/></g></svg> سیمبا</div>
+<div class="signal" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 8.82a15.4 15.4 0 0 1 3.5-2.37M8.53 16.11a6 6 0 0 1 6.94 0M2 2l20 20M10.66 5.05A15.53 15.53 0 0 1 22 8.82M5 12.86a11 11 0 0 1 3.5-2.3m7 .01a11 11 0 0 1 3.5 2.29M12 20h.01"/></svg></div>
+<h1 id="heading">اتصال به سیمبا برقرار نیست</h1>
+<p class="desc">این صفحه از حافظهٔ دستگاه نمایش داده می‌شود. برای ورود دوباره، اتصال اینترنت را بررسی کنید.</p>
+<div class="notice"><b id="status-title">دسترسی آفلاین</b><p id="status" role="status" aria-live="polite">نمایش کارهای آفلاین به تنظیمات دستگاه و اعتبار دسترسی وابسته است.</p></div>
+<a class="reconnect" href="/" id="reconnect"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 5.6M20 4v7h-7"/></svg> بررسی دوبارهٔ اتصال</a>
+<p class="foot">برای همگام‌سازی تغییرات، دوباره به سیمبا متصل شوید.</p>
+</section>
+<section id="work" hidden aria-labelledby="work-heading"><h2 id="work-heading">کارهای آفلاین</h2>
+<form hidden id="draft" class="panel"><h3 class="panel-heading">کار جدید برای خودم</h3><label>عنوان<input required name="title" maxlength="300"></label><label>مهلت<input type="date" name="due"></label><button class="primary">ثبت برای همگام‌سازی</button></form>
+<div id="rows"></div></section>
+<noscript><p>برای مشاهدهٔ کارهای آفلاین باید جاوااسکریپت مرورگر فعال باشد.</p></noscript>
+</main>
+</body></html>
