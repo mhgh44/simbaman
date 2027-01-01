@@ -25,6 +25,15 @@ from pathlib import Path
 from urllib.parse import urlsplit
 DB=os.getenv('SIMBA_DB','simba')
 PORT=int(os.getenv('SIMBA_PORT','8765'))
+
+# Exact public boot source groups, in the same execution and cascade order as the individual files.
+BOOT_MARKER='131-fast-entry'
+BOOT_GROUPS={'/boot-core.js': ['assets/simba-icons-0-468-0.js', 'impersonation-ui.js', 'offline-store.js', 'device.js', 'assets/cropper-1-7-1.min.js', 'avatar-crop.js', 'assets/chart-4-4-9.umd.js', 'project-charts.js', 'assets/sortable-1-15-6.min.js', 'kanban.js', 'assets/fuse-7-1-0.min.js', 'persian-search.js'], '/boot-features.js': ['web-voice.js', 'decor3d.js', 'doc-extras.js', 'file-preview.js', 'native-docs.js', 'workbook.js', 'task-views.js', 'task-detail.js', 'task-planning-ui.js', 'task-workflow-ui.js', 'user-ui.js', 'automation-ui.js'], '/boot-extra.js': ['assets/cytoscape-3-30-4.js', 'relation-panel.js', 'calendar-ui.js', 'release-guide.js', 'notification-ui.js', 'task-filter.js', 'ai-proposal-ui.js', 'reports.js'], '/style.css': ['style.css', 'assets/cropper-1-7-1.min.css', 'avatar-crop.css', 'impersonation-ui.css', 'project-dashboard.css', 'kanban.css', 'today-ui.css', 'web-voice.css', 'quick-task.css', 'decor3d.css', 'doc-extras.css', 'doc-knowledge.css', 'correlation-lab.css', 'native-docs.css', 'file-preview.css', 'workbook.css', 'task-views.css', 'task-detail.css', 'task-planning-ui.css', 'task-workflow-ui.css', 'user-ui.css', 'automation-ui.css', 'relation-panel.css', 'calendar-ui.css', 'notification-ui.css', 'release-guide.css', 'task-filter.css', 'ai-proposal-ui.css', 'reports.css', 'disk.css']}
+BOOT_BUNDLES={}
+for _path,_files in BOOT_GROUPS.items():
+    _separator=b'\n;\n' if _path.endswith('.js') else b'\n'
+    BOOT_BUNDLES[_path]=_separator.join(Path(_file).read_bytes() for _file in _files)+b'\n'
+
 BASE_FONTS=('vazir','estedad','noto','system','pinar','sahel','shabnam')
 PRIVATE_FONTS={'iranyekanx':('iranyekanx-vf.woff',),'dana':('dana-medium.woff2','dana-bold.woff2'),'iransans':('iransans-ultralight.woff2','iransans-light.woff2','iransans-regular.woff2','iransans-medium.woff2','iransans-bold.woff2','iransans-black.woff2')}
 FONT_ASSETS={name for names in PRIVATE_FONTS.values() for name in names}
@@ -89,7 +98,7 @@ class App(BaseHTTPRequestHandler):
         self.send_header('Content-Type',kind)
         self.send_header('Cache-Control',cache_control or ('no-store' if not self.path.startswith('/assets/') else 'private,max-age=86400'))
         # Exact inline boot script hashes for the root HTML only; no unsafe-inline scripts.
-        allowed="; script-src 'self' 'sha256-5VEwBZ6p3gOOGnJbmVDDP3f6QVXBxloBJe7NpGblDcc=' 'sha256-oJNxfL+j2ezq7df4nM5KNSZMIGQHoyIEXcy7YJc28iQ='" if kind.startswith('text/html') and urlsplit(self.path).path=='/' else ''
+        allowed="; script-src 'self' 'sha256-4OTxm1CmCEQHpVG3KxyMgDmO9Ul+IQD2ErL3YtgJEvg=' 'sha256-oJNxfL+j2ezq7df4nM5KNSZMIGQHoyIEXcy7YJc28iQ='" if kind.startswith('text/html') and urlsplit(self.path).path=='/' else ''
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
         if status!=304:self.send_header('Content-Length',str(len(raw)))
         if extra_headers:
@@ -98,10 +107,12 @@ class App(BaseHTTPRequestHandler):
         self.end_headers()
         if status!=304:self.wfile.write(raw)
     def serve_static(self,path):
-        if self.command=='GET' and (path in ('/','/assets/simba-icons-0-468-0.js','/impersonation-ui.js','/impersonation-ui.css','/calendar-ui.js','/calendar-ui.css','/app.js','/task-filter.js','/task-filter.css','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/automation-ui.js','/automation-ui.css','/reports.js','/reports.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/release-guide.js','/release-guide.css','/release-guides.json','/ai-proposal-ui.js','/ai-proposal-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/file-preview.js','/file-preview.css','/assets/preview-pdf-6.5.438.mjs','/assets/preview-pdf-worker-6.5.438.mjs','/assets/preview-mammoth-1.13.1.js','/assets/preview-marked-18.4.5.js','/assets/preview-purify-3.5.2.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
+        if self.command=='GET' and (path in ('/boot-core.js','/boot-features.js','/boot-extra.js','/','/assets/simba-icons-0-468-0.js','/impersonation-ui.js','/impersonation-ui.css','/calendar-ui.js','/calendar-ui.css','/app.js','/task-filter.js','/task-filter.css','/task-views.js','/task-views.css','/task-detail.js','/task-detail.css','/relation-panel.js','/relation-panel.css','/assets/cytoscape-3-30-4.js','/task-planning-ui.js','/task-planning-ui.css','/task-workflow-ui.js','/task-workflow-ui.css','/user-ui.js','/user-ui.css','/automation-ui.js','/automation-ui.css','/reports.js','/reports.css','/workbook.js','/workbook.css','/disk.css','/style.css','/manifest.webmanifest','/sw.js','/offline.html','/offline.js','/offline-store.js','/notification-ui.js','/notification-ui.css','/release-guide.js','/release-guide.css','/release-guides.json','/ai-proposal-ui.js','/ai-proposal-ui.css','/device.js','/modern.css','/avatar-crop.js','/avatar-crop.css','/assets/cropper-1-7-1.min.js','/assets/cropper-1-7-1.min.css','/assets/chart-4-4-9.umd.js','/project-charts.js','/project-dashboard.css','/assets/sortable-1-15-6.min.js','/kanban.js','/kanban.css','/assets/fuse-7-1-0.min.js','/persian-search.js','/today-ui.css','/web-voice.js','/web-voice.css','/quick-task.css','/decor3d.js','/decor3d.css','/assets/three.module.js','/assets/three.core.js','/assets/rounded-box-geometry.js','/file-preview.js','/file-preview.css','/assets/preview-pdf-6.5.438.mjs','/assets/preview-pdf-worker-6.5.438.mjs','/assets/preview-mammoth-1.13.1.js','/assets/preview-marked-18.4.5.js','/assets/preview-purify-3.5.2.js','/native-docs.js','/native-docs.css','/doc-knowledge.css','/correlation-lab.css','/doc-extras.js','/doc-extras.css','/assets/editor-checklist-1.6.0.js','/assets/editor-code-2.9.4.js','/assets/editor-delimiter-1.4.2.js','/assets/editor-editorjs-2.31.7.js','/assets/editor-header-2.8.9.js','/assets/editor-list-2.0.9.js','/assets/editor-quote-2.7.6.js','/assets/editor-table-2.4.6.js','/assets/code-beautify-1.15.4.js','/assets/code-beautify-css-1.15.4.js','/assets/code-beautify-html-1.15.4.js','/assets/code-acorn-8.15.0.js','/assets/code-sql-formatter-15.6.10.js','/assets/code-csstree-3.1.0.js') or re.fullmatch('/assets/[a-z0-9-]+[.](woff2|svg|png)',path)):
             f=Path(path[1:] or 'index.html')
-            check(f.is_file(),404)
-            raw=f.read_bytes();kind=mimetypes.guess_type(f.name)[0] or 'application/octet-stream'
+            exact=urlsplit(self.path).query=='v='+BOOT_MARKER
+            bundled=exact and path in BOOT_BUNDLES
+            check(bundled or f.is_file(),404)
+            raw=BOOT_BUNDLES[path] if bundled else f.read_bytes();kind=mimetypes.guess_type(f.name)[0] or 'application/octet-stream'
             compressible=len(raw)>1024 and (kind.startswith('text/') or kind in ('application/javascript','application/json','application/manifest+json'))
             enc={}
             for item in self.headers.get('Accept-Encoding','').lower().split(','):
@@ -114,6 +125,8 @@ class App(BaseHTTPRequestHandler):
             use_gzip=compressible and enc.get('gzip',enc.get('*',0))>0
             etag='"'+hashlib.sha256(raw).hexdigest()+('-gzip' if use_gzip else '-identity')+'"'
             cache='no-store' if path=='/' else 'private,max-age=86400' if path.startswith('/assets/') else 'private,max-age=300,must-revalidate' if path.endswith(('.css','.js')) and path!='/sw.js' and urlsplit(self.path).query.startswith('v=') else 'private,no-cache'
+            if exact and (bundled or path=='/app.js'):
+                cache='private,max-age=31536000,immutable'
             headers={'Vary':'Accept-Encoding'} if compressible else {}
             if path!='/':
                 headers['ETag']=etag

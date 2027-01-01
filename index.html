@@ -47,7 +47,7 @@ html[data-simba-boot-theme=dark]{color-scheme:dark}html[data-simba-boot-theme=li
 #simba-boot button[hidden]{display:none}
 html[data-simba-update] .boot-normal-label,html:not([data-simba-update]) .boot-update-label{display:none!important}
 </style>
-<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-57',marker='130-reliable-start';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
+<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-58',marker='131-fast-entry';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
 const themeCookie='__Host-simba-theme',themeKey='simba.boot.theme',accentCookie='__Host-simba-accent',accentKey='simba.boot.accent';
 const palettes=Object.freeze({amber:'#a14a00',iris:'#5b3fa8',teal:'#00727f',sea:'#0f5c53',blue:'#2b4c9b',rose:'#9b2c5e'});
 const validTheme=t=>['light','dark','system'].includes(t),validAccent=a=>typeof a==='string'&&Object.hasOwn(palettes,a);
@@ -109,82 +109,28 @@ const artCache='simba-boot-art-r188',artFiles=['/assets/three.module.js','/asset
 async function tryCachedOrbit(){try{if(!navigator.serviceWorker?.controller||!await caches.has(artCache))return;const c=await caches.open(artCache);const hits=await Promise.all(artFiles.map(f=>c.match(f)));if(hits.every(Boolean))enhanceOrbit(true)}catch{}}
 function afterScripts(){if(!slowConnection()&&phase==='loading')orbitTimer=setTimeout(()=>enhanceOrbit(false),150)}
 function warmOrbit(){if(slowConnection()||matchMedia('(prefers-reduced-motion: reduce)').matches)return;const send=()=>navigator.serviceWorker?.ready.then(r=>r.active?.postMessage({type:'warm-boot-art'})).catch(()=>{});if('requestIdleCallback' in window)requestIdleCallback(send,{timeout:5000});else setTimeout(send,3000)}
-function delayNotice(){if(phase!=='loading')return;if(!boot){timer=setTimeout(delayNotice,1000);return}document.getElementById('simba-boot-label').textContent='ارتباط کند است؛ بارگذاری ادامه دارد…';document.getElementById('simba-boot-retry').hidden=false}
+function delayNotice(){if(phase!=='loading')return;if(!boot){timer=setTimeout(delayNotice,1000);return}document.getElementById('simba-boot-label').textContent='ارتباط کند است؛ بارگذاری ادامه دارد؛ لطفاً صفحه را نبندید…';document.getElementById('simba-boot-retry').hidden=false}
 function markUpdate(){if(phase!=='loading')return;update=true;h.setAttribute('data-simba-update','');}
 const prior=safely(()=>JSON.parse(sessionStorage.getItem('simba.pwa.last-reload')||'null'));
 if(prior?.version===workerVersion&&Date.now()-prior.at<120000&&safely(()=>sessionStorage.getItem('simba.boot.consumed'))!==String(prior.at)){safely(()=>sessionStorage.setItem('simba.boot.consumed',String(prior.at)));markUpdate()}
 const last=safely(()=>sessionStorage.getItem('simba.boot.ready'));if(last&&last!==marker)markUpdate();
-const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<57)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
-function bind(){boot=document.getElementById('simba-boot');root=document.getElementById('root');if(update)markUpdate();const retry=document.getElementById('simba-boot-retry');retry.onclick=()=>location.reload();if(phase==='error')showError();else if(phase==='ready')reveal();else{tryCachedOrbit();if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',afterScripts,{once:true});else afterScripts()}}
+const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<58)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
+function bind(){boot=document.getElementById('simba-boot');root=document.getElementById('root');if(update)markUpdate();const retry=document.getElementById('simba-boot-retry');retry.onclick=()=>{retry.disabled=true;location.reload()};if(phase==='error')showError();else if(phase==='ready')reveal();else{tryCachedOrbit();if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',afterScripts,{once:true});else afterScripts()}}
 function reveal(){clearTimeout(timer);stopOrbit();h.style.removeProperty('--boot-accent');h.style.removeProperty('--boot-logo-fg');h.removeAttribute('data-simba-boot');h.removeAttribute('data-simba-update');h.removeAttribute('data-simba-boot-theme');h.removeAttribute('data-simba-boot-static');const bg=getComputedStyle(h).getPropertyValue('--bg').trim();if(bg)document.querySelector('meta[name=theme-color]').content=bg;if(root){root.inert=false;root.removeAttribute('aria-hidden')}boot?.remove()}
 function done(auth=true){if(phase!=='loading')return false;phase='ready';if(auth)safely(()=>sessionStorage.setItem('simba.boot.ready',marker));reveal();warmOrbit();return true}
 let message='آماده‌سازی فضای کار انجام نشد. دوباره تلاش کنید.';
 function showError(){if(!boot)return;boot.setAttribute('data-error','');document.getElementById('simba-boot-label').textContent=message;document.getElementById('simba-boot-retry').hidden=false}
 function fail(text){if(phase!=='loading')return false;phase='error';stopOrbit();message=text||message;clearTimeout(timer);showError();return true}
-timer=setTimeout(delayNotice,20000);
+timer=setTimeout(delayNotice,12000);
 addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement&&e.target.src.startsWith(location.origin+'/')&&e.target.defer)fail('بارگذاری برنامه ناموفق بود. دوباره تلاش کنید.')},true);
 window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==='loading',blocked:()=>phase!=='ready',theme:saveTheme,stylesReady});
 })();</script>
-<script defer src="/assets/simba-icons-0-468-0.js"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/style.css?v=130-reliable-start">
-<link rel="stylesheet" media="print" data-simba-style href="/assets/cropper-1-7-1.min.css">
-<link rel="stylesheet" media="print" data-simba-style href="/avatar-crop.css?v=87-ux1">
-<link rel="stylesheet" media="print" data-simba-style href="/impersonation-ui.css?v=106-ux1"><script defer src="/impersonation-ui.js?v=106-ux1"></script>
-<script defer src="/offline-store.js"></script><script defer src="/device.js?v=125-boot-board"></script>
-<script defer src="/assets/cropper-1-7-1.min.js"></script>
-<script defer src="/avatar-crop.js?v=120-lucide"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/project-dashboard.css?v=124-doc-transfer">
-<script defer src="/assets/chart-4-4-9.umd.js"></script>
-<script defer src="/project-charts.js?v=1"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/kanban.css?v=125-boot-board">
-<script defer src="/assets/sortable-1-15-6.min.js"></script>
-<script defer src="/kanban.js?v=105-ux1"></script>
-<script defer src="/assets/fuse-7-1-0.min.js"></script>
-<script defer src="/persian-search.js?v=1"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/today-ui.css?v=91-ux1">
-<link rel="stylesheet" media="print" data-simba-style href="/web-voice.css?v=111-ux1">
-<script defer src="/web-voice.js?v=120-lucide"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/quick-task.css?v=87-ux1">
-<link rel="stylesheet" media="print" data-simba-style href="/decor3d.css?v=128-report-dates">
-<script defer src="/decor3d.js?v=117-ux1"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/doc-extras.css?v=1">
-<link rel="stylesheet" media="print" data-simba-style href="/doc-knowledge.css?v=125-boot-board">
-<link rel="stylesheet" media="print" data-simba-style href="/correlation-lab.css?v=2">
-<script defer src="/doc-extras.js?v=120-lucide"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/native-docs.css?v=124-doc-transfer">
-<link rel="stylesheet" media="print" data-simba-style href="/file-preview.css?v=1">
-<script defer src="/file-preview.js?v=120-lucide"></script>
-<script defer src="/native-docs.js?v=125-boot-board"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/workbook.css?v=126-theme-toolbar">
-<script defer src="/workbook.js?v=125-boot-board"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/task-views.css?v=105-ux1">
-<link rel="stylesheet" media="print" data-simba-style href="/task-detail.css?v=2">
-<script defer src="/task-views.js?v=120-lucide"></script>
-<script defer src="/task-detail.js?v=87-ux1"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/task-planning-ui.css?v=1">
-<link rel="stylesheet" media="print" data-simba-style href="/task-workflow-ui.css?v=1">
-<script defer src="/task-planning-ui.js?v=2"></script>
-<script defer src="/task-workflow-ui.js?v=120-lucide"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/user-ui.css?v=3">
-<script defer src="/user-ui.js?v=120-lucide"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/automation-ui.css?v=87-ux1">
-<script defer src="/automation-ui.js?v=87-ux1"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/relation-panel.css?v=1">
-<script defer src="/assets/cytoscape-3-30-4.js"></script>
-<script defer src="/relation-panel.js?v=120-lucide"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/calendar-ui.css?v=118-layout">
-<script defer src="/calendar-ui.js?v=125-boot-board"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/notification-ui.css?v=103-ux1">
-<link rel="stylesheet" media="print" data-simba-style href="/release-guide.css?v=121-guide">
-<script defer src="/release-guide.js?v=121-guide"></script>
-<script defer src="/notification-ui.js?v=120-lucide"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/task-filter.css?v=129-appearance-mobile">
-<script defer src="/task-filter.js?v=120-lucide"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/ai-proposal-ui.css?v=1"><script defer src="/ai-proposal-ui.js?v=1"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/reports.css?v=2">
-<script defer src="/reports.js?v=128-report-dates"></script>
-<script defer src="/app.js?v=130-reliable-start"></script>
-<link rel="stylesheet" media="print" data-simba-style href="/disk.css?v=4"></head>
+<link rel="stylesheet" media="print" data-simba-style href="/style.css?v=131-fast-entry">
+<script defer src="/boot-core.js?v=131-fast-entry"></script>
+<script defer src="/boot-features.js?v=131-fast-entry"></script>
+<script defer src="/boot-extra.js?v=131-fast-entry"></script>
+<script defer src="/app.js?v=131-fast-entry"></script>
+</head>
 <body>
 <div id="simba-boot" role="status" aria-live="polite">
 <div class="simba-boot-body"><div class="simba-boot-art" aria-hidden="true"><div class="simba-boot-track"></div><div class="simba-boot-orbit"></div><div class="simba-boot-logo"><svg viewBox="0 0 32 32"><path d="M24 7H12a5 5 0 0 0 0 10h8a4 4 0 0 1 0 8H7"/><path class="d" d="M20 11l3 3 6-7"/></svg></div></div><p class="simba-boot-title">سیمبا</p><p class="simba-boot-label" id="simba-boot-label"><span class="boot-normal-label">در حال آماده‌سازی…</span><span class="boot-update-label">نسخهٔ جدید در حال آماده‌سازی است…</span></p><span class="simba-boot-dots" aria-hidden="true"><i></i><i></i><i></i></span><button id="simba-boot-retry" type="button" hidden>تلاش دوباره</button></div></div>
