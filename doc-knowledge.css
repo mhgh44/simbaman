@@ -219,7 +219,7 @@
 #view .dk-document:has(#native-doc-title) .dk-comments-section{display:none!important}
 #view .dk-notion:not(:has(#native-doc-title)) .dk-comments-section{
  margin-block-start:24px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;
- background:color-mix(in srgb,var(--accent) 6%,var(--paper));box-sizing:border-box;min-width:0;
+ --dk-chat-surface:#f3f3f3;--dk-chat-card:#fff;--dk-chat-border:#dedede; background:var(--dk-chat-surface);border-color:var(--dk-chat-border);box-sizing:border-box;min-width:0;
 }
 #view .dk-notion .dk-comments-section>header{min-height:34px;margin-block-end:12px;padding-block-end:9px;border-block-end:1px solid var(--line)}
 #view .dk-notion .dk-comments-section>header h2{font-size:.98rem;font-weight:690}
@@ -241,3 +241,8 @@
 #view .dk-tree-item .entity-code-chip{display:inline-flex;justify-self:start;inline-size:max-content;max-inline-size:100%;min-inline-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 5px}
 #view .dk-notion .dk-comments-section>header .dk-comments-refresh{color:var(--sub);background:var(--paper)}
 #view .dk-notion .dk-comments-section>header .dk-comments-refresh svg{width:20px;height:20px;flex:none}
+
+/* Discussion surfaces stay neutral across all six account accent palettes. */
+html.dark #view .dk-notion:not(:has(#native-doc-title)) .dk-comments-section{--dk-chat-surface:#262626;--dk-chat-card:#1c1c1c;--dk-chat-border:#414141}
+#view .dk-notion .dk-comments-section>header{border-block-end-color:var(--dk-chat-border)}
+#view .dk-notion .dk-comments-section .dk-thread,#view .dk-notion .dk-comments-section .dk-comment-form textarea,#view .dk-notion .dk-comments-section>header .dk-comments-refresh{background:var(--dk-chat-card);border-color:var(--dk-chat-border)}
