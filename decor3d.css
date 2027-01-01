@@ -285,3 +285,11 @@ html.dark #view[data-page=chat] .chat101:not(.chat101-empty) #history{--chat118-
 #view[data-page=chat] .chat101:not(.chat101-empty) #history::-webkit-scrollbar-thumb{background:var(--chat118-thumb);border-radius:20px;border:1px solid transparent;background-clip:padding-box}
 #view[data-page=chat] .chat101:not(.chat101-empty) #history::-webkit-scrollbar-thumb:hover{background:#918ba9;background-clip:padding-box}
 #view[data-page=chat] .chat101:not(.chat101-empty) .chat101-stage::before{inset-inline:max(8px,calc((100% - var(--chat115-column))/2 + 8px))}
+
+/* Dashboard scope: one segmented control with a single outline and clear selected state. */
+#view[data-page=home] .home101-scope-controls>.seg{display:inline-flex;align-items:stretch;flex:none;gap:2px;padding:2px;background:var(--paper);border:1px solid var(--line);border-radius:9px;white-space:nowrap;box-shadow:none}
+#view[data-page=home] .home101-scope-controls>.seg>button{flex:1 0 auto;min-height:36px;border:0;border-radius:6px;padding:4px 10px;background:transparent;color:var(--sub);box-shadow:none;font-weight:650;white-space:nowrap}
+#view[data-page=home] .home101-scope-controls>.seg>button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);box-shadow:none}
+#view[data-page=home] .home101-scope-controls>.seg>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#view[data-page=home] .home101-scope-controls>.seg>button[aria-pressed=true]:focus-visible{outline-color:var(--on-accent);outline-offset:-3px}
+@media(max-width:480px){#view[data-page=home] .home101-scope-controls{gap:5px;max-width:100%;flex-wrap:wrap}#view[data-page=home] .home101-scope-controls>.seg>button{min-height:42px;padding-inline:8px;font-size:.83rem}#view[data-page=home] .home101-scope-controls>.line{gap:4px;flex:none;flex-wrap:nowrap}#view[data-page=home] .home101-scope-controls>.line>.line-btn{padding-inline:7px;white-space:nowrap;min-height:44px}}
