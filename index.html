@@ -44,10 +44,10 @@ html[data-simba-boot-theme=dark]{color-scheme:dark}html[data-simba-boot-theme=li
 #simba-boot[data-error] .simba-boot-orbit,#simba-boot[data-error] .simba-boot-dots{display:none}
 #simba-boot[data-error] *{animation:none!important}
 #simba-boot button{border:1px solid var(--boot-ring);border-radius:12px;background:var(--boot-accent);color:var(--boot-logo-fg);font:inherit;padding:12px 18px;cursor:pointer}
-#simba-boot button[hidden]{display:none}
+#simba-boot button[hidden],#simba-boot-classic[hidden]{display:none} #simba-boot-classic{color:var(--boot-accent);padding:10px;font-weight:600}
 html[data-simba-update] .boot-normal-label,html:not([data-simba-update]) .boot-update-label{display:none!important}
 </style>
-<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-58',marker='131-fast-entry';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
+<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-59',marker='132-compatible-entry';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
 const themeCookie='__Host-simba-theme',themeKey='simba.boot.theme',accentCookie='__Host-simba-accent',accentKey='simba.boot.accent';
 const palettes=Object.freeze({amber:'#a14a00',iris:'#5b3fa8',teal:'#00727f',sea:'#0f5c53',blue:'#2b4c9b',rose:'#9b2c5e'});
 const validTheme=t=>['light','dark','system'].includes(t),validAccent=a=>typeof a==='string'&&Object.hasOwn(palettes,a);
@@ -109,23 +109,24 @@ const artCache='simba-boot-art-r188',artFiles=['/assets/three.module.js','/asset
 async function tryCachedOrbit(){try{if(!navigator.serviceWorker?.controller||!await caches.has(artCache))return;const c=await caches.open(artCache);const hits=await Promise.all(artFiles.map(f=>c.match(f)));if(hits.every(Boolean))enhanceOrbit(true)}catch{}}
 function afterScripts(){if(!slowConnection()&&phase==='loading')orbitTimer=setTimeout(()=>enhanceOrbit(false),150)}
 function warmOrbit(){if(slowConnection()||matchMedia('(prefers-reduced-motion: reduce)').matches)return;const send=()=>navigator.serviceWorker?.ready.then(r=>r.active?.postMessage({type:'warm-boot-art'})).catch(()=>{});if('requestIdleCallback' in window)requestIdleCallback(send,{timeout:5000});else setTimeout(send,3000)}
-function delayNotice(){if(phase!=='loading')return;if(!boot){timer=setTimeout(delayNotice,1000);return}document.getElementById('simba-boot-label').textContent='ارتباط کند است؛ بارگذاری ادامه دارد؛ لطفاً صفحه را نبندید…';document.getElementById('simba-boot-retry').hidden=false}
+function compatibilityLink(){const a=document.getElementById('simba-boot-classic');if(a&&!new URLSearchParams(location.search).has('entry')){a.href='/?entry=classic'+location.hash;a.hidden=false}}
+function delayNotice(){if(phase!=='loading')return;if(!boot){timer=setTimeout(delayNotice,1000);return}document.getElementById('simba-boot-label').textContent='ارتباط کند است؛ بارگذاری ادامه دارد؛ لطفاً صفحه را نبندید…';document.getElementById('simba-boot-retry').hidden=false;compatibilityLink()}
 function markUpdate(){if(phase!=='loading')return;update=true;h.setAttribute('data-simba-update','');}
 const prior=safely(()=>JSON.parse(sessionStorage.getItem('simba.pwa.last-reload')||'null'));
 if(prior?.version===workerVersion&&Date.now()-prior.at<120000&&safely(()=>sessionStorage.getItem('simba.boot.consumed'))!==String(prior.at)){safely(()=>sessionStorage.setItem('simba.boot.consumed',String(prior.at)));markUpdate()}
 const last=safely(()=>sessionStorage.getItem('simba.boot.ready'));if(last&&last!==marker)markUpdate();
-const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<58)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
+const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<59)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
 function bind(){boot=document.getElementById('simba-boot');root=document.getElementById('root');if(update)markUpdate();const retry=document.getElementById('simba-boot-retry');retry.onclick=()=>{retry.disabled=true;location.reload()};if(phase==='error')showError();else if(phase==='ready')reveal();else{tryCachedOrbit();if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',afterScripts,{once:true});else afterScripts()}}
 function reveal(){clearTimeout(timer);stopOrbit();h.style.removeProperty('--boot-accent');h.style.removeProperty('--boot-logo-fg');h.removeAttribute('data-simba-boot');h.removeAttribute('data-simba-update');h.removeAttribute('data-simba-boot-theme');h.removeAttribute('data-simba-boot-static');const bg=getComputedStyle(h).getPropertyValue('--bg').trim();if(bg)document.querySelector('meta[name=theme-color]').content=bg;if(root){root.inert=false;root.removeAttribute('aria-hidden')}boot?.remove()}
 function done(auth=true){if(phase!=='loading')return false;phase='ready';if(auth)safely(()=>sessionStorage.setItem('simba.boot.ready',marker));reveal();warmOrbit();return true}
 let message='آماده‌سازی فضای کار انجام نشد. دوباره تلاش کنید.';
-function showError(){if(!boot)return;boot.setAttribute('data-error','');document.getElementById('simba-boot-label').textContent=message;document.getElementById('simba-boot-retry').hidden=false}
+function showError(){if(!boot)return;boot.setAttribute('data-error','');document.getElementById('simba-boot-label').textContent=message;document.getElementById('simba-boot-retry').hidden=false;compatibilityLink()}
 function fail(text){if(phase!=='loading')return false;phase='error';stopOrbit();message=text||message;clearTimeout(timer);showError();return true}
 timer=setTimeout(delayNotice,12000);
 addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement&&e.target.src.startsWith(location.origin+'/')&&e.target.defer)fail('بارگذاری برنامه ناموفق بود. دوباره تلاش کنید.')},true);
 window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==='loading',blocked:()=>phase!=='ready',theme:saveTheme,stylesReady});
 })();</script>
-<link rel="stylesheet" media="print" data-simba-style href="/style.css?v=131-fast-entry">
+<link rel="stylesheet" media="print" data-simba-style href="/style.css?v=132-compatible-entry">
 <script defer src="/boot-core.js?v=131-fast-entry"></script>
 <script defer src="/boot-features.js?v=131-fast-entry"></script>
 <script defer src="/boot-extra.js?v=131-fast-entry"></script>
@@ -133,7 +134,7 @@ window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==
 </head>
 <body>
 <div id="simba-boot" role="status" aria-live="polite">
-<div class="simba-boot-body"><div class="simba-boot-art" aria-hidden="true"><div class="simba-boot-track"></div><div class="simba-boot-orbit"></div><div class="simba-boot-logo"><svg viewBox="0 0 32 32"><path d="M24 7H12a5 5 0 0 0 0 10h8a4 4 0 0 1 0 8H7"/><path class="d" d="M20 11l3 3 6-7"/></svg></div></div><p class="simba-boot-title">سیمبا</p><p class="simba-boot-label" id="simba-boot-label"><span class="boot-normal-label">در حال آماده‌سازی…</span><span class="boot-update-label">نسخهٔ جدید در حال آماده‌سازی است…</span></p><span class="simba-boot-dots" aria-hidden="true"><i></i><i></i><i></i></span><button id="simba-boot-retry" type="button" hidden>تلاش دوباره</button></div></div>
+<div class="simba-boot-body"><div class="simba-boot-art" aria-hidden="true"><div class="simba-boot-track"></div><div class="simba-boot-orbit"></div><div class="simba-boot-logo"><svg viewBox="0 0 32 32"><path d="M24 7H12a5 5 0 0 0 0 10h8a4 4 0 0 1 0 8H7"/><path class="d" d="M20 11l3 3 6-7"/></svg></div></div><p class="simba-boot-title">سیمبا</p><p class="simba-boot-label" id="simba-boot-label"><span class="boot-normal-label">در حال آماده‌سازی…</span><span class="boot-update-label">نسخهٔ جدید در حال آماده‌سازی است…</span></p><span class="simba-boot-dots" aria-hidden="true"><i></i><i></i><i></i></span><button id="simba-boot-retry" type="button" hidden>تلاش دوباره</button><a id="simba-boot-classic" href="/?entry=classic" hidden>ورود با روش سازگار</a></div></div>
 <div id="root" inert aria-hidden="true"></div>
 <script>window.SimbaBoot.bind()</script>
 <dialog id="modal"></dialog>
