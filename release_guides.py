@@ -2,6 +2,7 @@
 import datetime, json, pathlib, re
 ROOT=pathlib.Path(__file__).resolve().parent
 MARKER=re.compile(r'[1-9]\d{0,5}(?:-[a-zA-Z0-9][a-zA-Z0-9-]{0,40})?\Z')
+KINDS={'feature','improvement','fix'}
 ICONS={'tasks','calendar','chat','docs','table','settings','spark'}
 BAD=re.compile(r'https?://|<[^>]*>|\b(?:password|token|secret|api[_ -]?key)\s*[:=]|\b(?:TBD|TODO|PLACEHOLDER)\b|(?:رمز عبور|کلید محرمانه)\s*[:=]',re.I)
 GENERIC={'بهبود عملکرد','رفع اشکالات','نسخه جدید','به‌روزرسانی شد','تغییرات انجام شد','به‌روزرسانی سیمبا'}
@@ -41,7 +42,7 @@ def validate(data,marker):
             fs=section['features']
             if not isinstance(fs,list) or not 1<=len(fs)<=12:raise ValueError('feature details required')
             for f in fs:
-                if not isinstance(f,dict) or set(f)!={'icon','title','change','how'} or f['icon'] not in ICONS or not txt(f['title'],5,110) or f['title'] in titles or not txt(f['change'],28,700) or not txt(f['how'],28,700):raise ValueError('specific feature title, change and how-to required')
+                if not isinstance(f,dict) or set(f)!={'icon','title','change','how','kind'} or f.get('kind') not in KINDS or f['icon'] not in ICONS or not txt(f['title'],5,110) or f['title'] in titles or not txt(f['change'],28,700) or not txt(f['how'],28,700):raise ValueError('specific feature title, change and how-to required')
                 if f['change'].strip()==f['how'].strip():raise ValueError('how-to must not duplicate change')
                 titles.add(f['title'])
     if marker not in seen or rows[-1]['marker']!=marker:raise ValueError('current exact marker needs its own final guide')

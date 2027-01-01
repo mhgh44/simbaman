@@ -8,6 +8,7 @@ const B=(text,cls,action)=>{const b=E('button',cls,text);b.type='button';b.addEv
 const isoDate=d=>{try{return new Intl.DateTimeFormat('fa-IR-u-ca-persian',{day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Tehran'}).format(new Date(d+'T12:00:00Z'))}catch{return d}};
 const versionLabel=r=>'نسخه '+r.version.toLocaleString('fa-IR');
 function prose(value){const p=E('p','');const parts=String(value).split(/([A-Z][A-Z0-9]{1,7}-(?:DOC|WS)-[0-9]{3,})/g);parts.forEach((v,i)=>{if(i%2){const b=E('bdi','rg-code',v);b.dir='ltr';p.append(b)}else p.append(document.createTextNode(v))});return p}
+const categories=[{kind:'feature',title:'ویژگی‌های جدید',glyph:'spark'},{kind:'improvement',title:'بهبودها',glyph:'settings'},{kind:'fix',title:'رفع مشکلات',glyph:'tasks'}];
 const glyphKeys={tasks:'check',calendar:'calendar',chat:'chat',docs:'doc',table:'table',settings:'settings',spark:'sun'};
 function glyph(name){const n=E('span','rg-glyph');n.setAttribute('aria-hidden','true');if(typeof icon==='function')n.innerHTML=icon(glyphKeys[name]||'sun');return n}
 function artwork(){const n=E('div','rg-art');n.setAttribute('aria-hidden','true');n.innerHTML='<svg viewBox="0 0 160 112" fill="none" focusable="false"><path class="rg-illustration-bg" d="M21 57C17 35 40 14 67 19c16 3 22 17 42 17 27 0 40 21 29 44-10 21-43 25-71 21S25 82 21 57Z"/><path class="rg-illustration-line" d="M18 92h124M127 20v17m-8-8h16M33 16v8m-4-4h8"/><rect class="rg-illustration-sheet" x="48" y="19" width="68" height="73" rx="11"/><path class="rg-illustration-line" d="M62 35h34M62 47h21M62 60h34M62 72h21"/><rect class="rg-illustration-accent" x="88" y="58" width="39" height="31" rx="8"/><path class="rg-illustration-check" d="m98 73 7 7 13-14"/><circle class="rg-illustration-dot" cx="30" cy="65" r="4"/><circle class="rg-illustration-dot" cx="136" cy="54" r="3"/></svg>';return n}
@@ -28,7 +29,7 @@ function loadData(id){if(source?.id===id)return Promise.resolve(source);if(fetch
   if(data?.schema_version!==1||!Array.isArray(data.releases))throw Error('invalid guide');
   const i=data.releases.findIndex(x=>x?.marker===id);
   if(i<0)throw Error('loaded release missing');
-  const entries=data.releases.slice(0,i+1).filter(x=>markerPattern.test(x?.marker||'')&&Number.isInteger(x.version)&&typeof x.title==='string'&&typeof x.summary==='string'&&typeof x.date==='string'&&Array.isArray(x.sections)&&x.sections.length&&x.sections.every(s=>typeof s.title==='string'&&Array.isArray(s.features)&&s.features.length&&s.features.every(f=>typeof f.title==='string'&&typeof f.change==='string'&&typeof f.how==='string')));
+  const entries=data.releases.slice(0,i+1).filter(x=>markerPattern.test(x?.marker||'')&&Number.isInteger(x.version)&&typeof x.title==='string'&&typeof x.summary==='string'&&typeof x.date==='string'&&Array.isArray(x.sections)&&x.sections.length&&x.sections.every(s=>typeof s.title==='string'&&Array.isArray(s.features)&&s.features.length&&s.features.every(f=>typeof f.title==='string'&&typeof f.change==='string'&&typeof f.how==='string'&&categories.some(k=>k.kind===f.kind))));
   if(entries.at(-1)?.marker!==id)throw Error('guide invalid');
   return source={id,entries,current:entries.at(-1)}
  }).finally(()=>{if(fetching?.id===id)fetching=null});
@@ -50,12 +51,23 @@ function renderGuide(host,data,release,manual){
  const version=E('span','rg-pill',versionLabel(release));if(release.marker===data.id)meta.append(version,E('span','rg-current','نسخهٔ جاری'));else meta.append(version);
  const date=E('time','rg-date',isoDate(release.date));date.dateTime=release.date;meta.append(date);
  const h=E('h1','rg-title',release.title);h.id='rg-title';intro.append(meta,h,E('p','rg-intro',release.summary));hero.append(intro,artwork());body.append(hero);
- const nav=E('div','rg-index');
- const heading=E('h2','rg-index-title','تغییرات و روش استفاده');nav.append(heading);
- body.append(nav);
- for(const s of release.sections){const section=E('section','rg-section'),title=E('h3','rg-section-title',s.title),grid=E('div','rg-grid');section.append(title,grid);
-  for(const f of s.features){const card=E('article','rg-card'),cardHead=E('div','rg-card-head');cardHead.append(glyph(f.icon),E('h4','',f.title));const changed=E('div','rg-change');changed.append(E('b','rg-caption','چه چیزی تغییر کرد'),prose(f.change));const how=E('div','rg-how');how.append(E('b','rg-caption','چطور استفاده کنم؟'),prose(f.how));card.append(cardHead,changed,how);grid.append(card)}
-  body.append(section)
+ const nav=E('section','rg-index');nav.setAttribute('aria-labelledby','rg-index-heading');
+ const navHead=E('div','rg-index-head'),navTitle=E('div','rg-index-label'),heading=E('h2','rg-index-title','تغییرات و روش استفاده');heading.id='rg-index-heading';
+ navTitle.append(glyph('docs'),heading);navHead.append(navTitle);
+ const count=release.sections.reduce((n,s)=>n+s.features.length,0);navHead.append(E('span','rg-index-count',count.toLocaleString('fa-IR')+' تغییر'));
+ const links=E('div','rg-index-links');nav.append(navHead,links);body.append(nav);
+ for(const cat of categories){
+  const sections=release.sections.map(s=>({title:s.title,features:s.features.filter(f=>f.kind===cat.kind)})).filter(s=>s.features.length);
+  const total=sections.reduce((n,s)=>n+s.features.length,0);if(!total)continue;
+  const group=E('section','rg-category rg-kind-'+cat.kind),groupHead=E('div','rg-category-head'),groupTitle=E('h3','rg-category-title',cat.title);groupTitle.id='rg-kind-'+cat.kind;group.setAttribute('aria-labelledby',groupTitle.id);
+  groupHead.append(glyph(cat.glyph),groupTitle,E('span','rg-category-count',total.toLocaleString('fa-IR')));group.append(groupHead);
+  const link=B('', 'rg-jump rg-kind-'+cat.kind,()=>{body.scrollTo({top:body.scrollTop+group.getBoundingClientRect().top-body.getBoundingClientRect().top-10,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});groupTitle.setAttribute('tabindex','-1');groupTitle.focus({preventScroll:true})});
+  link.append(E('span','rg-jump-dot'),E('span','',cat.title),E('span','rg-jump-count',total.toLocaleString('fa-IR')));links.append(link);
+  for(const s of sections){const section=E('section','rg-section'),title=E('h4','rg-section-title',s.title),grid=E('div','rg-grid');section.append(title,grid);
+   for(const f of s.features){const card=E('article','rg-card'),cardHead=E('div','rg-card-head');cardHead.append(glyph(f.icon),E('h5','',f.title));const changed=E('div','rg-change');changed.append(E('b','rg-caption','چه چیزی تغییر کرد'),prose(f.change));const how=E('div','rg-how');how.append(E('b','rg-caption','چطور استفاده کنم؟'),prose(f.how));card.append(cardHead,changed,how);grid.append(card)}
+   group.append(section)
+  }
+  body.append(group)
  }
 }
 function canShow(a){return isReady(a)&&!document.hidden&&navigator.onLine&&!dialog?.open&&!document.querySelector('dialog[open],.ntf-overlay,[aria-modal="true"],.wb-editing')}
