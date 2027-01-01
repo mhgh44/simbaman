@@ -5,9 +5,9 @@ import user_access as ua,user_enforce as ue
 TZ=ZoneInfo('Asia/Tehran')
 LIMIT=10000
 FIELDS={
- 'tasks':{'id':('شناسه','text'),'title':('عنوان','text'),'project':('پروژه','text'),'assignee':('مسئول','text'),'state':('وضعیت معنایی','text'),'workflow_state':('وضعیت گردش کار','text'),'assignee_id':('شناسه مسئول','text'),'project_id':('شناسه پروژه','text'),'tags':('برچسب','text'),'priority':('اولویت','text'),'created':('ایجاد','date'),'due':('سررسید','date'),'completed':('تکمیل','date'),'estimate_hours':('تخمین ساعت','number'),'actual_hours':('زمان ثبت‌شده ساعت','number'),'done':('تکمیل شده','bool'),'overdue':('عقب‌افتاده','bool'),'no_due':('بدون موعد','bool'),'blocked':('مانع مجاز قابل مشاهده','bool'),'is_subtask':('زیرکار','bool'),'manual_progress':('پیشرفت دستی درصد','number'),'weight':('وزن','number'),'lead_hours':('Lead time ساعت','number'),'cycle_hours':('Cycle time ساعت','number'),'wait_hours':('زمان انتظار ساعت','number'),'doing_hours':('زمان در حال انجام ساعت','number'),'reopens':('بازگشایی','number'),'on_time':('به‌موقع','bool'),'delay_days':('تأخیر روز','number')},
+ 'tasks':{'id':('شناسه','text'),'title':('عنوان','text'),'project':('پروژه','text'),'assignee':('مسئول','text'),'creator':('ثبت‌کننده / سازنده کار','text'),'state':('وضعیت معنایی','text'),'workflow_state':('وضعیت گردش کار','text'),'assignee_id':('شناسه مسئول','text'),'project_id':('شناسه پروژه','text'),'tags':('برچسب','text'),'priority':('اولویت','text'),'created':('ایجاد','date'),'due':('سررسید','date'),'completed':('تکمیل','date'),'estimate_hours':('تخمین ساعت','number'),'actual_hours':('زمان ثبت‌شده ساعت','number'),'done':('تکمیل شده','bool'),'overdue':('عقب‌افتاده','bool'),'no_due':('بدون موعد','bool'),'blocked':('مانع مجاز قابل مشاهده','bool'),'is_subtask':('زیرکار','bool'),'manual_progress':('پیشرفت دستی درصد','number'),'weight':('وزن','number'),'lead_hours':('مدت ثبت تا تکمیل (ساعت)','number'),'cycle_hours':('مدت شروع تا تکمیل (ساعت)','number'),'wait_hours':('زمان انتظار ساعت','number'),'doing_hours':('زمان در حال انجام ساعت','number'),'reopens':('بازگشایی','number'),'on_time':('به‌موقع','bool'),'delay_days':('تأخیر روز','number')},
  'projects':{'id':('شناسه','text'),'title':('پروژه','text'),'created':('ایجاد','date'),'planned_start':('شروع برنامه','date'),'planned_end':('پایان برنامه','date'),'archived':('آرشیو','bool')},
- 'time':{'id':('شناسه','text'),'task':('وظیفه','text'),'project':('پروژه','text'),'member':('عضو','text'),'date':('روز ثبت','date'),'hours':('مدت بسته شده ساعت','number')},
+ 'time':{'id':('شناسه','text'),'task':('کار','text'),'project':('پروژه','text'),'member':('عضو','text'),'date':('روز ثبت','date'),'hours':('مدت بسته شده ساعت','number')},
  'docs':{'id':('شناسه','text'),'title':('سند','text'),'project':('پروژه','text'),'created':('ایجاد','date'),'status':('وضعیت','text')},
  'relations':{'id':('شناسه','text'),'type':('نوع رابطه','text'),'source':('مبدأ','text'),'target':('مقصد','text'),'project':('پروژه مبدأ','text'),'created':('ایجاد','date')},
  'notifications':{'id':('شناسه','text'),'type':('نوع اعلان شخصی','text'),'created':('ایجاد','date'),'urgent':('فوری','bool')},
@@ -15,16 +15,23 @@ FIELDS={
  'capacity':{'id':('شناسه','text'),'project':('پروژه','text'),'member':('عضو','text'),'sprint':('اسپرینت','text'),'starts':('شروع','date'),'ends':('پایان','date'),'hours':('ظرفیت ساعت','number')},
  'milestones':{'id':('شناسه','text'),'project':('پروژه','text'),'title':('نقطه عطف','text'),'due':('موعد','date'),'done':('تکمیل شده','bool')},
 }
-LABELS={'tasks':'وظایف','projects':'پروژه‌ها','time':'زمان ثبت‌شده','sheet':'کاربرگ','docs':'اسناد','relations':'ارتباطات','notifications':'اعلان‌های شخصی','automation':'اتوماسیون شخصی','capacity':'ظرفیت اسپرینت','milestones':'نقاط عطف'}
+LABELS={'tasks':'کارها','projects':'پروژه‌ها','time':'زمان ثبت‌شده','sheet':'کاربرگ','docs':'اسناد','relations':'ارتباطات','notifications':'اعلان‌های شخصی','automation':'اتوماسیون شخصی','capacity':'ظرفیت اسپرینت','milestones':'نقاط عطف'}
 DATES={'tasks':'created','projects':'created','time':'date','docs':'created','relations':'created','notifications':'created','automation':'created','capacity':'starts','milestones':'due'}
 def req(ok):
     if not ok:raise ValueError('گزارش نامعتبر است.')
 def date(v):
     if v is None or v=='':return None
-    if isinstance(v,datetime.datetime):return v.astimezone(TZ).date().isoformat()
-    if isinstance(v,datetime.date):return v.isoformat()
-    if type(v) is int:return datetime.datetime.fromtimestamp(v,TZ).date().isoformat() if v>0 else None
-    return datetime.date.fromisoformat(v).isoformat()
+    try:
+        if isinstance(v,datetime.datetime):
+            t=v if v.tzinfo else v.replace(tzinfo=TZ)
+            return t.astimezone(TZ).date().isoformat()
+        if isinstance(v,datetime.date):return v.isoformat()
+        if type(v) is int:return datetime.datetime.fromtimestamp(v,TZ).date().isoformat() if v>0 else None
+        if not isinstance(v,str):return None
+        if len(v)==10:return datetime.date.fromisoformat(v).isoformat()
+        t=datetime.datetime.fromisoformat(v.replace('Z','+00:00'))
+        return date(t)
+    except (ValueError,TypeError,OverflowError,OSError):return None
 def num(v):
     if v is None:return None
     try:return float(v)
@@ -99,7 +106,7 @@ def task_rows(s,p,history_needed=True):
     c=s.c;s.require_project(p)
     ps=[str(p)] if p else list(s.projects)+['']
     allmeta={r['task']:r for r in c.execute('SELECT * FROM simba_task_meta WHERE NOT deleted AND project=ANY(%s)',(ps,))}
-    q="""SELECT e.payload,m.created_at,m.manual_progress,m.progress_mode,m.weight,m.parent,m.status_id,
+    q="""SELECT e.payload,m.created_at,m.created_by,m.manual_progress,m.progress_mode,m.weight,m.parent,m.status_id,
       x.seconds estimate,coalesce(te.seconds,0) actual,ss.project time_project
       FROM entities e LEFT JOIN simba_task_meta m ON m.task=e.id AND NOT m.deleted
       LEFT JOIN task_time_estimate x ON x.task=e.id LEFT JOIN task_schedule_scope ss ON ss.task=e.id
@@ -117,11 +124,11 @@ def task_rows(s,p,history_needed=True):
     today=datetime.datetime.now(TZ).date().isoformat();out=[]
     workflows={x['project']:{v['id']:v['name'] for v in x['statuses']} for x in c.execute('SELECT project,statuses FROM simba_task_workflows WHERE project=ANY(%s)',(ps,))}
     for tid,r in visible.items():
-        t=r['payload'];p2=t.get('project') or '';done=t['state']==2;due=t.get('due') or None
+        t=r['payload'];p2=t.get('project') or '';done=t['state']==2;due=date(t.get('due'))
         h=history(events.get(tid,[]),t,today) if history_needed else {}
         origin_ok=r['time_project']==(int(p2) if p2 else None)
         estimate=num(r['estimate'])/3600 if origin_ok and r['estimate'] is not None else None
-        item=dict(id=tid,title=t['title'],project=s.label(p2),assignee=s.member(t.get('uid')),assignee_id=str(t['uid']) if t.get('uid') else '',project_id=str(p2),tags=t.get('tags',''),workflow_state=workflows.get(str(p2),{}).get(r['status_id'],['ثبت','در حال انجام','انجام شده'][t['state']]),state=['ثبت','در حال انجام','انجام شده'][t['state']],priority=['عادی','مهم','فوری'][t['level']],created=date(r['created_at']),due=due,done=done,overdue=bool(not done and due and due<today),no_due=not bool(due),blocked=tid in blocked,is_subtask=r['parent'] in visible,estimate_hours=estimate,actual_hours=num(r['actual'])/3600 if origin_ok else None,manual_progress=num(r['manual_progress']) if r['progress_mode']=='manual' else None,weight=num(r['weight']))
+        item=dict(id=tid,title=t['title'],project=s.label(p2),assignee=s.member(t.get('uid')),creator=s.member(r['created_by']) if r['created_by'] in s.people else 'نامشخص',assignee_id=str(t['uid']) if t.get('uid') else '',project_id=str(p2),tags=t.get('tags',''),workflow_state=workflows.get(str(p2),{}).get(r['status_id'],['ثبت','در حال انجام','انجام شده'][t['state']]),state=['ثبت','در حال انجام','انجام شده'][t['state']],priority=['عادی','مهم','فوری'][t['level']],created=date(r['created_at']),due=due,done=done,overdue=bool(not done and due and due<today),no_due=not bool(due),blocked=tid in blocked,is_subtask=r['parent'] in visible,estimate_hours=estimate,actual_hours=num(r['actual'])/3600 if origin_ok else None,manual_progress=num(r['manual_progress']) if r['progress_mode']=='manual' else None,weight=num(r['weight']))
         item.update(h)
         if item.get('created') is None:item['created']=date(r['created_at'])
         if not done and due:item['delay_days']=max(0,(datetime.date.fromisoformat(today)-datetime.date.fromisoformat(due)).days)
@@ -162,7 +169,7 @@ def sheet_rows(s,sid,p):
             try:
                 if val in (None,''):v=None
                 elif typ=='number':v=num(val)
-                elif typ=='date':v=date(str(val)[:10])
+                elif typ=='date':v=date(val)
                 elif typ=='bool':v=val in ('true','1',True,1) if val in ('true','false','1','0',True,False,0,1) else None
                 else:v=str(val)[:4000]
             except (ValueError,TypeError):v=None

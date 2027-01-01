@@ -42,7 +42,7 @@ html:not([data-simba-update]) #simba-boot .simba-boot-art,html:not([data-simba-u
 #simba-boot button[hidden]{display:none}
 html[data-simba-update] .boot-normal-label,html:not([data-simba-update]) .boot-update-label{display:none!important}
 </style>
-<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-53',marker='126-theme-toolbar';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
+<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-55',marker='128-report-dates';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
 const themeCookie='__Host-simba-theme',themeKey='simba.boot.theme',validTheme=t=>['light','dark','system'].includes(t);
 function readThemeCookie(){return safely(()=>{for(const entry of document.cookie.split(';')){const [key,value]=entry.trim().split('=');if(key===themeCookie&&validTheme(value))return value}return null})}
 function saveTheme(t){if(!validTheme(t))return; safely(()=>localStorage.setItem(themeKey,t));safely(()=>{document.cookie=themeCookie+'='+t+'; Path=/; Max-Age=31536000; SameSite=Lax; Secure'})}
@@ -53,7 +53,7 @@ function markUpdate(){if(phase!=='loading')return;update=true;h.setAttribute('da
 const prior=safely(()=>JSON.parse(sessionStorage.getItem('simba.pwa.last-reload')||'null'));
 if(prior?.version===workerVersion&&Date.now()-prior.at<120000&&safely(()=>sessionStorage.getItem('simba.boot.consumed'))!==String(prior.at)){safely(()=>sessionStorage.setItem('simba.boot.consumed',String(prior.at)));markUpdate()}
 const last=safely(()=>sessionStorage.getItem('simba.boot.ready'));if(last&&last!==marker)markUpdate();
-const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<53)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
+const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<55)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
 function bind(){boot=document.getElementById('simba-boot');root=document.getElementById('root');if(update)markUpdate();const retry=document.getElementById('simba-boot-retry');retry.onclick=()=>location.reload();if(phase==='error')showError();else if(phase==='ready')reveal()}
 function reveal(){clearTimeout(timer);h.removeAttribute('data-simba-boot');h.removeAttribute('data-simba-update');h.removeAttribute('data-simba-boot-theme');h.removeAttribute('data-simba-boot-static');const bg=getComputedStyle(h).getPropertyValue('--bg').trim();if(bg)document.querySelector('meta[name=theme-color]').content=bg;if(root){root.inert=false;root.removeAttribute('aria-hidden')}boot?.remove()}
 function done(auth=true){if(phase!=='loading')return false;phase='ready';if(auth)safely(()=>sessionStorage.setItem('simba.boot.ready',marker));reveal();return true}
@@ -65,7 +65,7 @@ addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement&&e.target.
 window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==='loading',blocked:()=>phase!=='ready',theme:saveTheme,clearTheme});
 })();</script>
 <script defer src="/assets/simba-icons-0-468-0.js"></script>
-<link rel="stylesheet" href="/style.css?v=127-home-scope">
+<link rel="stylesheet" href="/style.css?v=128-report-dates">
 <link rel="stylesheet" href="/assets/cropper-1-7-1.min.css">
 <link rel="stylesheet" href="/avatar-crop.css?v=87-ux1">
 <link rel="stylesheet" href="/impersonation-ui.css?v=106-ux1"><script defer src="/impersonation-ui.js?v=106-ux1"></script>
@@ -84,7 +84,7 @@ window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==
 <link rel="stylesheet" href="/web-voice.css?v=111-ux1">
 <script defer src="/web-voice.js?v=120-lucide"></script>
 <link rel="stylesheet" href="/quick-task.css?v=87-ux1">
-<link rel="stylesheet" href="/decor3d.css?v=127-home-scope">
+<link rel="stylesheet" href="/decor3d.css?v=128-report-dates">
 <script defer src="/decor3d.js?v=117-ux1"></script>
 <link rel="stylesheet" href="/doc-extras.css?v=1">
 <link rel="stylesheet" href="/doc-knowledge.css?v=125-boot-board">
@@ -121,7 +121,7 @@ window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==
 <script defer src="/task-filter.js?v=120-lucide"></script>
 <link rel="stylesheet" href="/ai-proposal-ui.css?v=1"><script defer src="/ai-proposal-ui.js?v=1"></script>
 <link rel="stylesheet" href="/reports.css?v=2">
-<script defer src="/reports.js?v=87-ux1"></script>
+<script defer src="/reports.js?v=128-report-dates"></script>
 <script defer src="/app.js?v=126-theme-toolbar"></script>
 <link rel="stylesheet" href="/disk.css?v=4"></head>
 <body>

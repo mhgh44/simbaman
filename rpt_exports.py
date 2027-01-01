@@ -67,10 +67,10 @@ def jalali(v):
     s=text(v)
     try:
         # Dates remain Gregorian ISO in data; this is a companion display only.
-        if len(s)==10:d=dt.date.fromisoformat(s);return workbook_types.gregorian_to_jalali(d)
+        if len(s)==10:d=dt.date.fromisoformat(s);return workbook_types.gregorian_to_jalali(d).replace('-','/').translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹'))
         t=dt.datetime.fromisoformat(s.replace('Z','+00:00'))
         if t.tzinfo:t=t.astimezone(TZ)
-        return workbook_types.gregorian_to_jalali(t.date())+' '+t.strftime('%H:%M:%S')
+        return (workbook_types.gregorian_to_jalali(t.date()).replace('-','/')+' '+t.strftime('%H:%M:%S')).translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹'))
     except (ValueError,TypeError,OverflowError):return 'تبدیل شمسی نامعتبر'
 def timestamp(value=None):
     if value is None:t=dt.datetime.now(TZ)
@@ -115,7 +115,7 @@ def validate_result(result):
 def display_data(cols,rows):
     headers=[];out=[]
     for c in cols:
-        headers.append(c['label'])
+        headers.append(c['label']+(' (ISO میلادی)' if c['type']=='date' else ''))
         if c['type']=='date':headers.append(c['label']+' (شمسی)')
     require((len(rows)+1)*len(headers)<=MAX_CELLS,'تعداد سلول‌های نمای شمسی بیش از حد مجاز است.')
     for row in rows:

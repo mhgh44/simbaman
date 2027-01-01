@@ -89,7 +89,7 @@ class App(BaseHTTPRequestHandler):
         self.send_header('Content-Type',kind)
         self.send_header('Cache-Control','no-store' if not self.path.startswith('/assets/') else 'private,max-age=86400')
         # Exact inline boot script hashes for the root HTML only; no unsafe-inline scripts.
-        allowed="; script-src 'self' 'sha256-aRXuHruIw6/xU4SMhEE8SxAXy3z0fugIu1xCxDhM70k=' 'sha256-oJNxfL+j2ezq7df4nM5KNSZMIGQHoyIEXcy7YJc28iQ='" if kind.startswith('text/html') and urlsplit(self.path).path=='/' else ''
+        allowed="; script-src 'self' 'sha256-UUJyPVfzPwiIZzA2X48LxxK2jU3/3joLrOI8OL/nlwU=' 'sha256-oJNxfL+j2ezq7df4nM5KNSZMIGQHoyIEXcy7YJc28iQ='" if kind.startswith('text/html') and urlsplit(self.path).path=='/' else ''
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
         self.send_header('Content-Length',str(len(raw)))
         if extra_headers:

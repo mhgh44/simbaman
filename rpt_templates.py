@@ -4,8 +4,8 @@ def m(id,op,field=None,label=None):
     if field:v['field']=field
     if label:v['label']=label
     return v
-TASK_COL=['id','title','project','assignee','workflow_state','due','done','overdue','estimate_hours','actual_hours']
-TEAM=[m('assigned','count',label='تعداد وظایف'),m('finished','count_true','done','تکمیل'),m('late','count_true','overdue','عقب‌افتاده'),m('missing_due','count_true','no_due','بدون موعد'),m('blocked_n','count_true','blocked','مانع مجاز'),m('estimated','sum','estimate_hours','تخمین ساعت'),m('actual','sum','actual_hours','ثبت ساعت'),m('ontime','on_time_rate')]
+TASK_COL=['id','title','project','assignee','creator','workflow_state','due','done','overdue','estimate_hours','actual_hours']
+TEAM=[m('assigned','count',label='تعداد کارها'),m('finished','count_true','done','تکمیل'),m('late','count_true','overdue','عقب‌افتاده'),m('missing_due','count_true','no_due','بدون موعد'),m('blocked_n','count_true','blocked','مانع مجاز'),m('estimated','sum','estimate_hours','تخمین ساعت'),m('actual','sum','actual_hours','ثبت ساعت'),m('ontime','on_time_rate')]
 def task(group=None,filters=None,metrics=None,chart='bar'):
     return {'source':'tasks','columns':TASK_COL,'filters':filters or [],'group':group or [],'metrics':metrics or TEAM,'chart':chart}
 def templates():
@@ -25,9 +25,9 @@ def templates():
 DASH_NAMES={
  'team':('تیم و توزیع کار','تعداد، تکمیل، تأخیر و زمان بر اساس مسئول؛ بدون رتبه‌بندی.'),
  'project':('پروژه‌ها و پیشرفت','روش‌های شمارش و تخمین جداگانه؛ اطلاعات برنامه و نقاط عطف ثبت‌شده.'),
- 'analysis':('نیازمندی و تحلیل','وظایف بر اساس برچسب قابل تنظیم تیم؛ کار بدون موعد و مانع.'),
- 'dev':('توسعه','وظایف توسعه بر اساس برچسب قابل تنظیم و زمان ثبت‌شده.'),
- 'qa':('تست و پذیرش','وظایف تست بر اساس برچسب قابل تنظیم و وضعیت.'),
+ 'analysis':('نیازمندی و تحلیل','کارها بر اساس برچسب قابل تنظیم تیم؛ کار بدون موعد و مانع.'),
+ 'dev':('توسعه','کارها توسعه بر اساس برچسب قابل تنظیم و زمان ثبت‌شده.'),
+ 'qa':('تست و پذیرش','کارها تست بر اساس برچسب قابل تنظیم و وضعیت.'),
  'bugs':('باگ‌ها و تأخیر','کارهای عقب‌افتاده و مانع؛ انتخاب اختیاری کاربرگ واقعی و ستون شدت.'),
  'capacity':('ظرفیت اعضا','ظرفیت اسپرینت ثبت‌شده و تخمین/زمان ثبت‌شده به تفکیک عضو.'),
  'docs':('مستندات و دانش','اسناد مجاز بر اساس پروژه و وضعیت با جزئیات.'),
@@ -50,9 +50,9 @@ def dashboard_pack(key,tag=None,sheet=None,field=None):
     if key in ('analysis','dev','qa'):
         if not isinstance(tag,str) or not tag.strip() or len(tag)>80:raise ValueError('برچسب تیم را تعیین کنید.')
         f=[{'field':'tags','op':'contains','value':tag.strip()}]
-        return [('وضعیت وظایف · '+tag,task(['workflow_state'],f,count)),('مسئولان · '+tag,task(['assignee'],f)),('عقب‌افتاده · '+tag,task(['assignee'],f+[{'field':'overdue','op':'eq','value':True}],count))]
+        return [('وضعیت کارها · '+tag,task(['workflow_state'],f,count)),('مسئولان · '+tag,task(['assignee'],f)),('عقب‌افتاده · '+tag,task(['assignee'],f+[{'field':'overdue','op':'eq','value':True}],count))]
     if key=='bugs':
-        out=[('وظایف عقب‌افتاده (کل دامنه)',overdue),('وظایف دارای مانع (کل دامنه)',blocked)]
+        out=[('کارها عقب‌افتاده (کل دامنه)',overdue),('کارها دارای مانع (کل دامنه)',blocked)]
         if sheet and field:out.append(('باگ‌ها بر اساس ستون انتخابی',dict(simple('sheet',['id',field],[field],count,'table'),sheet=sheet)))
         return out
     if key=='capacity':return [('ظرفیت اعضا',simple('capacity',['member','sprint','starts','ends','hours'],['member'],[m('cap','sum','hours')])),('تخمین و زمان ثبت‌شده',time)]
