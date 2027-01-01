@@ -1,6 +1,6 @@
-/* Guide for a loaded (not merely available) release. No reload or notification writes. */
+/* Guide for a loaded release. Only an explicit dismissal acknowledges the account-scoped current release. */
 (()=>{'use strict';
-const prefix='simba.release-guide.v1:';
+const prefix='simba.release-guide.ack-signal.v2:';
 const markerPattern=/^[1-9]\d{0,5}(?:-[a-zA-Z0-9][a-zA-Z0-9-]{0,40})?$/;
 const marker=()=>{try{const link=[...document.querySelectorAll('link[rel="stylesheet"]')].find(x=>new URL(x.href,location.href).pathname==='/style.css');const v=link&&new URL(link.href,location.href).searchParams.get('v');return markerPattern.test(v||'')?v:null}catch{return null}};
 const E=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
@@ -15,12 +15,35 @@ function artwork(){const n=E('div','rg-art');n.setAttribute('aria-hidden','true'
 let active=null,source=null,fetching=null,timer=0,dialog=null,opening=false;
 const sessionUser=()=>{try{return me&&me.id!=null?String(me.id):null}catch{return null}};
 const delegated=()=>!!window.SimbaDelegation?.active?.();
-function record(uid){try{const value=localStorage.getItem(prefix+uid);if(!value)return null;const p=JSON.parse(value);return p&&typeof p.loaded==='string'&&markerPattern.test(p.loaded)&&Array.isArray(p.seen)&&p.seen.every(v=>typeof v==='string'&&markerPattern.test(v))?p:null}catch{return null}}
-function save(uid,loaded,seen){try{const value=JSON.stringify({loaded,seen:[...new Set(seen)]});localStorage.setItem(prefix+uid,value);return localStorage.getItem(prefix+uid)===value}catch{return false}}
-function baseline(uid,id){return save(uid,id,[id])}
-function noteViewed(uid,id){if(!uid||delegated()||sessionUser()!==uid)return false;const prev=record(uid);return save(uid,id,[...(prev?.seen||[]),id])}
-function isReady(a){return !!a&&active===a&&!delegated()&&sessionUser()===a.uid&&marker()===a.id&&document.getElementById('view')?.dataset.page}
-function eligible(a){const p=record(a.uid);return !!p&&p.loaded!==a.id&&!p.seen.includes(a.id)}
+// Legacy localStorage "seen" markers were written before the guide rendered.
+ // They are never imported as evidence of acknowledgment. The server is authoritative.
+ function isReady(a){return !!a&&active===a&&!delegated()&&sessionUser()===a.uid&&marker()===a.id&&document.getElementById('view')?.dataset.page}
+ function eligible(a){return !a.acknowledged&&!a.suppressed}
+ async function serverState(a,write=false){
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+  const init={credentials:'same-origin',cache:'no-store',signal:controller.signal};
+  if(write)Object.assign(init,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uid:a.uid,marker:a.id}),keepalive:true});
+  try{const response=await fetch('/release-guide-state'+(write?'':'?marker='+encodeURIComponent(a.id)),init);
+  if(!response.ok)throw Error('guide acknowledgment unavailable');
+  const data=await response.json();
+  if(data?.uid!==a.uid||data?.marker!==a.id||typeof data.acknowledged!=='boolean'||(write&&!data.acknowledged))throw Error('guide acknowledgment invalid');
+  return data.acknowledged
+  }finally{clearTimeout(timeout)}
+ }
+ function announce(a){try{localStorage.setItem(prefix+a.uid,a.id+':'+Date.now())}catch{}}
+ async function acknowledge(host){
+  const a=host.account;if(!host.rendered||!a||!isReady(a)){host.d.close();return}
+  if(host.saving)return;
+  host.pending=true;host.saving=true;host.close.disabled=host.done.disabled=true;
+  host.status.textContent='در حال ثبت تأیید…';
+  try{
+   if(!a.acknowledged)await serverState(a,true);
+   if(isReady(a)){a.acknowledged=true;announce(a)}
+   host.pending=false;if(host.d.open)host.d.close()
+  }catch{
+   if(host.d.open)host.status.textContent='ثبت تأیید انجام نشد. اتصال را بررسی و دوباره تلاش کنید.'
+  }finally{host.saving=false;host.close.disabled=host.done.disabled=false}
+ }
 function schedule(delay=1000){clearTimeout(timer);if(active&&isReady(active))timer=setTimeout(attempt,delay)}
 function closeGuide(){if(dialog?.open)dialog.close();else if(dialog){dialog.remove();dialog=null}}
 function disconnect(){clearTimeout(timer);active=null;closeGuide()}
@@ -38,12 +61,14 @@ function loadData(id){if(source?.id===id)return Promise.resolve(source);if(fetch
 function shell(){if(dialog?.open)return null;
  const old=document.activeElement,d=E('dialog','rg-dialog');d.dir='rtl';d.lang='fa';d.setAttribute('aria-labelledby','rg-title');
  const head=E('header','rg-head'),label=E('div','rg-head-label');label.append(glyph('spark'),E('span','', 'تازه‌های نسخه'));
- const close=B('','rg-close',()=>d.close());close.innerHTML=typeof icon==='function'?icon('x'):'×';close.setAttribute('aria-label','بستن راهنمای نسخه');head.append(label,close);
+ let host;const close=B('','rg-close',()=>acknowledge(host));close.innerHTML=typeof icon==='function'?icon('x'):'×';close.setAttribute('aria-label','بستن راهنمای نسخه');head.append(label,close);
  const body=E('div','rg-content'),foot=E('footer','rg-foot'),status=E('span','rg-foot-status','این راهنما همیشه از بخش اعلان‌ها قابل مشاهده است.');
- const done=B('متوجه شدم','rg-primary',()=>d.close());foot.append(status,done);d.append(head,body,foot);document.body.append(d);
- d.addEventListener('close',()=>{d.remove();if(dialog===d)dialog=null;if(old?.isConnected)old.focus({preventScroll:true})},{once:true});
+ const done=B('متوجه شدم','rg-primary',()=>acknowledge(host));foot.append(status,done);d.append(head,body,foot);document.body.append(d);
+ host={d,body,head,close,done,status,account:active,rendered:false,saving:false,pending:false};
+ d._simbaGuideHost=host;
+ d.addEventListener('close',()=>{if(host.rendered&&host.account&&active===host.account&&!host.account.acknowledged)host.account.suppressed=true;d.remove();if(dialog===d)dialog=null;if(old?.isConnected)old.focus({preventScroll:true})},{once:true});
  d.addEventListener('click',e=>{if(e.target===d&&e.clientX>=0){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}});
- try{d.showModal();dialog=d;close.focus({preventScroll:true});return {d,body,head,close}}catch{d.remove();return null}
+ try{d.showModal();dialog=d;close.focus({preventScroll:true});return host}catch{d.remove();return null}
 }
 function renderGuide(host,data,release,manual){
  const body=host.body;body.replaceChildren();body.scrollTop=0;
@@ -78,41 +103,35 @@ async function workerCurrent(){
 }
 async function attempt(){
  const a=active;if(!isReady(a)||!eligible(a)||opening)return;
- // Do not open the automatic guide before the new worker has activated; the
- // existing safe-update guard would otherwise wait behind this very dialog.
+ // Don't block the safe worker update while the new worker is still waiting.
  if(!await workerCurrent()){if(isReady(a)&&eligible(a))schedule(1800);return}
  if(!isReady(a)||!eligible(a)||opening)return;
  if(!window.SimbaUpdateGuard?.safe)return;
  if(!canShow(a)){schedule(2000);return}
  opening=true;
  try{
+  if(await serverState(a)){if(isReady(a))a.acknowledged=true;return}
+  if(!canShow(a)||!eligible(a)||!await window.SimbaUpdateGuard.safe()||!canShow(a))return;
   const data=await loadData(a.id);
-  if(!canShow(a)||!await window.SimbaUpdateGuard.safe()||!canShow(a)){schedule(1800);return}
+  if(!canShow(a)||!await window.SimbaUpdateGuard.safe()||!canShow(a))return;
   const run=async()=>{
-   if(!canShow(a)||!eligible(a)||!await window.SimbaUpdateGuard.safe()||!canShow(a)||!eligible(a))return;
-   const before=record(a.uid);
-   if(!noteViewed(a.uid,a.id))return; // Fail closed on unavailable storage.
-   const host=shell();
-   if(!host){if(before)save(a.uid,before.loaded,before.seen);return}
-   renderGuide(host,data,data.current,false)
+   if(!canShow(a)||!eligible(a)||!await window.SimbaUpdateGuard.safe()||!canShow(a))return;
+   // Recheck because another tab or device could have acknowledged while content loaded.
+   if(await serverState(a)){if(isReady(a))a.acknowledged=true;return}
+   if(!canShow(a)||!eligible(a))return;
+   const host=shell();if(!host)return;
+   renderGuide(host,data,data.current,false);host.rendered=true
   };
   if(navigator.locks?.request)await navigator.locks.request(prefix+a.uid,{ifAvailable:true},async lock=>{if(lock)await run()});
   else await run()
- }catch{/* No generic update banner if metadata or storage is unavailable. */}
+ }catch{/* No generic update banner if the server status or metadata is unavailable. */}
  finally{opening=false;if(isReady(a)&&eligible(a)&&!dialog?.open)schedule(4000)}
 }
 function onReady(uid){
  const id=marker(),u=String(uid??'');
  if(!id||!u||delegated()||sessionUser()!==u){disconnect();return}
  if(active?.uid===u&&active.id===id)return;
- disconnect();active={uid:u,id};
- const p=record(u);
- // Old service-worker markers identify a requested cache, not a loaded source version.
- // A previously untracked account/device establishes a baseline without a false popup.
- if(!p){baseline(u,id);return}
- if(p.seen.includes(id)){if(p.loaded!==id)save(u,id,p.seen);return}
- if(p.loaded===id){noteViewed(u,id);return}
- schedule(800)
+ disconnect();active={uid:u,id,acknowledged:false,suppressed:false};schedule(800)
 }
 async function openArchive(preferred){
  const id=marker();if(dialog?.open)return;
@@ -122,12 +141,12 @@ async function openArchive(preferred){
   if(!id)throw Error('marker unavailable');
   const data=await loadData(id);if(!host.d.open||sessionUser()!==uid){if(host.d.open)host.d.close();return}
   const r=data.current;
-  renderGuide(host,data,r,true);
-  if(r.marker===data.id)noteViewed(uid,id)
+  host.account=active?.uid===uid&&active?.id===id?active:null;
+  renderGuide(host,data,r,true);host.rendered=true
  }catch{if(host.d.open){host.body.replaceChildren(initial,E('p','rg-intro','راهنمای این نسخه در دسترس نیست. پس از برقراری اتصال دوباره تلاش کنید.'));host.body.append(B('تلاش دوباره','rg-secondary',()=>{host.d.close();openArchive(preferred)}))}}
 }
 addEventListener('storage',e=>{if(active&&e.key===prefix+active.uid&&eligible(active))schedule(1200)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&active&&eligible(active))schedule(800);else clearTimeout(timer)});
-addEventListener('online',()=>{if(active&&eligible(active))schedule(800)});
+addEventListener('online',()=>{const host=dialog?._simbaGuideHost;if(host?.pending&&host.d.open)acknowledge(host);else if(active&&eligible(active))schedule(800)});
 window.SimbaReleaseGuide={onReady,disconnect,openArchive};
 })();
