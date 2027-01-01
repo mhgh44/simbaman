@@ -89,7 +89,7 @@ class App(BaseHTTPRequestHandler):
         self.send_header('Content-Type',kind)
         self.send_header('Cache-Control','no-store' if not self.path.startswith('/assets/') else 'private,max-age=86400')
         # Exact inline boot script hashes for the root HTML only; no unsafe-inline scripts.
-        allowed="; script-src 'self' 'sha256-UUJyPVfzPwiIZzA2X48LxxK2jU3/3joLrOI8OL/nlwU=' 'sha256-oJNxfL+j2ezq7df4nM5KNSZMIGQHoyIEXcy7YJc28iQ='" if kind.startswith('text/html') and urlsplit(self.path).path=='/' else ''
+        allowed="; script-src 'self' 'sha256-zij/QeKBeSXq3kQgV9XKcey3g/UQ6uwzMKu9S4qcBxs=' 'sha256-oJNxfL+j2ezq7df4nM5KNSZMIGQHoyIEXcy7YJc28iQ='" if kind.startswith('text/html') and urlsplit(self.path).path=='/' else ''
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
         self.send_header('Content-Length',str(len(raw)))
         if extra_headers:
@@ -762,7 +762,7 @@ class App(BaseHTTPRequestHandler):
             username=d['username'].strip().lower()
             check(re.fullmatch('[a-z0-9][a-z0-9._-]{2,31}',username) and validstr(name,60))
             check(d['role'] in roles,403)
-            uid=db.execute('INSERT INTO users(username,name,role) VALUES(%s,%s,%s) RETURNING id',(username,name,d['role'])).fetchone()['id']
+            uid=db.execute('INSERT INTO users(username,name,role,theme,accent) VALUES(%s,%s,%s,%s,%s) RETURNING id',(username,name,d['role'],'light','amber')).fetchone()['id']
         else:
             uid=d['id']
             t=db.execute('SELECT * FROM users WHERE id=%s FOR UPDATE',(uid,)).fetchone()

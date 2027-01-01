@@ -115,3 +115,6 @@
  #view .task116-option{min-height:40px}
 }
 @media(max-width:390px){#view[data-page=tasks]>.head>.line{gap:4px}#view .task116-scope button{padding-inline:5px}}
+
+/* Mobile dock has a dedicated assistant tab; new tasks remain one tap away. */
+@media(max-width:820px){#view[data-page=tasks]>.head>.line>.task105-create{flex:none;min-width:42px;width:42px;min-height:44px;padding:7px;justify-content:center}#view[data-page=tasks]>.head>.line>.task105-create>span{display:none}}

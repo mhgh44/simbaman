@@ -11,14 +11,14 @@
 
 /* ---------- توکن‌ها ---------- */
 :root{
- --base:#5b3fa8;--accent:var(--base);--on-accent:#fff;
+ --base:#a14a00;--accent:var(--base);--on-accent:#fff;
  --bg:#f0f3f1;--paper:#fff;--ink:#16211e;--sub:#55635e;--line:#dbe2de;--edge:#84928c;--hover:#e6ebe8;
  --sun:#f4b52e;--on-sun:#2b1d00;--red:#b1243f;--amber:#8a5200;--green:#1d7044;
  --tint:color-mix(in srgb,var(--accent) 10%,var(--paper));
  --shadow:0 1px 2px #16211e12;--float:0 18px 50px -12px #16211e4d,0 0 0 1px var(--line);
  --r1:6px;--r2:10px;--r3:18px;--ease:cubic-bezier(.2,.8,.2,1);--font:vazir;color-scheme:light}
-/* iris بنفش (پیش‌فرض) · teal فیروزه‌ای · amber زعفرانی · sea یشمی · blue لاجوردی · rose ارغوانی */
-:root[data-accent=teal]{--base:#00727f}:root[data-accent=amber]{--base:#a14a00}:root[data-accent=sea]{--base:#0f5c53}
+/* iris بنفش · teal فیروزه‌ای · amber زعفرانی (پیش‌فرض) · sea یشمی · blue لاجوردی · rose ارغوانی */
+:root[data-accent=iris]{--base:#5b3fa8}:root[data-accent=teal]{--base:#00727f}:root[data-accent=amber]{--base:#a14a00}:root[data-accent=sea]{--base:#0f5c53}
 :root[data-accent=blue]{--base:#2b4c9b}:root[data-accent=rose]{--base:#9b2c5e}
 :root.dark{color-scheme:dark;--accent:color-mix(in srgb,var(--base) 42%,#fff);--on-accent:#10201c;
  --bg:#14201d;--paper:#1c2a26;--ink:#e9f0ed;--sub:#a5b5af;--line:#30403b;--edge:#6d8079;--hover:#25352f;

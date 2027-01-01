@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#f0f3f1">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/assets/simba-180.png">
 <link rel="icon" href="/assets/simba-192.png">
@@ -29,43 +29,90 @@
 @media(prefers-reduced-motion:reduce){#simba-boot *{animation:none!important}.simba-boot-logo{transform:none}}
 html[data-simba-boot-static] #simba-boot *{animation:none!important}html[data-simba-boot-static] .simba-boot-logo{transform:none}
 
-html[data-simba-boot] {--boot-surface:#fff;--boot-ink:#17211e;--boot-muted:#66736d;--boot-ring:#eee9f8;--boot-accent:#5b3fa8;--boot-sun:#f4b52e;--boot-logo-fg:#fff;background:var(--boot-surface)}
-html[data-simba-boot][data-simba-boot-theme=dark]{--boot-surface:#14201d;--boot-ink:#e9f0ed;--boot-muted:#a5b5af;--boot-ring:#34433e;--boot-accent:#b9a7ef;--boot-logo-fg:#14201d}
+html[data-simba-boot] {--boot-surface:#fff;--boot-ink:#17211e;--boot-muted:#66736d;--boot-ring:color-mix(in srgb,var(--boot-accent) 15%,#fff);--boot-accent:#a14a00;--boot-sun:#f4b52e;--boot-logo-fg:#fff;background:var(--boot-surface)}
+html[data-simba-boot][data-simba-boot-theme=dark]{--boot-surface:#14201d;--boot-ink:#e9f0ed;--boot-muted:#a5b5af;--boot-ring:color-mix(in srgb,var(--boot-accent) 22%,#14201d);--boot-logo-fg:#14201d}
 html[data-simba-boot] #root{visibility:hidden!important}
 #simba-boot{isolation:isolate;overflow:auto;box-sizing:border-box;z-index:2147483647}
 #simba-boot *{box-sizing:border-box}
 #simba-boot .simba-boot-label{font:14px/1.9 Tahoma,Arial,sans-serif}
-html:not([data-simba-update]) #simba-boot .simba-boot-art,html:not([data-simba-update]) #simba-boot .simba-boot-title,html:not([data-simba-update]) #simba-boot .simba-boot-dots{display:none}
+.simba-boot-art{width:156px;height:156px}
+.simba-boot-art canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.simba-boot-art[data-webgl] .simba-boot-track,.simba-boot-art[data-webgl] .simba-boot-orbit{visibility:hidden}
+.simba-boot-logo{position:relative;z-index:1}
+.simba-boot-track{inset:10px}.simba-boot-orbit{inset:10px}
+html[data-simba-boot-theme=dark]{color-scheme:dark}html[data-simba-boot-theme=light]{color-scheme:light}
 #simba-boot[data-error] .simba-boot-orbit,#simba-boot[data-error] .simba-boot-dots{display:none}
 #simba-boot[data-error] *{animation:none!important}
 #simba-boot button{border:1px solid var(--boot-ring);border-radius:12px;background:var(--boot-accent);color:var(--boot-logo-fg);font:inherit;padding:12px 18px;cursor:pointer}
 #simba-boot button[hidden]{display:none}
 html[data-simba-update] .boot-normal-label,html:not([data-simba-update]) .boot-update-label{display:none!important}
 </style>
-<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-55',marker='128-report-dates';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
-const themeCookie='__Host-simba-theme',themeKey='simba.boot.theme',validTheme=t=>['light','dark','system'].includes(t);
-function readThemeCookie(){return safely(()=>{for(const entry of document.cookie.split(';')){const [key,value]=entry.trim().split('=');if(key===themeCookie&&validTheme(value))return value}return null})}
-function saveTheme(t){if(!validTheme(t))return; safely(()=>localStorage.setItem(themeKey,t));safely(()=>{document.cookie=themeCookie+'='+t+'; Path=/; Max-Age=31536000; SameSite=Lax; Secure'})}
-function clearTheme(){safely(()=>localStorage.removeItem(themeKey));safely(()=>{document.cookie=themeCookie+'=; Path=/; Max-Age=0; SameSite=Lax; Secure'})}
-const saved=readThemeCookie(),legacy=safely(()=>localStorage.getItem(themeKey)),theme=saved||(validTheme(legacy)?legacy:'system');if(!saved&&validTheme(legacy))saveTheme(legacy);
-const dark=theme==='dark'||theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches;h.classList.toggle('dark',dark);h.dataset.simbaBootTheme=dark?'dark':'light';document.querySelector('meta[name=theme-color]').content=dark?'#14201d':'#fff';if(navigator.connection?.saveData)h.setAttribute('data-simba-boot-static','');
+<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-56',marker='129-appearance-mobile';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
+const themeCookie='__Host-simba-theme',themeKey='simba.boot.theme',accentCookie='__Host-simba-accent',accentKey='simba.boot.accent';
+const palettes=Object.freeze({amber:'#a14a00',iris:'#5b3fa8',teal:'#00727f',sea:'#0f5c53',blue:'#2b4c9b',rose:'#9b2c5e'});
+const validTheme=t=>['light','dark','system'].includes(t),validAccent=a=>typeof a==='string'&&Object.hasOwn(palettes,a);
+function readCookie(name,valid){return safely(()=>{for(const entry of document.cookie.split(';')){const [key,value]=entry.trim().split('=');if(key===name&&valid(value))return value}return null})}
+function readPref(name,key,valid,fallback){const cookie=readCookie(name,valid),local=safely(()=>localStorage.getItem(key));return cookie||(valid(local)?local:fallback)}
+function persist(name,key,value,valid){if(!valid(value))return;safely(()=>localStorage.setItem(key,value));if(readCookie(name,valid)!==value)safely(()=>{document.cookie=name+'='+value+'; Path=/; Max-Age=31536000; SameSite=Lax; Secure'})}
+function saveTheme(t,a){persist(themeCookie,themeKey,t,validTheme);persist(accentCookie,accentKey,a,validAccent)}
+const theme=readPref(themeCookie,themeKey,validTheme,'light'),accent=readPref(accentCookie,accentKey,validAccent,'amber');
+const dark=theme==='dark'||theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches;
+h.classList.toggle('dark',dark);h.dataset.accent=accent;h.dataset.simbaBootTheme=dark?'dark':'light';
+h.style.setProperty('--boot-accent',dark?'color-mix(in srgb,'+palettes[accent]+' 42%,#fff)':palettes[accent]);h.style.setProperty('--boot-logo-fg',dark?'#14201d':'#fff');
+document.querySelector('meta[name=theme-color]').content=dark?'#14201d':'#fff';
+if(navigator.connection?.saveData)h.setAttribute('data-simba-boot-static','');
+let orbitTimer,orbitCleanup;
+function stopOrbit(){clearTimeout(orbitTimer);if(orbitCleanup){orbitCleanup();orbitCleanup=null}}
+async function enhanceOrbit(){
+ if(phase!=='loading'||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData||['slow-2g','2g'].includes(navigator.connection?.effectiveType))return;
+ let renderer,scene,canvas,art,geom=[],mats=[],loop,visibility,loss;
+ function dispose(){if(loop)cancelAnimationFrame(loop);if(visibility)document.removeEventListener('visibilitychange',visibility);if(loss)canvas?.removeEventListener('webglcontextlost',loss);for(const g of geom)g.dispose();for(const m of mats)m.dispose();renderer?.dispose();canvas?.remove();art?.removeAttribute('data-webgl')}
+ try{
+  const T=await import('/assets/three.module.js');
+  if(phase!=='loading'||document.hidden)return;
+  art=boot?.querySelector('.simba-boot-art');if(!art)return;
+  canvas=document.createElement('canvas');canvas.setAttribute('aria-hidden','true');
+  renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'});
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.35));renderer.setSize(156,156,false);renderer.setClearColor(0,0);
+  scene=new T.Scene();const camera=new T.PerspectiveCamera(42,1,.1,20);camera.position.z=5.1;
+  const color=new T.Color(palettes[accent]);if(dark)color.lerp(new T.Color('#ffffff'),.58);
+  const gold=new T.Color('#f4b52e');
+
+  const material=(c,opacity)=>{const m=new T.MeshStandardMaterial({color:c,roughness:.36,metalness:.18,transparent:opacity<1,opacity});mats.push(m);return m};
+  const ringMat=material(color,.62),goldMat=material(gold,1),beadMat=material(color,1),subtleMat=material(color,.22);
+  const makeRing=(radius,tube,mat)=>{const g=new T.TorusGeometry(radius,tube,8,64);geom.push(g);return new T.Mesh(g,mat)};
+  const beadGeo=new T.SphereGeometry(.085,12,8);geom.push(beadGeo);
+  const g1=new T.Group(),g2=new T.Group(),r1=1.28,r2=1.48;
+  g1.add(makeRing(r1,.027,ringMat));g2.add(makeRing(r2,.019,subtleMat));
+  const bead=new T.Mesh(beadGeo,beadMat),sun=new T.Mesh(beadGeo,goldMat);sun.scale.setScalar(.78);g1.add(bead);g2.add(sun);scene.add(g1,g2);
+  scene.add(new T.HemisphereLight('#ffffff','#69564c',2.2));const light=new T.DirectionalLight('#ffffff',2.1);light.position.set(-2,3,4);scene.add(light);
+  let last=0,start=performance.now();
+  function draw(now){const t=(now-start)/1000;g1.rotation.set(.63,.35+.35*Math.sin(t*.8),t*.72);g2.rotation.set(-.6,.6,t*-.48);bead.position.set(r1*Math.cos(t*2.35),r1*Math.sin(t*2.35),0);sun.position.set(r2*Math.cos(-t*1.7),r2*Math.sin(-t*1.7),0);renderer.render(scene,camera)}
+  function frame(now){if(phase!=='loading'||document.hidden){loop=0;return}if(now-last>=50){last=now;draw(now)}loop=requestAnimationFrame(frame)}
+  visibility=()=>{if(document.hidden){cancelAnimationFrame(loop);loop=0}else if(!loop&&phase==='loading')loop=requestAnimationFrame(frame)};
+  loss=e=>{e.preventDefault();stopOrbit()};
+  draw(start);if(phase!=='loading'){dispose();return}
+  art.prepend(canvas);art.dataset.webgl='';canvas.addEventListener('webglcontextlost',loss,{once:true});document.addEventListener('visibilitychange',visibility);orbitCleanup=dispose;loop=requestAnimationFrame(frame)
+ }catch{dispose()}
+}
+
 function markUpdate(){if(phase!=='loading')return;update=true;h.setAttribute('data-simba-update','');}
 const prior=safely(()=>JSON.parse(sessionStorage.getItem('simba.pwa.last-reload')||'null'));
 if(prior?.version===workerVersion&&Date.now()-prior.at<120000&&safely(()=>sessionStorage.getItem('simba.boot.consumed'))!==String(prior.at)){safely(()=>sessionStorage.setItem('simba.boot.consumed',String(prior.at)));markUpdate()}
 const last=safely(()=>sessionStorage.getItem('simba.boot.ready'));if(last&&last!==marker)markUpdate();
-const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<55)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
-function bind(){boot=document.getElementById('simba-boot');root=document.getElementById('root');if(update)markUpdate();const retry=document.getElementById('simba-boot-retry');retry.onclick=()=>location.reload();if(phase==='error')showError();else if(phase==='ready')reveal()}
-function reveal(){clearTimeout(timer);h.removeAttribute('data-simba-boot');h.removeAttribute('data-simba-update');h.removeAttribute('data-simba-boot-theme');h.removeAttribute('data-simba-boot-static');const bg=getComputedStyle(h).getPropertyValue('--bg').trim();if(bg)document.querySelector('meta[name=theme-color]').content=bg;if(root){root.inert=false;root.removeAttribute('aria-hidden')}boot?.remove()}
+const sw=navigator.serviceWorker?.controller;if(sw){const ch=new MessageChannel();ch.port1.onmessage=e=>{ch.port1.close();const v=e.data?.version;if(/^simba-shell-\d+$/.test(v)&&Number(v.split('-').at(-1))<56)markUpdate()};safely(()=>sw.postMessage({type:'pwa-version'},[ch.port2]));setTimeout(()=>ch.port1.close(),500)}
+function bind(){boot=document.getElementById('simba-boot');root=document.getElementById('root');if(update)markUpdate();const retry=document.getElementById('simba-boot-retry');retry.onclick=()=>location.reload();if(phase==='error')showError();else if(phase==='ready')reveal();else orbitTimer=setTimeout(enhanceOrbit,550)}
+function reveal(){clearTimeout(timer);stopOrbit();h.style.removeProperty('--boot-accent');h.style.removeProperty('--boot-logo-fg');h.removeAttribute('data-simba-boot');h.removeAttribute('data-simba-update');h.removeAttribute('data-simba-boot-theme');h.removeAttribute('data-simba-boot-static');const bg=getComputedStyle(h).getPropertyValue('--bg').trim();if(bg)document.querySelector('meta[name=theme-color]').content=bg;if(root){root.inert=false;root.removeAttribute('aria-hidden')}boot?.remove()}
 function done(auth=true){if(phase!=='loading')return false;phase='ready';if(auth)safely(()=>sessionStorage.setItem('simba.boot.ready',marker));reveal();return true}
 let message='آماده‌سازی فضای کار انجام نشد. دوباره تلاش کنید.';
 function showError(){if(!boot)return;boot.setAttribute('data-error','');document.getElementById('simba-boot-label').textContent=message;document.getElementById('simba-boot-retry').hidden=false}
-function fail(text){if(phase!=='loading')return false;phase='error';message=text||message;clearTimeout(timer);showError();return true}
+function fail(text){if(phase!=='loading')return false;phase='error';stopOrbit();message=text||message;clearTimeout(timer);showError();return true}
 timer=setTimeout(()=>fail('ارتباط طولانی شد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.'),45000);
 addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement&&e.target.src.includes('/app.js?'))fail('بارگذاری برنامه ناموفق بود. دوباره تلاش کنید.')},true);
-window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==='loading',blocked:()=>phase!=='ready',theme:saveTheme,clearTheme});
+window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==='loading',blocked:()=>phase!=='ready',theme:saveTheme});
 })();</script>
 <script defer src="/assets/simba-icons-0-468-0.js"></script>
-<link rel="stylesheet" href="/style.css?v=128-report-dates">
+<link rel="stylesheet" href="/style.css?v=129-appearance-mobile">
 <link rel="stylesheet" href="/assets/cropper-1-7-1.min.css">
 <link rel="stylesheet" href="/avatar-crop.css?v=87-ux1">
 <link rel="stylesheet" href="/impersonation-ui.css?v=106-ux1"><script defer src="/impersonation-ui.js?v=106-ux1"></script>
@@ -117,12 +164,12 @@ window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==
 <link rel="stylesheet" href="/release-guide.css?v=121-guide">
 <script defer src="/release-guide.js?v=121-guide"></script>
 <script defer src="/notification-ui.js?v=120-lucide"></script>
-<link rel="stylesheet" href="/task-filter.css?v=116-ux1">
+<link rel="stylesheet" href="/task-filter.css?v=129-appearance-mobile">
 <script defer src="/task-filter.js?v=120-lucide"></script>
 <link rel="stylesheet" href="/ai-proposal-ui.css?v=1"><script defer src="/ai-proposal-ui.js?v=1"></script>
 <link rel="stylesheet" href="/reports.css?v=2">
 <script defer src="/reports.js?v=128-report-dates"></script>
-<script defer src="/app.js?v=126-theme-toolbar"></script>
+<script defer src="/app.js?v=129-appearance-mobile"></script>
 <link rel="stylesheet" href="/disk.css?v=4"></head>
 <body>
 <div id="simba-boot" role="status" aria-live="polite">

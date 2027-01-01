@@ -191,8 +191,8 @@ function typographyPanel(){
 async function applyTypography(){if(fontSaving||!fontChanged())return;const d=ensureFontDraft(),uid=me.id,data=Object.fromEntries(FONT_ROLES.map(k=>[k,d[k]]));fontSaving=true;refreshFontSample();try{await api('/prefs',data);if(me?.id!==uid)return;Object.assign(me,data);fontDraft={uid,...data};theme();render(true);toast('قلم‌ها ذخیره شدند.')}catch(e){if(me?.id===uid)fail(e)}finally{fontSaving=false;if(me?.id===uid)refreshFontSample()}}
 const systemDark=matchMedia('(prefers-color-scheme: dark)')
 function theme(){
- window.SimbaBoot?.theme(me.theme);const h=document.documentElement;h.classList.toggle('dark',me.theme==='dark'||me.theme==='system'&&systemDark.matches)
- fontRoleTokens(h,fontSaved());h.style.fontSize=me.size+'px';h.dataset.accent=me.accent
+ window.SimbaBoot?.theme(me.theme,me.accent);const h=document.documentElement;h.classList.toggle('dark',me.theme==='dark'||me.theme==='system'&&systemDark.matches)
+ fontRoleTokens(h,fontSaved());h.style.fontSize=me.size+'px';h.dataset.accent=me.accent||'amber'
  if(!window.SimbaBoot?.pending())$('meta[name=theme-color]').content=getComputedStyle(h).getPropertyValue('--bg').trim()
 }
 systemDark.onchange=()=>me&&theme()
@@ -413,7 +413,7 @@ function remove(kind,id){
 /* ========== چارچوب و رسم ========== */
 const brand=`<div class="brand"><span class="mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M24 7H12a5 5 0 0 0 0 10h8a4 4 0 0 1 0 8H7"/><path class="d" d="M20 11l3 3 6-7"/></svg></span>سیمبا</div>`
 function login(note=''){
- window.SimbaBoot?.clearTheme();window.SimbaReleaseGuide?.disconnect?.();
+ window.SimbaReleaseGuide?.disconnect?.();
  const invite=location.hash.startsWith('#join=');modal.close();closePeek({history:false,focus:false});me=null;displayCodes={projects:{},docs:{},sheets:{}};S.peek='';document.documentElement.classList.remove('ux-peek-modal')
  root.innerHTML=`<div class="login"><div class="auth">${brand}<form id="auth" class="stack"><h1>${invite?'رمز حسابتان را بسازید':'ورود به فضای کار'}</h1>${note?`<p class="muted">${esc(note)}</p>`:''}${invite?'':field('نام کاربری','username','','required dir="ltr" autocomplete="username" autocapitalize="none"')}${field('رمز عبور','password','',`type="password" dir="ltr" minlength="12" maxlength="128" required autocomplete="${invite?'new-password':'current-password'}"`)}${invite?'<small>دست‌کم ۱۲ کاراکتر</small>':''}<p class="error" role="alert"></p><button class="primary">${invite?'ساخت رمز و ورود':'ورود'}</button></form></div></div>`
  window.SimbaBoot?.done(false)
@@ -435,7 +435,7 @@ function uxProject(){
  return id&&project(id)||null;
 }
 function uxNavGroups(mobile=false){
- return UX_NAV_SECTIONS.map(([title,keys])=>{const list=keys.filter(k=>allowed(k)&&(mobile||k!=='disk'));if(!list.length)return '';return '<section class="ux-nav-group" aria-label="'+esc(title)+'"><h2>'+esc(title)+'</h2><div>'+list.map(k=>mobile?btn('go:'+k,esc(PAGES[k][0]),PAGES[k][1],'ux-menu-link','data-nav="'+k+'" '+(k===page?'aria-current="page"':'')):nav(k)).join('')+'</div></section>'+(!mobile&&keys.includes('projects')?'<div id="uxCurrentProject" aria-live="polite">'+uxProjectMarkup()+'</div>':'');}).join('');
+ return UX_NAV_SECTIONS.map(([title,keys])=>{const list=keys.filter(k=>allowed(k)&&(mobile?k!=='chat':k!=='disk'));if(!list.length)return '';return '<section class="ux-nav-group" aria-label="'+esc(title)+'"><h2>'+esc(title)+'</h2><div>'+list.map(k=>mobile?btn('go:'+k,esc(PAGES[k][0]),PAGES[k][1],'ux-menu-link','data-nav="'+k+'" '+(k===page?'aria-current="page"':'')):nav(k)).join('')+'</div></section>'+(!mobile&&keys.includes('projects')?'<div id="uxCurrentProject" aria-live="polite">'+uxProjectMarkup()+'</div>':'');}).join('');
 }
 function uxProjectMarkup(compact=false){
  const p=uxProject();if(!p)return '';
@@ -453,12 +453,12 @@ function shell(){
  <nav class="ux-nav" aria-label="منوی اصلی">${uxNavGroups()}</nav><div class="gap"></div>
  <button type="button" class="meb" data-act="account" aria-label="تنظیمات حساب" title="تنظیمات حساب">${avatar(me.name,me.id)}<span><bdi dir="auto">${esc(me.name)}</bdi><br><small>${ROLES[me.role]}</small></span></button></aside>
  <main id="ux-main" tabindex="-1">${SimbaDelegation.active()?`<section class="simba-delegate-banner" role="status"><div><strong>ورود نیابتی · ${esc(me.name)}</strong><small>عملیات مجاز حساب جاری با هویت واقعی مالک ثبت می‌شوند؛ تنظیمات امنیتی و اتصال‌ها غیرفعال‌اند.</small></div>${btn('delegateReturn','بازگشت به حساب خودم','right','line-btn')}</section>`:''}<div id="view"></div></main></div><div id="peek-backdrop" hidden aria-hidden="true"></div><aside id="peek" tabindex="-1" aria-label="جزئیات کار"></aside>
- <nav class="dock" aria-label="ناوبری گوشی">${nav('home')}${nav('tasks')}${write?ibtn('new','کار جدید','plus','primary'):nav('alerts')}${nav('calendar')}${btn('more','بیشتر','more','','aria-haspopup="dialog"')}</nav>`
+ <nav class="dock" aria-label="ناوبری گوشی">${nav('home')}${nav('tasks')}${nav('chat')}${nav('calendar')}${btn('more','بیشتر','more','','aria-haspopup="dialog"')}</nav>`
  uxSidebarApply();paintNav()
 }
 function uxPaintContext(){
  const c=$('#uxCurrentProject');if(c){const p=uxProject(),key=p?JSON.stringify([p.id,p.title,!!p.restricted]):'';if(c.dataset.key!==key){c.dataset.key=key;c.innerHTML=uxProjectMarkup()}}
- const b=$('.dock [data-act="more"]');if(b){const other=!['home','tasks','calendar',...(write?[]:['alerts'])].includes(page);b.classList.toggle('ux-more-current',other);b.setAttribute('aria-label',other?'بیشتر؛ صفحه جاری '+(page==='project'?project(S.hubId)?.title||'پروژه':PAGES[page][0]):'بیشتر')}
+ const b=$('.dock [data-act="more"]');if(b){const other=!['home','tasks','chat','calendar'].includes(page);b.classList.toggle('ux-more-current',other);b.setAttribute('aria-label',other?'بیشتر؛ صفحه جاری '+(page==='project'?project(S.hubId)?.title||'پروژه':PAGES[page][0]):'بیشتر')}
 }
 function uxMore(){
  const p=uxProject();pop('فضای کار',`<div class="ux-more-sheet"><button type="button" class="ux-more-search" data-act="palette">${icon('search')}<span>جستجو در سیمبا و فرمان‌ها</span>${icon('left')}</button>${p?uxProjectMarkup():''}<nav aria-label="همه بخش‌ها">${uxNavGroups(true)}</nav></div>`);
@@ -1184,7 +1184,7 @@ tasks(){
  const viewLabel=(window.SimbaTaskViews?.viewOptions||[['board','کانبان'],['list','فهرست']]).find(x=>x[0]===S.view)?.[1]||'کانبان';
  const viewMenu='<details class="ux-view-menu"><summary aria-label="نوع نمایش: '+esc(viewLabel)+'" title="نوع نمایش: '+esc(viewLabel)+'">'+icon(task116ViewIcons[S.view]||'board')+icon('disclosure')+'</summary><div class="ux-view-options" role="group" aria-label="نوع نمایش">'+(window.SimbaTaskViews?.viewOptions||[['board','کانبان'],['list','فهرست']]).map(([k,t])=>btn('view:'+k,t,task116ViewIcons[k]||'board','line-btn','aria-pressed="'+(k===S.view)+'"')).join('')+'</div></details>';
  const filterCount=toolCount+(S.q.trim()?1:0),filterBtn='<button type="button" class="line-btn ux-base-filters" data-act="uxbasefilters" aria-label="فیلترهای کارها'+(filterCount?'، '+num(filterCount)+' فعال':'')+'" title="فیلترهای کارها" aria-controls="uxBasicFilters" aria-expanded="'+!!S.uxBaseFilters+'">'+icon('filter')+(filterCount?'<b class="task105-count">'+num(filterCount)+'</b>':'')+'</button>'
- const acts=taskScopeControl116()+'<div class="task105-search">'+search('جست‌وجو در کارها')+'</div>'+viewMenu+'<div class="task105-filter-anchor">'+filterBtn+bar+'</div>'+(write?btn('new','کار جدید','plus','primary hidem'):'')
+ const acts=taskScopeControl116()+'<div class="task105-search">'+search('جست‌وجو در کارها')+'</div>'+viewMenu+'<div class="task105-filter-anchor">'+filterBtn+bar+'</div>'+(write?btn('new','کار جدید','plus','primary task105-create','aria-label="کار جدید" title="کار جدید"'):'')
  const total=taskViewFilter.active?(taskViewFilter.loading?'در حال بررسی فیلترها…':taskViewFilter.error?'خطا در اجرای فیلتر؛ جزئیات در فیلترها':num(a.length)+' از '+num(taskViewFilter.total)+' کار'):num(a.length)+' کار';
  return head(ps.length===1?(S.project==='-'?'بدون پروژه':esc(project(S.project)?.title||'کارها')):'کارها',total,acts)+'<div class="task105-grid"><section id="task-views-holder">'+body+'</section>'+'<dialog class="task95-drawer" id="uxTools" aria-labelledby="task95-drawer-title"><header><h2 id="task95-drawer-title">فیلتر پیشرفته</h2>'+ibtn('uxtools','بستن فیلتر پیشرفته','x')+'</header><div id="task95-drawer-body"></div>'+(write?'<div class="line task-professional-tools">'+btn('tasktemplates','قالب وظیفه','doc','line-btn')+(project(S.project)&&canTaskWorkflow(project(S.project))?btn('taskworkflow:'+S.project,'گردش کار','settings','line-btn'):'')+'</div>':'')+'</dialog></div>'
 
@@ -1976,7 +1976,7 @@ const A={
  async pushtest(){const sub=await (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription();if(!sub)return;await api('/push-test',{endpoint:sub.endpoint});toast('اعلان آزمایشی در صف است')},
  async push(v){await changePush(v==='on');render(true);toast(v==='on'?'اعلان این دستگاه روشن شد':'اعلان این دستگاه خاموش شد')},
  async offline(){if(enabled()){if(((await SimbaOffline.load().catch(()=>null))?.queue.length||(readLocal(queueKey(me.id))||[]).length)&&!await ask('پیش‌نویس‌های ارسال‌نشده پاک شوند؟','پاک کردن'))return;dropLocal(queueKey(me.id));const keep=readLocal('simba-push')===me.id;await clearDevice();if(keep)await SimbaOffline.pushOwner(me.id).catch(()=>{})}else{localStorage.setItem('simba-allow',JSON.stringify(me.id));remember()}render(true)},
- async logout(){if(SimbaDelegation.active()){await api('/logout',{});SimbaDelegation.logout();markSession(false);window.SimbaBoot?.clearTheme();history.replaceState(null,'','/');location.reload();return}if((pending.length||(await SimbaOffline.load().catch(()=>null))?.queue.length)&&!await ask('تغییرهای ذخیره‌نشده از بین می‌روند. خارج می‌شوید؟','خروج'))return;pending=[];if(readLocal('simba-push')===me.id)try{await changePush(false)}catch{dropLocal('simba-push')}window.SimbaTaskFilter?.clear(me.id);await clearDevice();dropLocal(queueKey(me.id));await api('/logout',{});markSession(false);window.SimbaBoot?.clearTheme();location.replace('/')},
+ async logout(){if(SimbaDelegation.active()){await api('/logout',{});SimbaDelegation.logout();markSession(false);history.replaceState(null,'','/');location.reload();return}if((pending.length||(await SimbaOffline.load().catch(()=>null))?.queue.length)&&!await ask('تغییرهای ذخیره‌نشده از بین می‌روند. خارج می‌شوید؟','خروج'))return;pending=[];if(readLocal('simba-push')===me.id)try{await changePush(false)}catch{dropLocal('simba-push')}window.SimbaTaskFilter?.clear(me.id);await clearDevice();dropLocal(queueKey(me.id));await api('/logout',{});markSession(false);location.replace('/')},
  async publicweb(){
   const cfg=await api('/public-web-settings');
   const status=cfg.available?'آماده به انتخاب کاربر':'در سطح سرور غیرفعال';
