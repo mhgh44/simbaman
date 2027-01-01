@@ -60,9 +60,9 @@ function threadNode(s,t,canWrite){
  append(card,actions,reply);return card
 }
 async function discussion(s,p){
- const d=await req(s,'/task-discussion',{});if(!own(s))return;const list=el('div','td-threads');p.append(row(el('h4','','گفتگوها'),el('span','td-grow'),btn('تازه‌سازی',()=>reload(s,'discussion'))));if(d.can_write)p.append(composer(s));append(p,list);if(!d.threads?.length)list.append(blank('هنوز گفتگویی ثبت نشده است.'));
+ const d=await req(s,'/task-discussion',{});if(!own(s))return;const list=el('div','td-threads');p.append(row(el('h4','','گفتگوها'),el('span','td-grow'),btn('تازه‌سازی',()=>reload(s,'discussion'))));append(p,list);if(!d.threads?.length)list.append(blank('هنوز گفتگویی ثبت نشده است.'));
  const add=threads=>list.append(...threads.map(t=>threadNode(s,t,d.can_write)));add(d.threads||[]);let before=d.threads?.at(-1)?.id;
- const more=btn('گفتگوهای قبلی',()=>busy(s,more,async()=>{const past=await req(s,'/task-discussion',{before_thread:before});add(past.threads||[]);before=past.threads?.at(-1)?.id||before;more.hidden=!past.has_more_threads}),'wide');more.hidden=!d.has_more_threads;p.append(more)
+ const more=btn('گفتگوهای قبلی',()=>busy(s,more,async()=>{const past=await req(s,'/task-discussion',{before_thread:before});add(past.threads||[]);before=past.threads?.at(-1)?.id||before;more.hidden=!past.has_more_threads}),'wide');more.hidden=!d.has_more_threads;p.append(more);if(d.can_write){const c=composer(s);c.classList.add('td-main-compose');p.append(c)}
 }
 async function attachments(s,p){
  const d=await req(s,'/task-discussion',{});if(!own(s))return;
@@ -221,7 +221,8 @@ async function corePane(s,p){
 const tabs=[['discussion','گفتگو',discussion],['attachments','پیوست‌ها',attachments],['timeline','تاریخچه',timeline],['time','زمان‌بندی',timePane],['core','روابط',corePane]];
 async function show(s,tab,force=false){
  if(!own(s))return;
- s.tab=tab;for(const [k,b] of Object.entries(s.buttons)){b.classList.toggle('active',k===tab);b.setAttribute('aria-selected',String(k===tab));b.tabIndex=k===tab?0:-1}
+ s.tab=tab;if(s.cfg.main){s.cfg.main.hidden=tab!=='details';s.root.hidden=tab==='details'}for(const [k,b] of Object.entries(s.buttons)){b.classList.toggle('active',k===tab);b.setAttribute('aria-selected',String(k===tab));b.tabIndex=k===tab?0:-1}
+ if(tab==='details')return;
  if(!force&&s.loaded[tab]){s.panel.replaceChildren(s.loaded[tab]);return}
  let panel=el('div','td-tabpanel');panel.id='simba-task-panel-'+tab;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby','simba-task-tab-'+tab);s.panel.replaceChildren(panel);s.loaded[tab]=panel;
  panel.append(blank('در حال بارگیری…'));const target=el('div','td-tabcontent');try{let render=tabs.find(x=>x[0]===tab)[2];await render(s,target);if(own(s)&&s.loaded[tab]===panel)panel.replaceChildren(target)}catch(e){if(!own(s)||s.loaded[tab]!==panel)return;delete s.loaded[tab];panel.replaceChildren(el('p','td-error',e?.message||'بارگیری انجام نشد.'),btn('تلاش دوباره',()=>show(s,tab,true)))}
@@ -230,18 +231,20 @@ function unmount(){if(live){live.root.remove();live=null}}
 function mount(host,cfg){
  if(!host||cfg?.task===undefined||typeof cfg.api!=='function')return;
  let id=String(cfg.task),user=String(cfg.user?.id??'')+':'+String(cfg.user?.role??'')+':'+String(cfg.project??'');
- if(live&&live.id===id&&live.user===user){live.cfg=cfg;if(!host.contains(live.root))host.replaceChildren(live.root);return}
+ if(live&&live.id===id&&live.user===user){live.cfg=cfg;if(!host.contains(live.root))host.replaceChildren(live.root);if(cfg.navHost)cfg.navHost.replaceChildren(live.nav);if(cfg.main){cfg.main.hidden=live.tab!=='details';live.root.hidden=live.tab==='details'}return}
  unmount();
  const root=el('section','simba-task-detail');root.lang='fa';root.dir='rtl';const status=el('div','td-status');status.setAttribute('role','status');
  const nav=el('div','td-tabs');nav.setAttribute('role','tablist');nav.setAttribute('aria-label','جزئیات تکمیلی کار');const panel=el('div','td-panel');
- let s={root,id,user,cfg,status,nav,panel,tab:'discussion',buttons:{},loaded:{},busy:false};live=s;
+ let s={root,id,user,cfg,status,nav,panel,tab:cfg.main?'details':'discussion',buttons:{},loaded:{},busy:false};live=s;
  // Guests have no discussion/attachments/history; core route remains restricted.
  const useTabs=cfg.user?.role==='guest'?tabs.filter(x=>['time','core'].includes(x[0])):tabs;
- for(const [k,title] of useTabs){let b=btn(title,()=>show(s,k));b.id='simba-task-tab-'+k;b.setAttribute('role','tab');b.setAttribute('aria-controls','simba-task-panel-'+k);b.setAttribute('aria-selected','false');s.buttons[k]=b;nav.append(b)}
+ const allTabs=cfg.main?[['details','جزئیات'],...useTabs]:useTabs;
+ const icons={details:'list',discussion:'chat',attachments:'paperclip',timeline:'clock',time:'calendar',core:'link-2'};
+ for(const [k,title] of allTabs){let b=btn(title,()=>show(s,k));if(cfg.icon){const pic=el('span','td-tab-icon');pic.innerHTML=cfg.icon(icons[k]);b.prepend(pic)}b.id='simba-task-tab-'+k;b.setAttribute('role','tab');b.setAttribute('aria-controls','simba-task-panel-'+k);b.setAttribute('aria-selected','false');s.buttons[k]=b;nav.append(b)}
  nav.addEventListener('keydown',e=>{let keys=Object.keys(s.buttons),idx=keys.indexOf(s.tab);if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();let next=e.key==='Home'?0:e.key==='End'?keys.length-1:(idx+(e.key==='ArrowLeft'?1:-1)+keys.length)%keys.length;s.buttons[keys[next]].focus();show(s,keys[next])});
  root.addEventListener('submit',e=>{e.preventDefault();e.stopPropagation()});
  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.closest('textarea,input,select'))e.stopPropagation()});
- append(root,nav,status,panel);host.replaceChildren(root);show(s,useTabs[0][0])
+ if(cfg.navHost)cfg.navHost.replaceChildren(nav);else root.append(nav);append(root,status,panel);host.replaceChildren(root);show(s,allTabs[0][0])
 }
-window.SimbaTaskDetail={mount,unmount,refresh:()=>live&&reload(live)};
+window.SimbaTaskDetail={mount,unmount,refresh:()=>live&&reload(live),select:async(tab,focus=false)=>{const s=live;if(!s?.buttons[tab])return;await show(s,tab);s.buttons[tab].scrollIntoView({block:'nearest',inline:'nearest'});if(focus) s.panel.querySelector('textarea')?.focus();}};
 })();

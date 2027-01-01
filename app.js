@@ -1588,6 +1588,33 @@ function closePeek(options={}){
  peekMode='';peekBase='';peekPage='';
 }
 document.addEventListener('click',e=>{if(e.target.id==='peek-backdrop')closePeek()})
+// Task detail presentation: real controls remain bound to the existing actions.
+function taskPeekLayout(p,t,checks){
+ const oldHead=p.firstElementChild, title=p.querySelector('textarea.title'),id=p.querySelector('.project108-peek-id'),status=oldHead.querySelector('[data-task-status-header]'),actions=oldHead.lastElementChild,detail=p.querySelector('[data-tsk-detail]');
+ if(!title||!id||!status||!actions||!detail)return;
+ const header=document.createElement('header');header.className='task-peek-header';
+ const utility=document.createElement('div');utility.className='row task-peek-utility';
+ id.classList.add('task-peek-identifier');const copy=document.createElement('button');copy.type='button';copy.className='task-peek-copy';copy.setAttribute('aria-label','کپی شناسه کار');copy.title='کپی شناسه کار';copy.innerHTML=icon('clipboard-list');copy.onclick=async()=>{try{await navigator.clipboard.writeText(String(t.id));toast('شناسهٔ کار کپی شد.')}catch{toast('امکان کپی خودکار نیست؛ شناسه را انتخاب کنید.',null,true)}};id.append(copy);
+ const visible=[...new Set(Array.from(document.querySelectorAll('#view [data-act^="task:"]')).map(e=>e.dataset.act.slice(5)).filter(x=>task(x)))],at=visible.indexOf(String(t.id));
+ const nav=document.createElement('span');nav.className='line task-peek-nav';function move(target,label,i){const b=document.createElement('button');b.type='button';b.className='icon-btn';b.setAttribute('aria-label',label);b.title=label;b.innerHTML=icon(i);b.disabled=!target;b.onclick=()=>openPeek(target);return b}
+ if(at>=0)nav.append(move(visible[at-1],'کار قبلی','chevron-right'),move(visible[at+1],'کار بعدی','chevron-left'));
+ const expand=document.createElement('button');expand.type='button';expand.className='icon-btn task-peek-expand';expand.title=peekMode==='modal'?'بازگشت به نمای پنل':'بزرگ‌نمایی پنل';expand.setAttribute('aria-label',expand.title);expand.innerHTML=icon(peekMode==='modal'?'panel-left-close':'maximize-2');expand.onclick=()=>{peekMode=peekMode==='modal'?'':'modal';const marker=history.state?.simbaPeek;if(marker)try{history.replaceState({simbaPeek:{...marker,mode:peekMode}},'',location.href)}catch{}drawPeek(true);syncPeekModal()};actions.prepend(expand);
+ utility.append(id,nav,actions);const titleRow=document.createElement('div');titleRow.className='task-peek-title-row';titleRow.append(title);
+ if(write&&!project(t.project)?.archived){const finish=document.createElement('button');finish.type='button';finish.className='task-peek-finish';finish.dataset.act='set:state:'+(t.state===2?0:2);finish.innerHTML=icon(t.state===2?'undo':'check')+'<span>'+(t.state===2?'بازگشایی':'اتمام کار')+'</span>';titleRow.append(finish)}
+ const navHost=document.createElement('div');navHost.className='task-peek-tabs';navHost.dataset.taskPeekTabs='';header.append(utility,titleRow,navHost);
+ const main=document.createElement('section');main.className='task-peek-main';main.id='simba-task-panel-details';main.setAttribute('role','tabpanel');if(me.role==='guest'){main.setAttribute('role','region');main.setAttribute('aria-label','جزئیات کار');navHost.hidden=true}else main.setAttribute('aria-labelledby','simba-task-tab-details');
+ const st=document.createElement('div');st.className='prop task-peek-status';st.append(status);main.append(st);
+ const nodes=Array.from(p.children).filter(e=>e!==oldHead&&e!==detail&&e!==title&&e!==id);
+ for(const e of nodes)main.append(e);
+ oldHead.remove();
+ const description=main.querySelector('[data-f=body]'),desTitle=description?.previousElementSibling,checkTitle=Array.from(main.querySelectorAll('h3')).find(e=>e.textContent.startsWith('چک‌لیست'));
+ if(description&&desTitle&&checkTitle){const block=document.createElement('section');block.className='task-peek-block task-peek-description';block.append(desTitle,description);main.insertBefore(block,checkTitle);if(checks.length){const done=checks.filter(c=>c.d).length,progress=document.createElement('progress');progress.className='task-peek-progress';progress.max=checks.length;progress.value=done;progress.setAttribute('aria-label','پیشرفت چک‌لیست');checkTitle.after(progress)}}
+ const links=main.querySelector('[data-ux-fold=links]');if(links&&me.role!=='guest'){const pr=links.querySelector('[data-f=project]')?.closest('.prop'),tag=links.querySelector('[data-f=tags]')?.closest('.prop');if(pr)main.insertBefore(pr,main.querySelector('[data-ux-fold=reminder]'));if(tag)main.insertBefore(tag,links);links.querySelector('summary').textContent='سند و کاربرگ مرتبط'}
+ const labels={uid:'users',due:'calendar',level:'flag',project:'folder',tags:'layers'};
+ for(const field of main.querySelectorAll('.prop')){const k=field.querySelector('[data-f]')?.dataset.f|| (field.querySelector('[data-act^="due:"]')?'due':field.querySelector('[data-act^="set:level:"]')?'level':'');const lbl=field.firstElementChild;if(lbl&&labels[k]&&lbl.tagName==='SPAN'){const pic=document.createElement('span');pic.className='task-peek-prop-icon';pic.innerHTML=icon(labels[k]);lbl.prepend(pic)}}
+ if(me.role!=='guest'){const shortcut=document.createElement('div');shortcut.className='task-peek-shortcuts';for(const [key,label,i] of [['discussion','گفت‌وگو','chat'],['attachments','پیوست‌ها','paperclip']]){const b=document.createElement('button');b.type='button';b.className='line-btn';b.innerHTML=icon(i)+'<span>'+label+'</span>';b.onclick=()=>window.SimbaTaskDetail?.select?.(key,key==='discussion');shortcut.append(b)}main.append(shortcut)}
+ p.replaceChildren(header,main,detail);
+}
 function drawPeek(force){
  const p=$('#peek');if(!p)return
  const t=S.peek&&task(S.peek),planHost=p.querySelector('[data-tsk-planning]'),planOpen=planHost?.dataset.taskId===String(S.peek)&&!!planHost.querySelector('details')?.open;if(!t){if(S.peek)closePeek();else{window.SimbaTaskDetail?.unmount();p.innerHTML='';syncPeekModal()}return}
@@ -1596,7 +1623,7 @@ function drawPeek(force){
  const link=(k,l,a,i)=>`<div class="prop"><span>${l}</span><span class="line" style="flex-wrap:nowrap"><select data-f="${k}" aria-label="${l}">${opts([['','بدون '+l],...a.map(x=>[x.id,x.title])],t[k])}</select>${t[k]?ibtn('goto:'+k+':'+t[k],'باز کردن '+l,i):''}</span></div>`,checks=steps(t)
  const top=p.scrollTop
  const preserved=k=>p.dataset.uxTask===String(t.id)&&p.querySelector('[data-ux-fold="'+k+'"]')?.open?'open':''
- keepFocus(p,()=>p.innerHTML=`<div class="row"><span class="line" data-task-status-header>${seg('وضعیت',STATES.map((s,i)=>['set:state:'+i,s,t.state===i]))}</span><span class="line">${del?`<details class="uxDanger"><summary aria-label="گزینه‌های بیشتر" title="گزینه‌های بیشتر">${icon('more')}</summary>${btn('del:tasks:'+t.id,'حذف کار','trash','danger')}</details>`:''}${ibtn('closepeek','بستن','x')}</span></div>
+ keepFocus(p,()=>{p.innerHTML=`<div class="row"><span class="line" data-task-status-header>${seg('وضعیت',STATES.map((s,i)=>['set:state:'+i,s,t.state===i]))}</span><span class="line">${del?`<details class="uxDanger"><summary aria-label="گزینه‌های بیشتر" title="گزینه‌های بیشتر">${icon('more')}</summary>${btn('del:tasks:'+t.id,'حذف کار','trash','danger')}</details>`:''}${ibtn('closepeek','بستن','x')}</span></div>
  <textarea class="title" data-f="title" rows="1" maxlength="300" aria-label="عنوان" dir="auto">${esc(t.title)}</textarea><div class="project108-peek-id"><small>شناسهٔ کار</small><bdi dir="ltr">${esc(t.id)}</bdi></div>
  <div class="prop"><span>مسئول</span><select data-f="uid" aria-label="مسئول">${opts([['',t.uid||!t.owner?'بدون مسئول':t.owner+' (قبلی)'],...ppl],t.uid)}</select></div>
  <div class="prop"><span>مهلت</span>${btn('due:'+t.id,t.due?longDay(t.due)+(late(t)?' — عقب‌افتاده':''):'انتخاب تاریخ','calendar',late(t)?'danger':'')}</div>
@@ -1610,12 +1637,12 @@ function drawPeek(force){
  ${me.role==='guest'?'':link('doc','سند',db.docs,'doc')+link('sheet','کاربرگ',db.sheets,'table')}
  </details>
  <h3>چک‌لیست ${checks.length?`<small>${num(checks.filter(c=>c.d).length)} از ${num(checks.length)}</small>`:''}</h3>${checks.map((c,i)=>`<div class="todo ${c.d?'on':''}"><input type="checkbox" data-check="${i}" aria-label="${esc(c.t)}" ${c.d?'checked':''}><span dir="auto">${esc(c.t)}</span>${write?ibtn('uncheck:'+i,'حذف مورد','x'):''}</div>`).join('')}${write?'<form id="addcheck"><input name="t" maxlength="300" placeholder="مورد جدید چک‌لیست" aria-label="مورد جدید چک‌لیست" required autocomplete="off"><button type="submit" class="line-btn" aria-label="افزودن مورد چک‌لیست">افزودن</button></form>':''}
- <h3>توضیحات</h3><textarea data-f="body" rows="3" dir="auto" aria-label="توضیحات" placeholder="جزئیات، لینک یا معیار پایان کار">${esc(t.body)}</textarea><section data-tsk-detail></section><section data-tsk-planning></section>`)
+ <h3>توضیحات</h3><textarea data-f="body" rows="3" dir="auto" aria-label="توضیحات" placeholder="جزئیات، لینک یا معیار پایان کار">${esc(t.body)}</textarea><section data-tsk-detail></section><section data-tsk-planning></section>`;taskPeekLayout(p,t,checks)})
  p.dataset.uxTask=String(t.id)
  p.scrollTop=top;if(!write)$$('input,select,textarea,.seg button,.prop>button',p).forEach(e=>e.disabled=true)
- enhanceChoice8(p,'.prop select');applyAssignmentPicker(p.querySelector('select[data-f=uid]'),t.project);time9(p);window.SimbaTaskViews?.compactPeek(p);taskStatusHeader(t,p.querySelector('[data-task-status-header]'));if(me.role!=='guest')window.SimbaTaskDetail?.mount(p.querySelector('[data-tsk-detail]'),{task:t.id,project:t.project,due:t.due,user:me,api,pickDate,openTask:openPeek,onChange:async()=>{await pull();render(true)}});if(me.role!=='guest'){const host=p.querySelector('[data-tsk-planning]');if(host){host.dataset.taskId=t.id;window.SimbaTaskPlanning?.mountTask(host,{task:t,me,people,pickDate,onChange:async()=>{await pull();render(true)}});if(planOpen&&host.querySelector('details'))host.querySelector('details').open=true}}
- const rh=document.createElement('section');p.append(rh);window.SimbaRelations?.mount(rh,{ref:{kind:'task',id:String(t.id)},user:me,api});
- if(window.SimbaNotifications&&(write||String(t.uid)===String(me.id))){const nh=document.createElement('section');p.append(nh);window.SimbaNotifications.mountTask(nh,String(t.id))}
+ enhanceChoice8(p,'.prop select');applyAssignmentPicker(p.querySelector('select[data-f=uid]'),t.project);time9(p);window.SimbaTaskViews?.compactPeek(p);taskStatusHeader(t,p.querySelector('[data-task-status-header]'));if(me.role!=='guest')window.SimbaTaskDetail?.mount(p.querySelector('[data-tsk-detail]'),{task:t.id,project:t.project,due:t.due,user:me,api,pickDate,openTask:openPeek,navHost:p.querySelector('[data-task-peek-tabs]'),main:p.querySelector('.task-peek-main'),icon,onChange:async()=>{await pull();render(true)}});if(me.role!=='guest'){const host=p.querySelector('[data-tsk-planning]');if(host){host.dataset.taskId=t.id;window.SimbaTaskPlanning?.mountTask(host,{task:t,me,people,pickDate,onChange:async()=>{await pull();render(true)}});if(planOpen&&host.querySelector('details'))host.querySelector('details').open=true}}
+ const rh=document.createElement('section');(p.querySelector('.task-peek-main')||p).append(rh);window.SimbaRelations?.mount(rh,{ref:{kind:'task',id:String(t.id)},user:me,api});
+ if(window.SimbaNotifications&&(write||String(t.uid)===String(me.id))){const nh=document.createElement('section');(p.querySelector('.task-peek-main')||p).append(nh);window.SimbaNotifications.mountTask(nh,String(t.id))}
 }
 
 /* ========== پنجره‌ها ========== */
