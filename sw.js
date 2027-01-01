@@ -1,10 +1,26 @@
-const version='simba-shell-63',files=['/offline.html','/offline.js','/offline-store.js','/assets/simba-192.png','/assets/simba-96.png']
-const bootCache='simba-public-boot-133',bootFiles=["/boot-core.js?v=133-task-panel", "/boot-features.js?v=133-task-panel", "/boot-extra.js?v=135-current-guide", "/style.css?v=136-hourglass", "/app.js?v=133-task-panel"];
+const version='simba-shell-64',files=['/offline.html','/offline.js','/offline-store.js','/assets/simba-192.png','/assets/simba-96.png']
+const bootCache='simba-public-boot-133',bootFiles=["/boot-core.js?v=133-task-panel", "/boot-features.js?v=133-task-panel", "/boot-extra.js?v=137-network-resilience", "/style.css?v=137-network-resilience", "/app.js?v=133-task-panel"];
 async function cacheBoot(request){const c=await caches.open(bootCache);const hit=await c.match(request);if(hit)return hit;const r=await fetch(request);if(r.ok&&r.type!=='opaque')try{await c.put(request,r.clone())}catch{}return r}
 const artCache='simba-boot-art-r188',artFiles=['/assets/three.module.js','/assets/three.core.js','/assets/simba-boot-hourglass-136.js'];
 async function cacheArt(request){let c;try{c=await caches.open(artCache);const hit=await c.match(request);if(hit)return hit}catch{}const r=await fetch(request);if(c&&r.ok&&r.type!=='opaque')try{await c.put(request,r.clone())}catch{}return r}
-async function warmOfflineShell(){const c=await caches.open(version);await Promise.all(files.map(async path=>{if(await c.match(path))return;const r=await fetch(new Request(path,{cache:'reload',credentials:'omit'}));if(!r.ok||r.type==='opaque')throw Error('offline shell incomplete');await c.put(path,r)}));}
-async function navigateOrOffline(request){try{const r=await fetch(request);if(r.ok)await r.clone().arrayBuffer();return r}catch{const c=await caches.open(version),saved=await c.match('/offline.html');if(saved)return saved;const prior=await caches.match('/offline.html');return prior||Response.error()}}
+// The offline shell contains only public files, independent of user offline permission.
+const priorShell='simba-shell-63',navIdleMs=6500;
+async function warmOfflineShell(){const c=await caches.open(version);await Promise.all(files.map(async path=>{if(await c.match(path))return;let prior;if(await caches.has(priorShell))prior=await (await caches.open(priorShell)).match(path);if(prior?.ok){await c.put(path,prior);return}const r=await fetch(new Request(path,{cache:'reload',credentials:'omit'}));if(!r.ok||r.type==='opaque')throw Error('offline shell incomplete');await c.put(path,r)}));}
+async function offlineResponse(){
+ try{for(const name of [version,priorShell]){if(!await caches.has(name))continue;const c=await caches.open(name),[page,theme,store]=await Promise.all(['/offline.html','/offline.js','/offline-store.js'].map(x=>c.match(x)));if(page&&theme&&store)return page}}catch{}
+ // Storage can be evicted; an active worker can still return a public, self-contained page.
+ const html='<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سیمبا · اتصال</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#fff;color:#202728;font:16px/1.8 Tahoma,sans-serif;text-align:center;padding:20px;box-sizing:border-box}main{max-width:400px;border:1px solid #ddd;border-radius:20px;padding:24px}a{display:block;background:#9b2c5e;color:white;border-radius:12px;padding:13px;text-decoration:none}h1{font-size:23px}@media(prefers-color-scheme:dark){body{background:#161b1f;color:#f5f5f5}main{border-color:#444}a{background:#d795b4;color:#171717}}</style><main><p>سیمبا</p><h1>اتصال به سیمبا برقرار نیست</h1><p>اتصال را بررسی کنید و دوباره وارد سامانه شوید.</p><a href="/">بررسی دوبارهٔ اتصال</a></main></html>';
+ return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none';style-src 'unsafe-inline';base-uri 'none';frame-ancestors 'none'"}});
+}
+async function navigateOrOffline(request){
+ const u=new URL(request.url);
+ if(self.navigator.onLine===false||(u.pathname==='/offline.html'&&u.searchParams.get('local')==='1'))return offlineResponse();
+ const controller=new AbortController();let timer,ended=false,rejectIdle;
+ const stalled=new Promise((_,no)=>{rejectIdle=no});
+ const arm=()=>{clearTimeout(timer);if(!ended)timer=setTimeout(()=>{controller.abort();rejectIdle(Error('navigation inactive'))},navIdleMs)};
+ const transfer=(async()=>{arm();const r=await fetch(request,{signal:controller.signal});if(!r.ok)return r;const reader=r.clone().body?.getReader();if(reader){try{for(;;){arm();const chunk=await reader.read();if(chunk.done)break}}finally{reader.releaseLock()}}return r})();
+ try{return await Promise.race([transfer,stalled])}catch{controller.abort();return offlineResponse()}finally{ended=true;clearTimeout(timer)}
+}
 self.addEventListener('install',e=>e.waitUntil(warmOfflineShell()))
 self.addEventListener('message',e=>{if(e.data?.type==='warm-offline-shell')e.waitUntil(warmOfflineShell().catch(()=>{}));else if(e.data?.type==='warm-boot-art')e.waitUntil(Promise.allSettled(artFiles.map(path=>cacheArt(new Request(path)))));else if(e.data==='activate-update')e.waitUntil(self.skipWaiting());else if(e.data?.type==='pwa-version'&&e.ports?.[0])e.ports[0].postMessage({version})})
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>(k.startsWith('simba-shell-')&&k!==version)||(k.startsWith('simba-public-boot-')&&k!==bootCache)).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))

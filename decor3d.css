@@ -293,3 +293,9 @@ html.dark #view[data-page=chat] .chat101:not(.chat101-empty) #history{--chat118-
 #view[data-page=home] .home101-scope-controls>.seg>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #view[data-page=home] .home101-scope-controls>.seg>button[aria-pressed=true]:focus-visible{outline-color:var(--on-accent);outline-offset:-3px}
 @media(max-width:480px){#view[data-page=home] .home101-scope-controls{gap:5px;max-width:100%;flex-wrap:wrap}#view[data-page=home] .home101-scope-controls>.seg>button{min-height:42px;padding-inline:8px;font-size:.83rem}#view[data-page=home] .home101-scope-controls>.line{gap:4px;flex:none;flex-wrap:nowrap}#view[data-page=home] .home101-scope-controls>.line>.line-btn{padding-inline:7px;white-space:nowrap;min-height:44px}}
+
+/* Mobile assistant header spans the viewport; keep the existing internal controls. */
+@media(max-width:820px){
+ #view[data-page=chat] .chat101>.chat107-header{inset-inline:-5px;inset-block-start:-3px;background:var(--mvp101-main);padding:3px 12px 0!important;border-radius:0}
+ #view[data-page=chat] .chat101:not(.chat101-empty) .chat101-stage::before{inset-inline:0}
+}

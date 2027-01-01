@@ -59,8 +59,17 @@ function renderGuide(host,data,release,manual){
  }
 }
 function canShow(a){return isReady(a)&&!document.hidden&&navigator.onLine&&!dialog?.open&&!document.querySelector('dialog[open],.ntf-overlay,[aria-modal="true"],.wb-editing')}
+async function workerCurrent(){
+ const expected=window.SimbaBoot?.workerVersion,sw=navigator.serviceWorker;if(!expected||!sw)return true;
+ const w=sw.controller;if(!w){try{return !(await sw.getRegistration())}catch{return true}}
+ return new Promise(resolve=>{const ch=new MessageChannel();let finished=false;const finish=v=>{if(finished)return;finished=true;clearTimeout(t);ch.port1.close();resolve(v===expected)},t=setTimeout(()=>finish(null),900);ch.port1.onmessage=e=>finish(e.data?.version);try{w.postMessage({type:'pwa-version'},[ch.port2])}catch{finish(null)}});
+}
 async function attempt(){
  const a=active;if(!isReady(a)||!eligible(a)||opening)return;
+ // Do not open the automatic guide before the new worker has activated; the
+ // existing safe-update guard would otherwise wait behind this very dialog.
+ if(!await workerCurrent()){if(isReady(a)&&eligible(a))schedule(1800);return}
+ if(!isReady(a)||!eligible(a)||opening)return;
  if(!window.SimbaUpdateGuard?.safe)return;
  if(!canShow(a)){schedule(2000);return}
  opening=true;
