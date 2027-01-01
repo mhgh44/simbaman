@@ -1,5 +1,5 @@
-const version='simba-shell-61',files=['/offline.html','/offline.js','/offline-store.js','/assets/simba-192.png','/assets/simba-96.png']
-const bootCache='simba-public-boot-133',bootFiles=["/boot-core.js?v=133-task-panel", "/boot-features.js?v=133-task-panel", "/boot-extra.js?v=133-task-panel", "/style.css?v=134-neutral-comments", "/app.js?v=133-task-panel"];
+const version='simba-shell-62',files=['/offline.html','/offline.js','/offline-store.js','/assets/simba-192.png','/assets/simba-96.png']
+const bootCache='simba-public-boot-133',bootFiles=["/boot-core.js?v=133-task-panel", "/boot-features.js?v=133-task-panel", "/boot-extra.js?v=135-current-guide", "/style.css?v=135-current-guide", "/app.js?v=133-task-panel"];
 async function cacheBoot(request){const c=await caches.open(bootCache);const hit=await c.match(request);if(hit)return hit;const r=await fetch(request);if(r.ok&&r.type!=='opaque')try{await c.put(request,r.clone())}catch{}return r}
 const artCache='simba-boot-art-r188',artFiles=['/assets/three.module.js','/assets/three.core.js'];
 async function cacheArt(request){let c;try{c=await caches.open(artCache);const hit=await c.match(request);if(hit)return hit}catch{}const r=await fetch(request);if(c&&r.ok&&r.type!=='opaque')try{await c.put(request,r.clone())}catch{}return r}

@@ -52,8 +52,6 @@ function renderGuide(host,data,release,manual){
  const h=E('h1','rg-title',release.title);h.id='rg-title';intro.append(meta,h,E('p','rg-intro',release.summary));hero.append(intro,artwork());body.append(hero);
  const nav=E('div','rg-index');
  const heading=E('h2','rg-index-title','تغییرات و روش استفاده');nav.append(heading);
- if(data.entries.length>1){const lab=E('label','rg-version-select'),select=E('select','rg-select');lab.append(E('span','rg-sr','انتخاب نسخه از آرشیو'));for(const r of [...data.entries].reverse()){const duplicate=data.entries.filter(x=>x.version===r.version).length>1;const option=E('option','',versionLabel(r)+(duplicate?' · '+String.fromCharCode(0x2066)+r.marker+String.fromCharCode(0x2069):''));option.title=r.marker;option.value=r.marker;option.selected=r.marker===release.marker;select.append(option)}select.addEventListener('change',()=>{const r=data.entries.find(x=>x.marker===select.value);if(r){renderGuide(host,data,r,manual);host.body.querySelector('.rg-select')?.focus();if(manual&&r.marker===data.id)noteViewed(sessionUser(),data.id)}});lab.append(select);nav.append(lab)}
- else nav.append(E('span','rg-version-code',release.marker));
  body.append(nav);
  for(const s of release.sections){const section=E('section','rg-section'),title=E('h3','rg-section-title',s.title),grid=E('div','rg-grid');section.append(title,grid);
   for(const f of s.features){const card=E('article','rg-card'),cardHead=E('div','rg-card-head');cardHead.append(glyph(f.icon),E('h4','',f.title));const changed=E('div','rg-change');changed.append(E('b','rg-caption','چه چیزی تغییر کرد'),prose(f.change));const how=E('div','rg-how');how.append(E('b','rg-caption','چطور استفاده کنم؟'),prose(f.how));card.append(cardHead,changed,how);grid.append(card)}
@@ -102,7 +100,7 @@ async function openArchive(preferred){
  try{
   if(!id)throw Error('marker unavailable');
   const data=await loadData(id);if(!host.d.open||sessionUser()!==uid){if(host.d.open)host.d.close();return}
-  const r=data.entries.find(x=>x.marker===preferred)||data.current;
+  const r=data.current;
   renderGuide(host,data,r,true);
   if(r.marker===data.id)noteViewed(uid,id)
  }catch{if(host.d.open){host.body.replaceChildren(initial,E('p','rg-intro','راهنمای این نسخه در دسترس نیست. پس از برقراری اتصال دوباره تلاش کنید.'));host.body.append(B('تلاش دوباره','rg-secondary',()=>{host.d.close();openArchive(preferred)}))}}
