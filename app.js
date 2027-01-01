@@ -191,8 +191,9 @@ function typographyPanel(){
 async function applyTypography(){if(fontSaving||!fontChanged())return;const d=ensureFontDraft(),uid=me.id,data=Object.fromEntries(FONT_ROLES.map(k=>[k,d[k]]));fontSaving=true;refreshFontSample();try{await api('/prefs',data);if(me?.id!==uid)return;Object.assign(me,data);fontDraft={uid,...data};theme();render(true);toast('قلم‌ها ذخیره شدند.')}catch(e){if(me?.id===uid)fail(e)}finally{fontSaving=false;if(me?.id===uid)refreshFontSample()}}
 const systemDark=matchMedia('(prefers-color-scheme: dark)')
 function theme(){
- window.SimbaBoot?.theme(me.theme,me.accent);const h=document.documentElement;h.classList.toggle('dark',me.theme==='dark'||me.theme==='system'&&systemDark.matches)
- fontRoleTokens(h,fontSaved());h.style.fontSize=me.size+'px';h.dataset.accent=me.accent||'amber'
+ const accent=['amber','iris','teal','sea','blue','rose'].includes(me.accent)?me.accent:'rose';
+ window.SimbaBoot?.theme(me.theme,accent);const h=document.documentElement;h.classList.toggle('dark',me.theme==='dark'||me.theme==='system'&&systemDark.matches)
+ fontRoleTokens(h,fontSaved());h.style.fontSize=me.size+'px';h.dataset.accent=accent
  if(!window.SimbaBoot?.pending())$('meta[name=theme-color]').content=getComputedStyle(h).getPropertyValue('--bg').trim()
 }
 systemDark.onchange=()=>me&&theme()
@@ -495,6 +496,66 @@ async function uxDocSaved(id){
   refreshDocChrome();if(DK.panel==='versions')await dkLoadPanel('versions',true,true);
  }catch{if(me&&page==='docs'&&S.doc===id)toast('سند ذخیره شد؛ برای به‌روزرسانی نمایش صفحه را تازه کنید.')}
 }
+/* Owner-only browser package download; native app exposes only narrow settings/update messages. */
+let androidNativePort=null,androidNativeStatus=null;
+function androidNormalAccount(){return !!me&&!window.SimbaDelegation?.active?.()}
+function androidPilotAllowed(){return androidNormalAccount()&&me.role==='owner'}
+function androidNativeCommand(type){
+ if(!androidNativePort||!['alarm_settings','check_update','status','session_closed'].includes(type)||type!=='session_closed'&&!androidNormalAccount()||type==='check_update'&&!androidPilotAllowed())return;
+ try{androidNativePort.postMessage(JSON.stringify({type}))}catch{/* Native shell unavailable; do not fall back to another channel. */}
+}
+window.addEventListener('message',e=>{
+ // The Android shell transfers one message port only to the trusted main document.
+ if(androidNativePort||window.top!==window||location.protocol!=='https:'||!e.isTrusted||e.source!==null||!['','null',location.origin].includes(e.origin)||e.data!=='SIMBAMAN_ANDROID_V1'||e.ports?.length!==1)return;
+ androidNativePort=e.ports[0];androidNativePort.onmessage=event=>{
+  try{const x=JSON.parse(event.data);if(x.type!=='status'||!Number.isInteger(x.version_code)||x.version_code<1||x.version_code>2147483647||typeof x.version_name!=='string'||!/^([0-9]{1,6}[.]){2}[0-9]{1,6}-pilot$/.test(x.version_name)||!['notifications','exact','fullscreen','alarm_sync'].every(k=>typeof x[k]==='boolean'))return;
+   androidNativeStatus=x;const n=document.querySelector('#android-pilot-card [data-native-status]');if(n&&androidNormalAccount()&&page==='prefs'&&S.tab==='device')paintAndroidNativeStatus(n)
+  }catch{/* Ignore unknown reply types. */}
+ };androidNativePort.start();
+ if(typeof page!=='undefined'&&page==='prefs'&&S.tab==='device'&&androidNormalAccount())render(true)
+});
+function paintAndroidNativeStatus(n){const x=androidNativeStatus;if(!x)return;
+ const count=['notifications','exact','fullscreen'].filter(k=>x[k]).length;
+ n.textContent='نسخهٔ نصب‌شده: '+x.version_name+' · '+num(count)+' از ۳ مجوز هشدار فعال'+(x.alarm_sync?' · همگام‌سازی فعال':'');
+ const c=n.parentElement?.querySelector('[data-native-latest]');if(!c||!c.dataset.versionCode)return;
+ const latest=Number(c.dataset.versionCode);c.textContent='آخرین نسخهٔ سرور: '+c.dataset.versionName+' · '+(x.version_code<latest?'نسخه جدید موجود است':x.version_code===latest?'به‌روز است':'نسخهٔ نصب‌شده جدیدتر است');
+}
+function androidPilotCard(){
+ if(androidNativePort&&androidNormalAccount())return setting('سیمبا من برای اندروید','تنظیمات دستگاه و به‌روزرسانی برنامه.', '<div id="android-pilot-card" class="line" aria-live="polite"></div>');
+ return !androidNativePort&&androidPilotAllowed()?setting('اپ اندروید سیمبا من (APK)','بستهٔ نصب آزمایشی، جدا از نصب تحت وب (PWA)؛ فقط مالک حساب.', '<div id="android-pilot-card" class="line" aria-live="polite"><small>در حال بررسی نسخه…</small></div>'):''
+}
+async function androidPilotLatest(){
+   const r=await fetch('/android-pilot/latest.json',{cache:'no-store',credentials:'same-origin'});
+   if(!r.ok)throw Error('unavailable');const d=await r.json();
+   if(d.schema!==1||d.package!=='ir.simbaman.android.pilot'||!Number.isInteger(d.version_code)||d.version_code<1||d.version_code>2147483647||typeof d.version_name!=='string'||!/^([0-9]{1,6}[.]){2}[0-9]{1,6}-pilot$/.test(d.version_name)||!Number.isInteger(d.size_bytes)||d.size_bytes<1||d.size_bytes>25*1024*1024)throw Error('invalid metadata');
+ return d;
+}
+function mountAndroidPilot(v){
+ const node=v.querySelector('#android-pilot-card');if(!node||node.dataset.mounted||!androidNormalAccount())return;
+ node.dataset.mounted='1';const uid=String(me.id);
+ const current=()=>node.isConnected&&androidNormalAccount()&&String(me.id)===uid&&page==='prefs'&&S.tab==='device';
+ const nodeOf=(tag,label)=>{const n=document.createElement(tag);n.textContent=label;return n};
+ if(androidNativePort){
+  const button=(label,type)=>{const el=nodeOf('button',label);el.type='button';el.className='line-btn';el.addEventListener('click',()=>{if(current())androidNativeCommand(type)});return el};
+  const status=nodeOf('small','در حال بررسی وضعیت دستگاه…');status.dataset.nativeStatus='';paintAndroidNativeStatus(status);
+  node.replaceChildren(status,button('مجوزهای هشدار','alarm_settings'));
+  if(androidPilotAllowed()){
+   const latest=nodeOf('small','در حال بررسی آخرین نسخه…');latest.dataset.nativeLatest='';node.append(latest,button('بررسی به‌روزرسانی','check_update'));
+   (async()=>{try{const d=await androidPilotLatest();if(!current()||!androidPilotAllowed())return;latest.dataset.versionCode=String(d.version_code);latest.dataset.versionName=d.version_name;latest.textContent='آخرین نسخهٔ سرور: '+d.version_name+' · در حال بررسی نسخهٔ نصب‌شده…';paintAndroidNativeStatus(status)}
+   catch{if(current()){latest.textContent='امکان بررسی آخرین نسخهٔ سرور نیست.'}}})();
+  }
+  androidNativeCommand('status');return
+ }
+ const browserCurrent=()=>current()&&!androidNativePort&&androidPilotAllowed();
+ const load=async()=>{if(!browserCurrent())return;node.replaceChildren(nodeOf('small','در حال بررسی نسخه…'));
+  try{
+   const d=await androidPilotLatest();
+   if(!browserCurrent())return;
+   const info=nodeOf('small','نسخهٔ '+d.version_name+' · '+num(Math.ceil(d.size_bytes/1024))+' کیلوبایت');info.dir='auto';
+   const link=nodeOf('a','دانلود APK');link.className='line-btn';link.href='/android-pilot/app-'+d.version_code+'.apk';link.download='SimbaMan-Android-'+d.version_name+'.apk';link.setAttribute('aria-label','دانلود نسخه آزمایشی سیمبا من برای اندروید');node.replaceChildren(info,link)
+  }catch{if(browserCurrent()){const info=nodeOf('small','نسخهٔ آزمایشی اکنون در دسترس نیست.');const retry=nodeOf('button','بررسی دوباره');retry.type='button';retry.className='line-btn';retry.addEventListener('click',load);node.replaceChildren(info,retry)}}
+ };load()
+}
 function render(force){
  const v=$('#view');if(!me||!v)return
  if(page==='project'&&!allowed('project')){page=allowed('projects')?'projects':'home';S.hubId='';history.replaceState(null,'','#'+page)}
@@ -522,6 +583,7 @@ function render(force){
    group.disabled=false
   }).catch(()=>{group.options[0].text='دسترسی به گروه‌ها ممکن نیست'})};details.addEventListener('toggle',loadGroups);loadGroups()}
  }
+ if(page==='prefs')mountAndroidPilot(v);
  if(page==='home'){paintHomeAgenda();trackBoot(loadHomeAgenda())}
  if(page==='reports')window.SimbaReports?.mount($('#rpt-holder'));
  if(page==='disk')drawDisk(v);
@@ -1298,11 +1360,11 @@ team(){
 },
 prefs(){
  const colors=[['iris','بنفش','#5b3fa8'],['teal','فیروزه‌ای','#00727f'],['amber','زعفرانی','#a14a00'],['sea','یشمی','#0f5c53'],['blue','لاجوردی','#2b4c9b'],['rose','ارغوانی','#9b2c5e']]
- const look=()=>setting('حالت نمایش','',seg('حالت نمایش',[['light','روشن'],['dark','تاریک'],['system','مثل دستگاه']].map(([v,t])=>['pref:theme:'+v,t,me.theme===v])))+setting('رنگ اصلی','',`<div class="line" style="gap:.9rem">${colors.map(([v,t,c])=>`<button type="button" class="sw" style="--c:${c}" data-act="pref:accent:${v}" aria-pressed="${me.accent===v}" aria-label="${t}" title="${t}">${icon('check')}</button>`).join('')}</div>`) +typographyPanel()+setting('اندازهٔ متن',num(me.size)+' پیکسل',`<span class="line">${btn('pref:size:'+Math.max(13,me.size-1),'کوچک‌تر','','line-btn')}${btn('pref:size:'+Math.min(21,me.size+1),'بزرگ‌تر','','line-btn')}</span>`)
+ const look=()=>setting('حالت نمایش','',seg('حالت نمایش',[['light','روشن'],['dark','تاریک'],['system','مثل دستگاه']].map(([v,t])=>['pref:theme:'+v,t,me.theme===v])))+setting('رنگ اصلی','',`<div class="line pref-accent-swatches">${colors.map(([v,t,c])=>`<button type="button" class="sw" style="--c:${c}" data-act="pref:accent:${v}" aria-pressed="${me.accent===v}" aria-label="${t}" title="${t}">${icon('check')}</button>`).join('')}</div>`) +typographyPanel()+setting('اندازهٔ متن',num(me.size)+' پیکسل',`<span class="line">${btn('pref:size:'+Math.max(13,me.size-1),'کوچک‌تر','','line-btn')}${btn('pref:size:'+Math.min(21,me.size+1),'بزرگ‌تر','','line-btn')}</span>`)
  const decor=()=>setting('نمای تصویرسازی',window.SimbaDecor3D?.enabled()&&!window.SimbaDecor3D?.available()?'سه‌بعدی انتخاب شده؛ تصویر ثابت در این دستگاه نمایش داده می‌شود.':'فقط ظاهر؛ انتخاب این دستگاه',seg('نمای تصویرسازی',[['decor-mode:off','دوبعدی',!window.SimbaDecor3D?.enabled()],['decor-mode:on','سه‌بعدی',!!window.SimbaDecor3D?.enabled()]]))
  const profile=()=>`<div class="profile-picture-row">${avatar(me.name,me.id)}<div class="profile-picture-actions"><b>عکس پروفایل</b><div class="line">${btn('avatarpick',me.avatar?'تغییر عکس':'انتخاب عکس','pencil','line-btn')}${me.avatar?btn('avatarremove','حذف عکس','trash','danger'):''}</div><small>عکس برای اعضای مجاز تیم نمایش داده می‌شود.</small></div></div><form id="profile" class="stack" style="max-width:420px;padding-top:1rem">${field('نام نمایشی','name',me.name,'required maxlength="60"')}<details><summary>تغییر رمز عبور</summary><div class="stack" style="padding-top:.8rem">${field('رمز فعلی','old','','type="password" dir="ltr" autocomplete="current-password"')}${field('رمز جدید (دست‌کم ۱۲ کاراکتر)','password','','type="password" dir="ltr" minlength="12" maxlength="128" autocomplete="new-password"')}</div></details><div class="line"><button class="primary">ذخیرهٔ حساب</button>${btn('logout','خروج از حساب','exit','danger')}</div></form>`+setting('نشست‌ها و دستگاه‌ها','مشاهده دستگاه‌های واردشده و پایان نشست سایر دستگاه‌ها',btn('usrsessions','مدیریت نشست‌ها','','line-btn'))
  const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('بازیابی عمومی محدود','اختیاری؛ دانشنامه و نمایه محدود وب، بدون ارسال داده سامانه.',btn('publicweb','تنظیمات','','line-btn'))+setting('حافظهٔ دستیار','تعداد پیام‌های قبلی و زمان استفاده از آن‌ها',btn('memory','مدیریت حافظه','','line-btn'))
- return `<div class="narrow">${head('تنظیمات','',me.role==='owner'?btn('go:disk','فضای ذخیره‌سازی','disk','line-btn'):'')}<div class="tabs" role="tablist" aria-label="بخش‌های تنظیمات">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>tab8('tab:'+k,t,S.tab===k,'prefs-tab-'+k,'prefs-panel')).join('')}</div><section id="prefs-panel" role="tabpanel" aria-labelledby="prefs-tab-${esc(S.tab)}">${({look:()=>`<div class="uxSample"><b>پیش‌نمایش ظاهر</b><span>جلسهٔ تیم محصول · ${longDay(today())}</span><small dir="ltr">Simba › Project 24</small></div>`+look()+decor(),profile,device:devicePanel,links})[S.tab]()}</section></div>`
+ return `<div class="narrow">${head('تنظیمات','',me.role==='owner'?btn('go:disk','فضای ذخیره‌سازی','disk','line-btn'):'')}<div class="tabs" role="tablist" aria-label="بخش‌های تنظیمات">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>tab8('tab:'+k,t,S.tab===k,'prefs-tab-'+k,'prefs-panel')).join('')}</div><section id="prefs-panel" role="tabpanel" aria-labelledby="prefs-tab-${esc(S.tab)}">${({look:()=>`<div class="uxSample"><b>پیش‌نمایش ظاهر</b><span>جلسهٔ تیم محصول · ${longDay(today())}</span><small dir="ltr">Simba › Project 24</small></div>`+look()+decor(),profile,device:()=>androidPilotCard()+devicePanel(),links})[S.tab]()}</section></div>`
 }}
 const linked=(k,id)=>{const a=db.tasks.filter(t=>t[k]===id);return a.length?`<div style="margin-top:2rem">${group('کارهای مرتبط',a)}</div>`:''}
 function prose(src){
@@ -1880,7 +1942,7 @@ const A={
  uxside(){uxSidebarMode=!(uxSidebarMode===null?uxMedium.matches:uxSidebarMode);uxSidebarApply()},
  more(){uxMore()},
 
- async delegateStart(id){const p=people.find(x=>String(x.id)===String(id));if(!SimbaDelegation.canStart()||!p||!p.active||p.pending||p.role==='owner')return;const offline=await SimbaOffline.load().catch(()=>null);let queued=false;for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith('simba-queue-')&&(readLocal(k)||[]).length)queued=true}if(pending.length||offline?.queue.length||queued)throw Error('ابتدا تغییرهای ارسال‌نشده را همگام کنید.');if(!await ask('برای ۲۰ دقیقه به‌صورت نیابتی وارد حساب «'+p.name+'» می‌شوید. عملیات با مجوز این حساب، همراه با هویت واقعی مالک ثبت می‌شود.','ورود به حساب'))return;await clearDevice();if(await SimbaOffline.load())throw Error('پاک‌سازی امن کش آفلاین ممکن نبود.');await SimbaDelegation.start(Number(p.id))},
+ async delegateStart(id){const p=people.find(x=>String(x.id)===String(id));if(!SimbaDelegation.canStart()||!p||!p.active||p.pending||p.role==='owner')return;const offline=await SimbaOffline.load().catch(()=>null);let queued=false;for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith('simba-queue-')&&(readLocal(k)||[]).length)queued=true}if(pending.length||offline?.queue.length||queued)throw Error('ابتدا تغییرهای ارسال‌نشده را همگام کنید.');if(!await ask('برای ۲۰ دقیقه به‌صورت نیابتی وارد حساب «'+p.name+'» می‌شوید. عملیات با مجوز این حساب، همراه با هویت واقعی مالک ثبت می‌شود.','ورود به حساب'))return;await clearDevice();if(await SimbaOffline.load())throw Error('پاک‌سازی امن کش آفلاین ممکن نبود.');androidNativeCommand('session_closed');await SimbaDelegation.start(Number(p.id))},
  async delegateReturn(){if(!SimbaDelegation.active())return;if(pending.length)throw Error('ابتدا تغییرهای در انتظار را همگام کنید.');await SimbaDelegation.stop()},
  async delegateAudit(){if(!SimbaDelegation.canStart())return;const r=await api('/impersonation/audit');pop('سوابق ورود نیابتی',`<div class="stack"><p class="muted">هویت واقعی مالک و حساب مؤثر، مسیر و نتیجه ثبت می‌شود؛ هیچ رمز یا محتوای پیام ذخیره نمی‌شود.</p>${r.rows.length?r.rows.map(x=>`<div class="line"><small>${esc(stamp(x.ts))}</small><bdi>${esc(String(x.action))}</bdi><span>${esc(people.find(p=>p.id===x.target)?.name||'—')}</span><small dir="ltr">${esc(x.path||'')} · ${esc(String(x.status||''))}</small></div>`).join(''):'<p>سابقه‌ای ثبت نشده است.</p>'}</div>`)},
  account(){if(SimbaDelegation.active())return;S.tab='profile';go('prefs')},
@@ -2003,7 +2065,7 @@ const A={
  async pushtest(){const sub=await (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription();if(!sub)return;await api('/push-test',{endpoint:sub.endpoint});toast('اعلان آزمایشی در صف است')},
  async push(v){await changePush(v==='on');render(true);toast(v==='on'?'اعلان این دستگاه روشن شد':'اعلان این دستگاه خاموش شد')},
  async offline(){if(enabled()){if(((await SimbaOffline.load().catch(()=>null))?.queue.length||(readLocal(queueKey(me.id))||[]).length)&&!await ask('پیش‌نویس‌های ارسال‌نشده پاک شوند؟','پاک کردن'))return;dropLocal(queueKey(me.id));const keep=readLocal('simba-push')===me.id;await clearDevice();if(keep)await SimbaOffline.pushOwner(me.id).catch(()=>{})}else{localStorage.setItem('simba-allow',JSON.stringify(me.id));remember()}render(true)},
- async logout(){if(SimbaDelegation.active()){await api('/logout',{});SimbaDelegation.logout();markSession(false);history.replaceState(null,'','/');location.reload();return}if((pending.length||(await SimbaOffline.load().catch(()=>null))?.queue.length)&&!await ask('تغییرهای ذخیره‌نشده از بین می‌روند. خارج می‌شوید؟','خروج'))return;pending=[];if(readLocal('simba-push')===me.id)try{await changePush(false)}catch{dropLocal('simba-push')}window.SimbaTaskFilter?.clear(me.id);await clearDevice();dropLocal(queueKey(me.id));await api('/logout',{});markSession(false);location.replace('/')},
+ async logout(){if(SimbaDelegation.active()){await api('/logout',{});androidNativeCommand('session_closed');SimbaDelegation.logout();markSession(false);history.replaceState(null,'','/');location.reload();return}if((pending.length||(await SimbaOffline.load().catch(()=>null))?.queue.length)&&!await ask('تغییرهای ذخیره‌نشده از بین می‌روند. خارج می‌شوید؟','خروج'))return;pending=[];if(readLocal('simba-push')===me.id)try{await changePush(false)}catch{dropLocal('simba-push')}window.SimbaTaskFilter?.clear(me.id);await clearDevice();dropLocal(queueKey(me.id));await api('/logout',{});androidNativeCommand('session_closed');markSession(false);location.replace('/')},
  async publicweb(){
   const cfg=await api('/public-web-settings');
   const status=cfg.available?'آماده به انتخاب کاربر':'در سطح سرور غیرفعال';

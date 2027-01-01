@@ -1,11 +1,11 @@
-const version='simba-shell-66',files=['/offline.html','/offline.js','/offline-store.js','/assets/simba-192.png','/assets/simba-96.png']
-const bootCache='simba-public-boot-133',bootFiles=["/boot-core.js?v=133-task-panel", "/boot-features.js?v=133-task-panel", "/boot-extra.js?v=139-guide-ack", "/style.css?v=139-guide-ack", "/app.js?v=133-task-panel"];
+const version='simba-shell-67',files=['/offline.html','/offline.js','/offline-store.js','/assets/simba-192.png','/assets/simba-96.png']
+const bootCache='simba-public-boot-133',bootFiles=["/boot-core.js?v=133-task-panel", "/boot-features.js?v=133-task-panel", "/boot-extra.js?v=139-guide-ack", "/style.css?v=140-android-pilot", "/app.js?v=140-android-pilot"];
 async function cacheBoot(request){const c=await caches.open(bootCache);const hit=await c.match(request);if(hit)return hit;const r=await fetch(request);if(r.ok&&r.type!=='opaque')try{await c.put(request,r.clone())}catch{}return r}
 const artCache='simba-boot-art-r188',artFiles=['/assets/three.module.js','/assets/three.core.js','/assets/simba-boot-hourglass-136.js'];
 async function cacheArt(request){let c;try{c=await caches.open(artCache);const hit=await c.match(request);if(hit)return hit}catch{}const r=await fetch(request);if(c&&r.ok&&r.type!=='opaque')try{await c.put(request,r.clone())}catch{}return r}
 // The offline shell contains only public files, independent of user offline permission.
-const priorShell='simba-shell-65',navIdleMs=6500;
-async function warmOfflineShell(){const c=await caches.open(version);await Promise.all(files.map(async path=>{if(await c.match(path))return;let prior;if(await caches.has(priorShell))prior=await (await caches.open(priorShell)).match(path);if(prior?.ok){await c.put(path,prior);return}const r=await fetch(new Request(path,{cache:'reload',credentials:'omit'}));if(!r.ok||r.type==='opaque')throw Error('offline shell incomplete');await c.put(path,r)}));}
+const priorShell='simba-shell-66',navIdleMs=6500;
+async function warmOfflineShell(){const c=await caches.open(version);await Promise.all(files.map(async path=>{if(await c.match(path))return;let prior;if(!['/offline.html','/offline.js'].includes(path)&&await caches.has(priorShell))prior=await (await caches.open(priorShell)).match(path);if(prior?.ok){await c.put(path,prior);return}const r=await fetch(new Request(path,{cache:'reload',credentials:'omit'}));if(!r.ok||r.type==='opaque')throw Error('offline shell incomplete');await c.put(path,r)}));}
 async function offlineResponse(){
  try{for(const name of [version,priorShell]){if(!await caches.has(name))continue;const c=await caches.open(name),[page,theme,store]=await Promise.all(['/offline.html','/offline.js','/offline-store.js'].map(x=>c.match(x)));if(page&&theme&&store)return page}}catch{}
  // Storage can be evicted; an active worker can still return a public, self-contained page.

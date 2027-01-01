@@ -6,7 +6,7 @@
  function cookie(key,valid){return safely(()=>{for(const entry of document.cookie.split(';')){const [k,v]=entry.trim().split('=');if(k===key&&valid.includes(v))return v}return null})}
  function pref(name,key,valid,fallback){const local=safely(()=>localStorage.getItem(key));return cookie(name,valid)||(valid.includes(local)?local:fallback)}
  const system=matchMedia('(prefers-color-scheme: dark)');
- function theme(){const mode=pref('__Host-simba-theme','simba.boot.theme',modes,'light');const dark=mode==='dark'||(mode==='system'&&system.matches);h.dataset.theme=dark?'dark':'light';h.dataset.accent=pref('__Host-simba-accent','simba.boot.accent',accents,'amber');document.querySelector('meta[name=theme-color]').content=dark?'#15191f':'#fff'}
+ function theme(){const mode=pref('__Host-simba-theme','simba.boot.theme',modes,'light');const dark=mode==='dark'||(mode==='system'&&system.matches);h.dataset.theme=dark?'dark':'light';h.dataset.accent=pref('__Host-simba-accent','simba.boot.accent',accents,'rose');document.querySelector('meta[name=theme-color]').content=dark?'#15191f':'#fff'}
  theme();if(system.addEventListener)system.addEventListener('change',theme);
  addEventListener('storage',e=>{if(e.key===null||e.key==='simba.boot.theme'||e.key==='simba.boot.accent')theme()});
 })();

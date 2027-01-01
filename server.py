@@ -1,4 +1,5 @@
 import bridge
+import android_pilot
 import profile_avatar
 import personal_notice as pn
 import flow
@@ -29,9 +30,10 @@ PORT=int(os.getenv('SIMBA_PORT','8765'))
 # Exact public boot source groups, in the same execution and cascade order as the individual files.
 BOOT_MARKER='133-task-panel'
 BOOT_GROUPS={'/boot-core.js': ['assets/simba-icons-0-468-0.js', 'impersonation-ui.js', 'offline-store.js', 'device.js', 'assets/cropper-1-7-1.min.js', 'avatar-crop.js', 'assets/chart-4-4-9.umd.js', 'project-charts.js', 'assets/sortable-1-15-6.min.js', 'kanban.js', 'assets/fuse-7-1-0.min.js', 'persian-search.js'], '/boot-features.js': ['web-voice.js', 'decor3d.js', 'doc-extras.js', 'file-preview.js', 'native-docs.js', 'workbook.js', 'task-views.js', 'task-detail.js', 'task-planning-ui.js', 'task-workflow-ui.js', 'user-ui.js', 'automation-ui.js'], '/boot-extra.js': ['assets/cytoscape-3-30-4.js', 'relation-panel.js', 'calendar-ui.js', 'release-guide.js', 'notification-ui.js', 'task-filter.js', 'ai-proposal-ui.js', 'reports.js'], '/style.css': ['style.css', 'assets/cropper-1-7-1.min.css', 'avatar-crop.css', 'impersonation-ui.css', 'project-dashboard.css', 'kanban.css', 'today-ui.css', 'web-voice.css', 'quick-task.css', 'decor3d.css', 'doc-extras.css', 'doc-knowledge.css', 'correlation-lab.css', 'native-docs.css', 'file-preview.css', 'workbook.css', 'task-views.css', 'task-detail.css', 'task-planning-ui.css', 'task-workflow-ui.css', 'user-ui.css', 'automation-ui.css', 'relation-panel.css', 'calendar-ui.css', 'notification-ui.css', 'release-guide.css', 'task-filter.css', 'ai-proposal-ui.css', 'reports.css', 'disk.css']}
-BOOT_CSS_MARKER='139-guide-ack'
+BOOT_CSS_MARKER='140-android-pilot'
 BOOT_EXTRA_MARKER='139-guide-ack'
-CLASSIC_BOOT_TAGS='<script defer src="/assets/simba-icons-0-468-0.js"></script>\n<link rel="stylesheet" href="/style.css?v=139-guide-ack&amp;entry=classic">\n<link rel="stylesheet" href="/assets/cropper-1-7-1.min.css">\n<link rel="stylesheet" href="/avatar-crop.css?v=87-ux1">\n<link rel="stylesheet" href="/impersonation-ui.css?v=106-ux1"><script defer src="/impersonation-ui.js?v=106-ux1"></script>\n<script defer src="/offline-store.js"></script><script defer src="/device.js?v=125-boot-board"></script>\n<script defer src="/assets/cropper-1-7-1.min.js"></script>\n<script defer src="/avatar-crop.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/project-dashboard.css?v=124-doc-transfer">\n<script defer src="/assets/chart-4-4-9.umd.js"></script>\n<script defer src="/project-charts.js?v=1"></script>\n<link rel="stylesheet" href="/kanban.css?v=125-boot-board">\n<script defer src="/assets/sortable-1-15-6.min.js"></script>\n<script defer src="/kanban.js?v=105-ux1"></script>\n<script defer src="/assets/fuse-7-1-0.min.js"></script>\n<script defer src="/persian-search.js?v=1"></script>\n<link rel="stylesheet" href="/today-ui.css?v=91-ux1">\n<link rel="stylesheet" href="/web-voice.css?v=111-ux1">\n<script defer src="/web-voice.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/quick-task.css?v=87-ux1">\n<link rel="stylesheet" href="/decor3d.css?v=137-network-resilience">\n<script defer src="/decor3d.js?v=117-ux1"></script>\n<link rel="stylesheet" href="/doc-extras.css?v=1">\n<link rel="stylesheet" href="/doc-knowledge.css?v=134-neutral-comments">\n<link rel="stylesheet" href="/correlation-lab.css?v=2">\n<script defer src="/doc-extras.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/native-docs.css?v=124-doc-transfer">\n<link rel="stylesheet" href="/file-preview.css?v=1">\n<script defer src="/file-preview.js?v=120-lucide"></script>\n<script defer src="/native-docs.js?v=125-boot-board"></script>\n<link rel="stylesheet" href="/workbook.css?v=126-theme-toolbar">\n<script defer src="/workbook.js?v=125-boot-board"></script>\n<link rel="stylesheet" href="/task-views.css?v=105-ux1">\n<link rel="stylesheet" href="/task-detail.css?v=133-task-panel">\n<script defer src="/task-views.js?v=120-lucide"></script>\n<script defer src="/task-detail.js?v=133-task-panel"></script>\n<link rel="stylesheet" href="/task-planning-ui.css?v=1">\n<link rel="stylesheet" href="/task-workflow-ui.css?v=1">\n<script defer src="/task-planning-ui.js?v=2"></script>\n<script defer src="/task-workflow-ui.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/user-ui.css?v=3">\n<script defer src="/user-ui.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/automation-ui.css?v=87-ux1">\n<script defer src="/automation-ui.js?v=87-ux1"></script>\n<link rel="stylesheet" href="/relation-panel.css?v=1">\n<script defer src="/assets/cytoscape-3-30-4.js"></script>\n<script defer src="/relation-panel.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/calendar-ui.css?v=118-layout">\n<script defer src="/calendar-ui.js?v=125-boot-board"></script>\n<link rel="stylesheet" href="/notification-ui.css?v=103-ux1">\n<link rel="stylesheet" href="/release-guide.css?v=138-guide-categories">\n<script defer src="/release-guide.js?v=139-guide-ack"></script>\n<script defer src="/notification-ui.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/task-filter.css?v=129-appearance-mobile">\n<script defer src="/task-filter.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/ai-proposal-ui.css?v=1"><script defer src="/ai-proposal-ui.js?v=1"></script>\n<link rel="stylesheet" href="/reports.css?v=2">\n<script defer src="/reports.js?v=128-report-dates"></script>\n<script defer src="/app.js?v=133-task-panel&amp;entry=classic"></script>\n<link rel="stylesheet" href="/disk.css?v=4">'
+BOOT_APP_MARKER='140-android-pilot'
+CLASSIC_BOOT_TAGS='<script defer src="/assets/simba-icons-0-468-0.js"></script>\n<link rel="stylesheet" href="/style.css?v=140-android-pilot&amp;entry=classic">\n<link rel="stylesheet" href="/assets/cropper-1-7-1.min.css">\n<link rel="stylesheet" href="/avatar-crop.css?v=87-ux1">\n<link rel="stylesheet" href="/impersonation-ui.css?v=106-ux1"><script defer src="/impersonation-ui.js?v=106-ux1"></script>\n<script defer src="/offline-store.js"></script><script defer src="/device.js?v=125-boot-board"></script>\n<script defer src="/assets/cropper-1-7-1.min.js"></script>\n<script defer src="/avatar-crop.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/project-dashboard.css?v=124-doc-transfer">\n<script defer src="/assets/chart-4-4-9.umd.js"></script>\n<script defer src="/project-charts.js?v=1"></script>\n<link rel="stylesheet" href="/kanban.css?v=125-boot-board">\n<script defer src="/assets/sortable-1-15-6.min.js"></script>\n<script defer src="/kanban.js?v=105-ux1"></script>\n<script defer src="/assets/fuse-7-1-0.min.js"></script>\n<script defer src="/persian-search.js?v=1"></script>\n<link rel="stylesheet" href="/today-ui.css?v=91-ux1">\n<link rel="stylesheet" href="/web-voice.css?v=111-ux1">\n<script defer src="/web-voice.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/quick-task.css?v=87-ux1">\n<link rel="stylesheet" href="/decor3d.css?v=137-network-resilience">\n<script defer src="/decor3d.js?v=117-ux1"></script>\n<link rel="stylesheet" href="/doc-extras.css?v=1">\n<link rel="stylesheet" href="/doc-knowledge.css?v=134-neutral-comments">\n<link rel="stylesheet" href="/correlation-lab.css?v=2">\n<script defer src="/doc-extras.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/native-docs.css?v=124-doc-transfer">\n<link rel="stylesheet" href="/file-preview.css?v=1">\n<script defer src="/file-preview.js?v=120-lucide"></script>\n<script defer src="/native-docs.js?v=125-boot-board"></script>\n<link rel="stylesheet" href="/workbook.css?v=126-theme-toolbar">\n<script defer src="/workbook.js?v=125-boot-board"></script>\n<link rel="stylesheet" href="/task-views.css?v=105-ux1">\n<link rel="stylesheet" href="/task-detail.css?v=133-task-panel">\n<script defer src="/task-views.js?v=120-lucide"></script>\n<script defer src="/task-detail.js?v=133-task-panel"></script>\n<link rel="stylesheet" href="/task-planning-ui.css?v=1">\n<link rel="stylesheet" href="/task-workflow-ui.css?v=1">\n<script defer src="/task-planning-ui.js?v=2"></script>\n<script defer src="/task-workflow-ui.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/user-ui.css?v=3">\n<script defer src="/user-ui.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/automation-ui.css?v=87-ux1">\n<script defer src="/automation-ui.js?v=87-ux1"></script>\n<link rel="stylesheet" href="/relation-panel.css?v=1">\n<script defer src="/assets/cytoscape-3-30-4.js"></script>\n<script defer src="/relation-panel.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/calendar-ui.css?v=118-layout">\n<script defer src="/calendar-ui.js?v=125-boot-board"></script>\n<link rel="stylesheet" href="/notification-ui.css?v=103-ux1">\n<link rel="stylesheet" href="/release-guide.css?v=138-guide-categories">\n<script defer src="/release-guide.js?v=139-guide-ack"></script>\n<script defer src="/notification-ui.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/task-filter.css?v=129-appearance-mobile">\n<script defer src="/task-filter.js?v=120-lucide"></script>\n<link rel="stylesheet" href="/ai-proposal-ui.css?v=1"><script defer src="/ai-proposal-ui.js?v=1"></script>\n<link rel="stylesheet" href="/reports.css?v=2">\n<script defer src="/reports.js?v=128-report-dates"></script>\n<script defer src="/app.js?v=140-android-pilot&amp;entry=classic"></script>\n<link rel="stylesheet" href="/disk.css?v=4">'
 BOOT_BUNDLES={}
 for _path,_files in BOOT_GROUPS.items():
     _separator=b'\n;\n' if _path.endswith('.js') else b'\n'
@@ -52,6 +54,7 @@ with connect() as db:
        uid bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        marker text NOT NULL CHECK(marker ~ '^[1-9][0-9]{0,5}(-[a-zA-Z0-9][a-zA-Z0-9-]{0,40})?$'),
        acknowledged bigint NOT NULL, PRIMARY KEY(uid,marker))""")
+    db.execute("ALTER TABLE users ALTER COLUMN accent SET DEFAULT 'rose'")
     disk_metrics.ensure(db)
     web_voice.ensure(db)
     local_llm.ensure(db)
@@ -105,7 +108,7 @@ class App(BaseHTTPRequestHandler):
         self.send_header('Content-Type',kind)
         self.send_header('Cache-Control',cache_control or ('no-store' if not self.path.startswith('/assets/') else 'private,max-age=86400'))
         # Exact inline boot script hashes for the root HTML only; no unsafe-inline scripts.
-        allowed="; script-src 'self' 'sha256-zOvhaUcYgbimWyuh8Bo08EwVnya81vGXMNZvdlbV96Y=' 'sha256-oJNxfL+j2ezq7df4nM5KNSZMIGQHoyIEXcy7YJc28iQ='" if kind.startswith('text/html') and urlsplit(self.path).path=='/' else ''
+        allowed="; script-src 'self' 'sha256-pKN6aexz+D/qbNXd4j+K0fOxfNTpG6xIBkZhiwnYHTA=' 'sha256-oJNxfL+j2ezq7df4nM5KNSZMIGQHoyIEXcy7YJc28iQ='" if kind.startswith('text/html') and urlsplit(self.path).path=='/' else ''
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+allowed+"; object-src 'none'")
         if status!=304:self.send_header('Content-Length',str(len(raw)))
         if extra_headers:
@@ -138,7 +141,8 @@ class App(BaseHTTPRequestHandler):
             use_gzip=compressible and enc.get('gzip',enc.get('*',0))>0
             etag='"'+hashlib.sha256(raw).hexdigest()+('-gzip' if use_gzip else '-identity')+'"'
             cache='no-store' if path=='/' else 'private,max-age=86400' if path.startswith('/assets/') else 'private,max-age=300,must-revalidate' if path.endswith(('.css','.js')) and path!='/sw.js' and urlsplit(self.path).query.startswith('v=') else 'private,no-cache'
-            if css_exact or extra_exact or (exact and (bundled or path=='/app.js')):
+            app_exact=path=='/app.js' and urlsplit(self.path).query=='v='+BOOT_APP_MARKER
+            if css_exact or extra_exact or app_exact or (exact and bundled):
                 cache='private,max-age=31536000,immutable'
             headers={'Vary':'Accept-Encoding'} if compressible else {}
             if path!='/':
@@ -278,6 +282,13 @@ class App(BaseHTTPRequestHandler):
             if delegated_raw or context!='normal' or not impersonation.primary(db,normal):return decline(403,action='audit_denied')
             rows=db.execute('SELECT seq,request_id::text,delegation::text,actor,target,ts,action,method,path,operation,status FROM simba_delegate_audit ORDER BY seq DESC LIMIT 200').fetchall()
             return self.send({'rows':rows})
+        if path.startswith('/android-pilot/'):
+            check(not delegated_raw and context in ('','normal'),403)
+            check(self.command=='GET' and not urlsplit(self.path).query,404)
+            if path=='/android-pilot/alarm-plan':
+                return self.send(android_pilot.alarm_plan(db,normal['id'],now),cache_control='no-store')
+            check(normal['role']=='owner',403)
+            return android_pilot.handle(self,path)
         if path=='/release-guide-state':
             check(not delegated_raw and context in ('','normal'),403)
             marker=BOOT_CSS_MARKER
@@ -826,7 +837,7 @@ class App(BaseHTTPRequestHandler):
             username=d['username'].strip().lower()
             check(re.fullmatch('[a-z0-9][a-z0-9._-]{2,31}',username) and validstr(name,60))
             check(d['role'] in roles,403)
-            uid=db.execute('INSERT INTO users(username,name,role,theme,accent) VALUES(%s,%s,%s,%s,%s) RETURNING id',(username,name,d['role'],'light','amber')).fetchone()['id']
+            uid=db.execute('INSERT INTO users(username,name,role,theme,accent) VALUES(%s,%s,%s,%s,%s) RETURNING id',(username,name,d['role'],'light','rose')).fetchone()['id']
         else:
             uid=d['id']
             t=db.execute('SELECT * FROM users WHERE id=%s FOR UPDATE',(uid,)).fetchone()

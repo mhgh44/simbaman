@@ -320,8 +320,8 @@ def event_payload(c,uid,event_id):
     out['read']=bool(e.get('read_at') or (e['legacy_id'] is not None and c.execute('SELECT 1 FROM events WHERE uid=%s AND id=%s AND seen=1',(uid,e['legacy_id'])).fetchone()) or c.execute('SELECT 1 FROM simba_ntf_outbox WHERE event=%s AND read_at IS NOT NULL',(event_id,)).fetchone())
     if scheduled:out['scheduled_report']=True
     return out
-def history(c,uid,before=None,limit=30):
-    check(actor(c,uid) and type(limit) is int and 1<=limit<=100)
+def history(c,uid,before=None,limit=30,ids_only=False):
+    check(actor(c,uid) and type(limit) is int and 1<=limit<=100 and type(ids_only) is bool)
     check(before is None or type(before) is int and before>0)
     # Scan bounded candidate window, skip unauthorized records without exposing
     # their text, IDs, titles, count or channel information.
@@ -329,7 +329,9 @@ def history(c,uid,before=None,limit=30):
     result=[];cursor=None
     for r in rows:
         cursor=r['id'];p=event_payload(c,uid,cursor)
-        if p:
+        if p and ids_only:
+            result.append({'id':p['id'],'read':p['read']})
+        elif p:
             p['deliveries']=[dict(x) for x in c.execute("""SELECT id,channel,op_id,state,attempts,due,started,accepted,delivered,read_at,error FROM simba_ntf_outbox WHERE event=%s ORDER BY id""",(cursor,))]
             result.append(p)
         if len(result)>=limit:break
@@ -535,9 +537,16 @@ def reminder_set(c,uid,d):
         import personal_notice as pn
         pn.reminder(c,uid,r['id'],actor=uid,task_id=tid,edited=d.get('id') is not None,modern=True)
     return r['id']
-def reminders(c,uid,tid=None):
+def reminders(c,uid,tid=None,alarm_window=None):
     check(actor(c,uid))
-    rows=c.execute("SELECT id,task,mode,absolute_ts,offset_min,recur_min,next_ts,last_ts,active,snooze_until FROM simba_ntf_reminder WHERE uid=%s AND (%s::text IS NULL OR task=%s) ORDER BY next_ts NULLS LAST LIMIT 200",(uid,tid,tid)).fetchall()
+    sql="SELECT id,task,mode,absolute_ts,offset_min,recur_min,next_ts,last_ts,active,snooze_until FROM simba_ntf_reminder WHERE uid=%s AND (%s::text IS NULL OR task=%s)"
+    params=(uid,tid,tid)
+    if alarm_window is not None:
+        start,end=alarm_window
+        check(type(start) is int and type(end) is int and 0<end-start<=86400)
+        sql+=" AND active AND next_ts>%s AND next_ts<=%s"
+        params+=(start,end)
+    rows=c.execute(sql+(" ORDER BY next_ts NULLS LAST,id LIMIT 200" if alarm_window is not None else " ORDER BY next_ts NULLS LAST LIMIT 200"),params).fetchall()
     return [dict(r) for r in rows if authorized(c,uid,'task',r['task'])]
 def reminder_cancel(c,uid,rid):
     check(type(rid) is int and c.execute('UPDATE simba_ntf_reminder SET active=false WHERE uid=%s AND id=%s',(uid,rid)).rowcount)

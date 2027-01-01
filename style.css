@@ -11,13 +11,13 @@
 
 /* ---------- توکن‌ها ---------- */
 :root{
- --base:#a14a00;--accent:var(--base);--on-accent:#fff;
+ --base:#9b2c5e;--accent:var(--base);--on-accent:#fff;
  --bg:#f0f3f1;--paper:#fff;--ink:#16211e;--sub:#55635e;--line:#dbe2de;--edge:#84928c;--hover:#e6ebe8;
  --sun:#f4b52e;--on-sun:#2b1d00;--red:#b1243f;--amber:#8a5200;--green:#1d7044;
  --tint:color-mix(in srgb,var(--accent) 10%,var(--paper));
  --shadow:0 1px 2px #16211e12;--float:0 18px 50px -12px #16211e4d,0 0 0 1px var(--line);
  --r1:6px;--r2:10px;--r3:18px;--ease:cubic-bezier(.2,.8,.2,1);--font:vazir;color-scheme:light}
-/* iris بنفش · teal فیروزه‌ای · amber زعفرانی (پیش‌فرض) · sea یشمی · blue لاجوردی · rose ارغوانی */
+/* iris بنفش · teal فیروزه‌ای · amber زعفرانی · sea یشمی · blue لاجوردی · rose ارغوانی (پیش‌فرض) */
 :root[data-accent=iris]{--base:#5b3fa8}:root[data-accent=teal]{--base:#00727f}:root[data-accent=amber]{--base:#a14a00}:root[data-accent=sea]{--base:#0f5c53}
 :root[data-accent=blue]{--base:#2b4c9b}:root[data-accent=rose]{--base:#9b2c5e}
 :root.dark{color-scheme:dark;--accent:color-mix(in srgb,var(--base) 42%,#fff);--on-accent:#10201c;
@@ -143,7 +143,7 @@ main{min-width:0;background:var(--paper);margin:.6rem .6rem .6rem 0;border:1px s
 #message{display:flex;align-items:flex-end;gap:.4rem;border:1px solid var(--line);border-radius:16px;padding:.35rem}#message:focus-within{border-color:var(--accent)}#message textarea{border:0;box-shadow:none;resize:none;min-height:40px;max-height:160px;field-sizing:content}
 .set{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.set>div:first-child{flex:1 1 260px}
 .switch{width:46px;height:26px;min-height:26px;padding:3px;border-radius:99px;background:var(--sub);justify-content:flex-start}.switch:hover{background:var(--sub)}.switch i{width:20px;height:20px;border-radius:50%;background:var(--paper);transition:transform .2s var(--ease)}.switch[aria-checked=true]{background:var(--accent)}.switch[aria-checked=true] i{transform:translateX(-20px)}
-.sw{width:36px;padding:0;border-radius:50%;background:var(--c)!important;color:#fff}.sw svg{opacity:0}.sw[aria-pressed=true] svg{opacity:1}.sw[aria-pressed=true]{outline:2px solid var(--c);outline-offset:3px}
+.sw{inline-size:44px;block-size:44px;min-inline-size:44px;min-block-size:44px;max-inline-size:44px;max-block-size:44px;aspect-ratio:1;box-sizing:border-box;flex:0 0 44px;padding:0;border-radius:50%;background:var(--c)!important;color:#fff}.sw svg{opacity:0}.sw[aria-pressed=true] svg{opacity:1}.sw[aria-pressed=true]{outline:2px solid var(--c);outline-offset:3px}
 .people{width:100%;border-collapse:collapse}.people td,.people th{text-align:start;padding:.65rem .4rem;border-bottom:1px solid var(--line)}.people th{color:var(--sub);font-weight:500;font-size:.88rem}
 
 /* ---------- لایه‌های شناور ---------- */
@@ -1505,3 +1505,6 @@ html.ux-peek-modal{overflow:hidden}
 html:not(.dark) #ux-main:has(#view[data-page=tasks]){background:#fff}
 html:not(.dark) #view[data-page=tasks]{--mvp-workspace:#fff;--mvp-surface:#fff;background:#fff}
 html.dark #ux-main:has(#view[data-page=tasks]){background:#121625}
+
+/* Primary color swatches: keep circle and selection ring at every viewport. */
+#view #prefs-panel .pref-accent-swatches{display:flex;flex-wrap:wrap;gap:13px;padding:5px;max-width:100%;box-sizing:border-box}
