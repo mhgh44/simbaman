@@ -1508,3 +1508,16 @@ html.dark #ux-main:has(#view[data-page=tasks]){background:#121625}
 
 /* Primary color swatches: keep circle and selection ring at every viewport. */
 #view #prefs-panel .pref-accent-swatches{display:flex;flex-wrap:wrap;gap:13px;padding:5px;max-width:100%;box-sizing:border-box}
+
+/* Device settings: local Android permissions are separate from browser controls. */
+.android-device-settings{border:1px solid var(--line);border-radius:16px;background:var(--paper);padding:16px;margin-block:12px}
+.android-device-heading{display:flex;flex-direction:column;gap:4px;padding-block-end:12px;border-bottom:1px solid var(--line)}
+.android-device-heading small{color:var(--sub)}
+.android-native-version{margin-block:14px 10px;font-weight:600;overflow-wrap:anywhere}
+.android-native-permissions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;align-items:center;margin:10px 0 16px}
+.android-native-permissions dt,.android-native-permissions dd{margin:0;min-width:0}
+.android-native-permissions dd{font-size:.86em;border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap;color:var(--sub)}
+.android-native-permissions dd[data-state=on]{color:var(--accent);border-color:var(--accent)}
+.android-native-actions{flex-wrap:wrap;gap:8px;margin-block:8px 12px}
+.android-native-actions button{white-space:normal}
+@media(max-width:420px){.android-device-settings{padding:12px}.android-native-actions button{flex:1 1 180px}}

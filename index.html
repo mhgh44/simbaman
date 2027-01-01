@@ -41,7 +41,7 @@ html[data-simba-boot-static] #simba-boot *{animation:none!important}
 html[data-simba-update] .boot-normal-label,html:not([data-simba-update]) .boot-update-label{display:none!important}
 @media(max-height:500px){#simba-boot .simba-boot-art{width:min(42dvh,68vw,300px)}#simba-boot{padding:10px}.simba-boot-body{gap:4px}}
 </style>
-<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-67',marker='140-android-pilot';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
+<script>(()=>{'use strict';const h=document.documentElement,workerVersion='simba-shell-68',marker='141-native-settings';let phase='loading',update=false,timer,root,boot;const safely=f=>{try{return f()}catch{return null}};h.setAttribute('data-simba-boot','');
 const themeCookie='__Host-simba-theme',themeKey='simba.boot.theme',accentCookie='__Host-simba-accent',accentKey='simba.boot.accent';
 const palettes=Object.freeze({amber:'#a14a00',iris:'#5b3fa8',teal:'#00727f',sea:'#0f5c53',blue:'#2b4c9b',rose:'#9b2c5e'});
 const validTheme=t=>['light','dark','system'].includes(t),validAccent=a=>typeof a==='string'&&Object.hasOwn(palettes,a);
@@ -101,11 +101,11 @@ timer=setTimeout(delayNotice,12000);
 addEventListener('error',e=>{if(e.target instanceof HTMLScriptElement&&e.target.src.startsWith(location.origin+'/')&&e.target.defer)fail('بارگذاری برنامه ناموفق بود. دوباره تلاش کنید.')},true);
 window.SimbaBoot=Object.freeze({workerVersion,bind,done,fail,pending:()=>phase==='loading',blocked:()=>phase!=='ready',theme:saveTheme,stylesReady});
 })();</script>
-<link rel="stylesheet" media="print" data-simba-style href="/style.css?v=140-android-pilot">
+<link rel="stylesheet" media="print" data-simba-style href="/style.css?v=141-native-settings">
 <script defer src="/boot-core.js?v=133-task-panel"></script>
 <script defer src="/boot-features.js?v=133-task-panel"></script>
 <script defer src="/boot-extra.js?v=139-guide-ack"></script>
-<script defer src="/app.js?v=140-android-pilot"></script>
+<script defer src="/app.js?v=141-native-settings"></script>
 </head>
 <body>
 <div id="simba-boot" role="status" aria-live="polite">

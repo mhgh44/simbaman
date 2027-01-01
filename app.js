@@ -497,32 +497,79 @@ async function uxDocSaved(id){
  }catch{if(me&&page==='docs'&&S.doc===id)toast('سند ذخیره شد؛ برای به‌روزرسانی نمایش صفحه را تازه کنید.')}
 }
 /* Owner-only browser package download; native app exposes only narrow settings/update messages. */
-let androidNativePort=null,androidNativeStatus=null;
+let androidNativePort=null,androidNativeStatus=null,androidStatusTimer=0,androidStatusWaiting=false,androidStatusFailed=false,androidStatusStamp=0;
+const androidAppUA=/(?:^|\s)SimbaManAndroid\/[1-9][0-9]*(?:\s|$)/.test(navigator.userAgent);
 function androidNormalAccount(){return !!me&&!window.SimbaDelegation?.active?.()}
-function androidPilotAllowed(){return androidNormalAccount()&&me.role==='owner'}
+function androidPilotAllowed(){return androidNormalAccount()}
+function androidNativeDevice(){return androidAppUA||!!androidNativePort}
+function androidBrowserPlatform(){
+ const ua=navigator.userAgent;
+ const android=/Android/i.test(ua),ios=/iPhone|iPad|iPod/i.test(ua)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+ return android?'android':ios?'ios':navigator.userAgentData?.mobile||/Mobile/i.test(ua)?'mobile':'desktop'
+}
 function androidNativeCommand(type){
- if(!androidNativePort||!['alarm_settings','check_update','status','session_closed'].includes(type)||type!=='session_closed'&&!androidNormalAccount()||type==='check_update'&&!androidPilotAllowed())return;
- try{androidNativePort.postMessage(JSON.stringify({type}))}catch{/* Native shell unavailable; do not fall back to another channel. */}
+ if(!androidNativePort||!['bridge_ready','alarm_settings','check_update','status','session_closed'].includes(type)||['alarm_settings','check_update'].includes(type)&&!androidNormalAccount())return false;
+ try{androidNativePort.postMessage(JSON.stringify({type}));return true}catch{return false}
+}
+function androidSettingsVisible(){return typeof page!=='undefined'&&page==='prefs'&&S.tab==='device'&&androidNormalAccount()}
+function androidNativeNodes(){
+ const n=document.querySelector('#android-pilot-card [data-native-status]');if(n&&androidSettingsVisible())paintAndroidNativeStatus(n)
+}
+function androidRequestStatus(force=false){
+ if(!androidNativeDevice()||!androidSettingsVisible()||androidStatusWaiting)return;
+ if(!force&&androidNativeStatus&&Date.now()-androidStatusStamp<4000)return;
+ androidStatusWaiting=true;androidStatusFailed=false;let attempt=0;
+ const ask=()=>{if(!androidSettingsVisible()){androidStatusWaiting=false;return}
+  if(attempt++>=5){androidStatusWaiting=false;androidStatusFailed=true;androidNativeStatus=null;androidNativeNodes();return}
+  androidNativeCommand('status');androidStatusTimer=setTimeout(ask,[500,1000,1700,2200,2400][attempt-1])
+ };
+ androidNativeNodes();ask()
 }
 window.addEventListener('message',e=>{
- // The Android shell transfers one message port only to the trusted main document.
- if(androidNativePort||window.top!==window||location.protocol!=='https:'||!e.isTrusted||e.source!==null||!['','null',location.origin].includes(e.origin)||e.data!=='SIMBAMAN_ANDROID_V1'||e.ports?.length!==1)return;
- androidNativePort=e.ports[0];androidNativePort.onmessage=event=>{
+ // UA only classifies UI. An actual port can be transferred only by the trusted native main document.
+ if(window.top!==window||location.protocol!=='https:'||!e.isTrusted||e.source!==null||!['','null',location.origin].includes(e.origin)||e.data!=='SIMBAMAN_ANDROID_V1'||e.ports?.length!==1)return;
+ const port=e.ports[0];if(port===androidNativePort)return;
+ try{androidNativePort?.close()}catch{}
+ androidNativePort=port;androidNativeStatus=null;androidStatusFailed=false;androidStatusWaiting=false;androidStatusStamp=0;clearTimeout(androidStatusTimer);
+ port.onmessage=event=>{
+  if(port!==androidNativePort)return;
   try{const x=JSON.parse(event.data);if(x.type!=='status'||!Number.isInteger(x.version_code)||x.version_code<1||x.version_code>2147483647||typeof x.version_name!=='string'||!/^([0-9]{1,6}[.]){2}[0-9]{1,6}-pilot$/.test(x.version_name)||!['notifications','exact','fullscreen','alarm_sync'].every(k=>typeof x[k]==='boolean'))return;
-   androidNativeStatus=x;const n=document.querySelector('#android-pilot-card [data-native-status]');if(n&&androidNormalAccount()&&page==='prefs'&&S.tab==='device')paintAndroidNativeStatus(n)
-  }catch{/* Ignore unknown reply types. */}
- };androidNativePort.start();
- if(typeof page!=='undefined'&&page==='prefs'&&S.tab==='device'&&androidNormalAccount())render(true)
+   androidNativeStatus=x;androidStatusStamp=Date.now();androidStatusFailed=false;androidStatusWaiting=false;clearTimeout(androidStatusTimer);androidNativeNodes()
+  }catch{/* Unknown or malformed status is not permission. */}
+ };port.start();androidNativeCommand('bridge_ready');androidNativeCommand('status');
+ if(androidSettingsVisible())render(true)
 });
-function paintAndroidNativeStatus(n){const x=androidNativeStatus;if(!x)return;
- const count=['notifications','exact','fullscreen'].filter(k=>x[k]).length;
- n.textContent='نسخهٔ نصب‌شده: '+x.version_name+' · '+num(count)+' از ۳ مجوز هشدار فعال'+(x.alarm_sync?' · همگام‌سازی فعال':'');
- const c=n.parentElement?.querySelector('[data-native-latest]');if(!c||!c.dataset.versionCode)return;
- const latest=Number(c.dataset.versionCode);c.textContent='آخرین نسخهٔ سرور: '+c.dataset.versionName+' · '+(x.version_code<latest?'نسخه جدید موجود است':x.version_code===latest?'به‌روز است':'نسخهٔ نصب‌شده جدیدتر است');
+function androidResumeStatus(){if(!document.hidden&&androidSettingsVisible()&&androidNativeDevice())androidRequestStatus(true)}
+addEventListener('focus',androidResumeStatus);document.addEventListener('visibilitychange',androidResumeStatus);
+function paintAndroidNativeStatus(n){
+ const x=androidNativeStatus,card=n.closest('#android-pilot-card');
+ if(!card)return;
+ n.textContent=x?'نسخهٔ نصب‌شده: '+x.version_name:androidStatusFailed?'ارتباط با بخش بومی برنامه برقرار نشد. دوباره بررسی کنید.':'در حال بررسی وضعیت دستگاه…';
+ for(const item of card.querySelectorAll('[data-native-permission]')){
+  const val=x?.[item.dataset.nativePermission];item.textContent=val===true?'فعال':val===false?'غیرفعال':'نامشخص';item.dataset.state=val===true?'on':val===false?'off':'unknown'
+ }
+ for(const button of card.querySelectorAll('[data-native-command]'))button.disabled=!androidNativePort;
+ const c=card.querySelector('[data-native-latest]');if(!c||!c.dataset.versionCode)return;
+ const latest=Number(c.dataset.versionCode);c.textContent='آخرین نسخهٔ سرور: '+c.dataset.versionName+' · '+(!x?'نسخهٔ نصب‌شده نامشخص است':x.version_code<latest?'نسخه جدید موجود است':x.version_code===latest?'به‌روز است':'نسخهٔ نصب‌شده جدیدتر است')
 }
 function androidPilotCard(){
- if(androidNativePort&&androidNormalAccount())return setting('سیمبا من برای اندروید','تنظیمات دستگاه و به‌روزرسانی برنامه.', '<div id="android-pilot-card" class="line" aria-live="polite"></div>');
- return !androidNativePort&&androidPilotAllowed()?setting('اپ اندروید سیمبا من (APK)','بستهٔ نصب آزمایشی، جدا از نصب تحت وب (PWA)؛ فقط مالک حساب.', '<div id="android-pilot-card" class="line" aria-live="polite"><small>در حال بررسی نسخه…</small></div>'):''
+ if(androidNativeDevice()&&androidNormalAccount())return '<section class="android-device-settings" aria-label="برنامهٔ اندروید"><div class="android-device-heading"><b>سیمبا من برای اندروید</b><small>برنامهٔ نصب‌شده روی این دستگاه</small></div><div id="android-pilot-card" aria-live="polite"></div></section>';
+ return !androidNativeDevice()&&androidPilotAllowed()&&androidBrowserPlatform()==='android'?setting('اپ اندروید سیمبا من (APK)','بستهٔ نصب برنامهٔ اندروید؛ متفاوت با نصب تحت وب (PWA).','<div id="android-pilot-card" class="line" aria-live="polite"><small>در حال بررسی نسخه…</small></div>'):''
+}
+function deviceSettingsForPlatform(){
+ if(!androidNormalAccount())return '';
+ if(androidNativeDevice()){
+  const offlineAvailable=typeof indexedDB!=='undefined'&&'serviceWorker' in navigator,off=enabled();
+  return androidPilotCard()+setting('کارهای من در حالت آفلاین',offlineAvailable?'فقط روی دستگاه شخصی روشن کنید. عنوان، مهلت و وضعیت تا ۸ ساعت روی همین دستگاه ذخیره می‌شود.':'ذخیرهٔ آفلاین روی این نسخه از دستگاه در دسترس نیست.',offlineAvailable?toggle('offline',off,'کارهای من در حالت آفلاین'):'')+(offlineAvailable&&off?'<a href="/offline.html">کارهای آفلاین و صف تغییرات</a>':'')
+ }
+ const platform=androidBrowserPlatform(),mobile=platform!=='desktop',installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ const on=readLocal('simba-push')===me.id&&window.Notification?.permission==='granted',off=enabled();
+ const supported=!!window.Notification&&'PushManager' in window&&'serviceWorker' in navigator;
+ const install=setting(mobile?'نسخهٔ تحت وب گوشی (PWA)':'نسخهٔ تحت وب رایانه (PWA)',installed?'نسخهٔ تحت وب روی این دستگاه نصب شده است.':mobile?'دسترسی سریع از صفحهٔ اصلی گوشی.':'دسترسی سریع از میزکار یا منوی برنامه‌ها.',installed?'':btn('install','راهنمای نصب','download','line-btn'));
+ const notifications=setting(mobile?'اعلان مرورگر گوشی':'اعلان مرورگر رایانه',supported?'متن کار روی صفحهٔ قفل نشان داده نمی‌شود.':'اعلان تحت وب روی این مرورگر در دسترس نیست.',supported?toggle('push:'+(on?'off':'on'),on,'اعلان مرورگر'):'')+
+ (supported?setting('دستگاه‌های اعلان مرورگر','مشاهدهٔ وضعیت و مدیریت اعلان‌های تحت وب.',btn('pushdevices','مدیریت دستگاه‌ها','settings','line-btn')):'');
+ const offline=setting('کارهای من در حالت آفلاین','فقط روی دستگاه شخصی روشن کنید. عنوان، مهلت و وضعیت تا ۸ ساعت در مرورگر می‌ماند.',toggle('offline',off,'کارهای من در حالت آفلاین'))+(off?'<a href="/offline.html">کارهای آفلاین و صف تغییرات</a>':'');
+ return install+androidPilotCard()+notifications+offline
 }
 async function androidPilotLatest(){
    const r=await fetch('/android-pilot/latest.json',{cache:'no-store',credentials:'same-origin'});
@@ -535,18 +582,22 @@ function mountAndroidPilot(v){
  node.dataset.mounted='1';const uid=String(me.id);
  const current=()=>node.isConnected&&androidNormalAccount()&&String(me.id)===uid&&page==='prefs'&&S.tab==='device';
  const nodeOf=(tag,label)=>{const n=document.createElement(tag);n.textContent=label;return n};
- if(androidNativePort){
-  const button=(label,type)=>{const el=nodeOf('button',label);el.type='button';el.className='line-btn';el.addEventListener('click',()=>{if(current())androidNativeCommand(type)});return el};
-  const status=nodeOf('small','در حال بررسی وضعیت دستگاه…');status.dataset.nativeStatus='';paintAndroidNativeStatus(status);
-  node.replaceChildren(status,button('مجوزهای هشدار','alarm_settings'));
-  if(androidPilotAllowed()){
-   const latest=nodeOf('small','در حال بررسی آخرین نسخه…');latest.dataset.nativeLatest='';node.append(latest,button('بررسی به‌روزرسانی','check_update'));
-   (async()=>{try{const d=await androidPilotLatest();if(!current()||!androidPilotAllowed())return;latest.dataset.versionCode=String(d.version_code);latest.dataset.versionName=d.version_name;latest.textContent='آخرین نسخهٔ سرور: '+d.version_name+' · در حال بررسی نسخهٔ نصب‌شده…';paintAndroidNativeStatus(status)}
-   catch{if(current()){latest.textContent='امکان بررسی آخرین نسخهٔ سرور نیست.'}}})();
+ if(androidNativeDevice()){
+  const button=(label,type)=>{const el=nodeOf('button',label);el.type='button';el.className='line-btn';el.dataset.nativeCommand=type;el.addEventListener('click',()=>{if(current())androidNativeCommand(type)});return el};
+  const retry=nodeOf('button','بررسی دوباره وضعیت دستگاه');retry.type='button';retry.className='line-btn';retry.addEventListener('click',()=>{if(current())androidRequestStatus(true)});
+  const status=nodeOf('p','در حال بررسی وضعیت دستگاه…');status.dataset.nativeStatus='';status.className='android-native-version';
+  const permissions=nodeOf('dl','');permissions.className='android-native-permissions';
+  for(const [k,label] of [['notifications','اعلان‌ها'],['exact','زمان‌بندی دقیق'],['fullscreen','هشدار تمام‌صفحه'],['battery_unrestricted','فعالیت بدون محدودیت باتری'],['install_packages','اجازه نصب به‌روزرسانی'],['alarm_sync','همگام‌سازی هشدارها']]){
+   const name=nodeOf('dt',label),value=nodeOf('dd','نامشخص');value.dataset.nativePermission=k;permissions.append(name,value)
   }
-  androidNativeCommand('status');return
+  const actions=nodeOf('div','');actions.className='line android-native-actions';actions.append(button('تنظیم مجوزهای هشدار','alarm_settings'),retry);
+  const latest=nodeOf('p','در حال بررسی آخرین نسخه…');latest.dataset.nativeLatest='';latest.className='android-native-version';
+  const update=nodeOf('div','');update.className='line android-native-actions';update.append(button('بررسی و نصب به‌روزرسانی','check_update'));
+  const checkLatest=async()=>{try{const d=await androidPilotLatest();if(!current()||!androidPilotAllowed())return;latest.dataset.versionCode=String(d.version_code);latest.dataset.versionName=d.version_name;paintAndroidNativeStatus(status)}
+   catch{if(current()){delete latest.dataset.versionCode;latest.textContent='امکان بررسی آخرین نسخهٔ سرور نیست.'}}};
+  node.replaceChildren(status,permissions,actions,latest,update);paintAndroidNativeStatus(status);checkLatest();androidRequestStatus();return
  }
- const browserCurrent=()=>current()&&!androidNativePort&&androidPilotAllowed();
+ const browserCurrent=()=>current()&&!androidNativeDevice()&&androidPilotAllowed()&&androidBrowserPlatform()==='android';
  const load=async()=>{if(!browserCurrent())return;node.replaceChildren(nodeOf('small','در حال بررسی نسخه…'));
   try{
    const d=await androidPilotLatest();
@@ -1364,7 +1415,7 @@ prefs(){
  const decor=()=>setting('نمای تصویرسازی',window.SimbaDecor3D?.enabled()&&!window.SimbaDecor3D?.available()?'سه‌بعدی انتخاب شده؛ تصویر ثابت در این دستگاه نمایش داده می‌شود.':'فقط ظاهر؛ انتخاب این دستگاه',seg('نمای تصویرسازی',[['decor-mode:off','دوبعدی',!window.SimbaDecor3D?.enabled()],['decor-mode:on','سه‌بعدی',!!window.SimbaDecor3D?.enabled()]]))
  const profile=()=>`<div class="profile-picture-row">${avatar(me.name,me.id)}<div class="profile-picture-actions"><b>عکس پروفایل</b><div class="line">${btn('avatarpick',me.avatar?'تغییر عکس':'انتخاب عکس','pencil','line-btn')}${me.avatar?btn('avatarremove','حذف عکس','trash','danger'):''}</div><small>عکس برای اعضای مجاز تیم نمایش داده می‌شود.</small></div></div><form id="profile" class="stack" style="max-width:420px;padding-top:1rem">${field('نام نمایشی','name',me.name,'required maxlength="60"')}<details><summary>تغییر رمز عبور</summary><div class="stack" style="padding-top:.8rem">${field('رمز فعلی','old','','type="password" dir="ltr" autocomplete="current-password"')}${field('رمز جدید (دست‌کم ۱۲ کاراکتر)','password','','type="password" dir="ltr" minlength="12" maxlength="128" autocomplete="new-password"')}</div></details><div class="line"><button class="primary">ذخیرهٔ حساب</button>${btn('logout','خروج از حساب','exit','danger')}</div></form>`+setting('نشست‌ها و دستگاه‌ها','مشاهده دستگاه‌های واردشده و پایان نشست سایر دستگاه‌ها',btn('usrsessions','مدیریت نشست‌ها','','line-btn'))
  const links=()=>setting('پیام‌رسان بله',feed.linked?'حساب شما متصل است.':'یادآوری‌ها را در بله هم بگیرید.',btn('go:chat','مدیریت','','line-btn'))+setting('بازیابی عمومی محدود','اختیاری؛ دانشنامه و نمایه محدود وب، بدون ارسال داده سامانه.',btn('publicweb','تنظیمات','','line-btn'))+setting('حافظهٔ دستیار','تعداد پیام‌های قبلی و زمان استفاده از آن‌ها',btn('memory','مدیریت حافظه','','line-btn'))
- return `<div class="narrow">${head('تنظیمات','',me.role==='owner'?btn('go:disk','فضای ذخیره‌سازی','disk','line-btn'):'')}<div class="tabs" role="tablist" aria-label="بخش‌های تنظیمات">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>tab8('tab:'+k,t,S.tab===k,'prefs-tab-'+k,'prefs-panel')).join('')}</div><section id="prefs-panel" role="tabpanel" aria-labelledby="prefs-tab-${esc(S.tab)}">${({look:()=>`<div class="uxSample"><b>پیش‌نمایش ظاهر</b><span>جلسهٔ تیم محصول · ${longDay(today())}</span><small dir="ltr">Simba › Project 24</small></div>`+look()+decor(),profile,device:()=>androidPilotCard()+devicePanel(),links})[S.tab]()}</section></div>`
+ return `<div class="narrow">${head('تنظیمات','',me.role==='owner'?btn('go:disk','فضای ذخیره‌سازی','disk','line-btn'):'')}<div class="tabs" role="tablist" aria-label="بخش‌های تنظیمات">${[['look','ظاهر'],['profile','حساب'],['device','این دستگاه'],['links','اتصال‌ها']].map(([k,t])=>tab8('tab:'+k,t,S.tab===k,'prefs-tab-'+k,'prefs-panel')).join('')}</div><section id="prefs-panel" role="tabpanel" aria-labelledby="prefs-tab-${esc(S.tab)}">${({look:()=>`<div class="uxSample"><b>پیش‌نمایش ظاهر</b><span>جلسهٔ تیم محصول · ${longDay(today())}</span><small dir="ltr">Simba › Project 24</small></div>`+look()+decor(),profile,device:deviceSettingsForPlatform,links})[S.tab]()}</section></div>`
 }}
 const linked=(k,id)=>{const a=db.tasks.filter(t=>t[k]===id);return a.length?`<div style="margin-top:2rem">${group('کارهای مرتبط',a)}</div>`:''}
 function prose(src){

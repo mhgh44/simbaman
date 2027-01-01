@@ -1,4 +1,4 @@
-"""Owner-only distribution of the current native Android pilot; no client-supplied paths."""
+"""Authenticated distribution of the current native Android pilot; no client-supplied paths."""
 import hashlib
 import json
 import os
